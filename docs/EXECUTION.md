@@ -64,11 +64,24 @@ crashdump/deterministic-math/curl/OpenAL-FFmpeg turned off on wasm.
 - **Deliverable met**: `GeneralsXZH.wasm` (~72 MB debug) links. Repeatable via
   `node scripts/link-check.mjs`. It does **not** run yet — see M5.
 
-## M5 — Context + first frame
-Reconcile the WebGL2 context (the WASM port uses `emscripten_webgl` on a
-PROXY_TO_PTHREAD worker/OffscreenCanvas; dx8wasm uses SDL `SDL_GL_*` — likely add a
-wasm-native context path to dx8wasm's platform layer). Wire assets (OPFS/WASMFS)
-and input (SDL3). Target the **menu** (2D `XYZRHW` UI — dx8wasm's strongest path).
+## M5 — Context + first frame (in progress)
+**Context reconciliation DONE (2026-07-12).** The binary runs in-browser: the
+PROXY_TO_PTHREAD worker boots, `SDL3Main.cpp` creates an SDL `SDL_WINDOW_OPENGL`
+ES3 window (wasm branch, no Vulkan), the WebGL2 context is created on the worker
+via **OffscreenCanvas** (`-sOFFSCREENCANVAS_SUPPORT=1 -sOFFSCREENCANVASES_TO_PTHREAD=#canvas`,
+`-sMAX_WEBGL_VERSION=2 -sFULL_ES3=1`), and dx8wasm **adopts the engine's current
+context** (`platform::create_gl_context` → `SDL_GL_GetCurrentContext`, `present`
+→ `SDL_GL_SwapWindow` on the engine window — generated in `cmake/dx8.cmake`).
+Verified by scouting the run headlessly (`scratchpad/run-scout.mjs`, a COOP/COEP
+harness): the engine reaches `SDL3GameEngine::init()` → `GameEngine::init()` →
+subsystem init and gets as far as loading `Data/INI/.../GameData.ini`.
+
+**Remaining (assets sub-project, needs the retail game tree):** mount the game's
+`Data/` tree into the wasm filesystem (OPFS/WASMFS/preload). The engine currently
+aborts on `[INI] ERROR: No files read from directory` because no assets are
+mounted (the `-fno-exceptions` abort is a *symptom* of the missing asset, not the
+cause). Then: input wiring (SDL3), and target the **menu** (2D `XYZRHW` UI —
+dx8wasm's strongest path).
 - **Deliverable**: a cleared canvas, then menu geometry drawing.
 
 ## M6 — Coverage-driven expansion → in-game
