@@ -1,3 +1,4 @@
 [submodule "engine/GeneralsX"]
 	path = engine/GeneralsX
-	url = https://github.com/fbraz3/GeneralsX
+	url = https://github.com/fadi-labib/GeneralsX.git
+	branch = wasm-build
