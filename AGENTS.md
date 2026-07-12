@@ -16,9 +16,11 @@ Generals' full D3D8 surface, driven by its coverage layer; this repo is the
 integration wiring + the game tree.
 
 ## Rules
-- **Clean-room.** The `../Generals-Mac-iOS-iPad` (DXVK) and `../Generals-WebAssembly`
-  (WASM) ports are behavioral references — study the *approach*, **never extract**
-  their `d3d8webgl`/CompatLib code. The game tree itself is EA GPL / GeneralsX.
+- **Clean-room.** `fbraz3/GeneralsX` is the human-authored base. The
+  `../Generals-Mac-iOS-iPad` and `../Generals-WebAssembly` ports are BOTH
+  AI-generated, third-party GPL forks — behavioral references only: study the
+  *approach*, **never extract** their `d3d8webgl`/CompatLib code. The game tree
+  itself is EA GPL via GeneralsX.
 - **Most graphics/compat work belongs in dx8wasm**, tested by its pixel smokes,
   not here. Keep dx8wasm a clean reusable SDK.
 - **Coverage-driven**: run, watch `dx8wasm_set_unhandled_callback` + link errors,

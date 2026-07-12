@@ -1,11 +1,11 @@
 # generals-dx8wasm — integration plan
 
 Bring **C&C Generals: Zero Hour** to the browser using the clean-room
-**[dx8wasm](../dx8wasm)** SDK as the Direct3D 8 backend. Baseline: **GeneralsX**
-(the cross-platform fork). References (study behavior, **never extract** —
-clean-room, per dx8wasm's licensing): the **macOS/iOS/Android** port
-(`../Generals-Mac-iOS-iPad`, DXVK-based, clean) and the **WASM** port
-(`../Generals-WebAssembly`, in-tree `d3d8webgl`, AI-generated/low-trust).
+**[dx8wasm](../dx8wasm)** SDK as the Direct3D 8 backend. **Base: `fbraz3/GeneralsX`**
+— the human-authored authoritative cross-platform upstream (clone fresh). The
+**macOS/iOS/Android** port (`../Generals-Mac-iOS-iPad`) and the **WASM** port
+(`../Generals-WebAssembly`) are BOTH AI-generated, third-party GPL forks — used
+as **behavioral references only, never a base** (study, re-derive, never extract).
 
 ---
 
@@ -127,9 +127,10 @@ determinism (replays), audio/video sync, multiplayer.
 
 ## Recommended first concrete steps
 
-1. **Baseline tree**: fork `Generals-Mac-iOS-iPad` (clean GeneralsX + the clean
-   DXVK cross-platform path) as this project's starting tree — *not* the low-trust
-   WASM port. Add a new `wasm+dx8wasm` build target beside its existing ones.
+1. **Baseline tree**: clone **`fbraz3/GeneralsX`** (the human-authored authoritative
+   cross-platform upstream — CompatLib + SDL + the DXVK backend-swap seam already
+   there) as this project's starting tree. The AI-generated third-party forks
+   (Mac-iOS-iPad, WASM) are references only. Add a `wasm+dx8wasm` build target.
 2. **Expand dx8wasm to the full D3D8 ABI** (decision A above) — this is a dx8wasm
    change, tested by its own smokes, before touching the game.
 3. **Bring-up harness**: `dx8wrapper.cpp` (+ its headers) compiled/linked against

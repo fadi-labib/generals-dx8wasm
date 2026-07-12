@@ -24,11 +24,11 @@ dx8wrapper.cpp`), which resolves `Direct3DCreate8` at one swap point that every
 platform substitutes a backend at (Windows=real d3d8, others=DXVK, existing
 WASM=in-tree `d3d8webgl`). We substitute **dx8wasm**.
 
-1. **Baseline tree.** Bring in the clean GeneralsX cross-platform source
-   (`../Generals-Mac-iOS-iPad`, the DXVK path — *not* the low-trust WASM port).
-   Decide copy vs submodule vs in-place reference; wire it under this project's
-   emscripten build. (References only — clean-room; never extract the WASM port's
-   `d3d8webgl`/CompatLib code.)
+1. **Baseline tree.** Clone **`fbraz3/GeneralsX`** — the human-authored authoritative
+   cross-platform upstream (CompatLib + SDL + the DXVK backend-swap seam). Both the
+   Mac-iOS-iPad and WASM ports are AI-generated third-party forks — references only,
+   never extracted. Decide copy vs submodule vs in-place reference; wire it under
+   this project's emscripten build.
 2. **Header reconciliation (Phase A tail).** The engine compiles against DXVK's
    `native/directx` d3d8 headers; dx8wasm's `d3d8.h` is now the full standard COM
    vtable (done), but the two headers must produce the *same* vtable so calls
