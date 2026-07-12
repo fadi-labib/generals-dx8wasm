@@ -22,6 +22,12 @@ BIGS=(INIZH.big EnglishZH.big W3DEnglishZH.big WindowZH.big TexturesZH.big Terra
 # textures ~doubles the bundle and load time. Set FULL_ART=1 to include it.
 BASE_BIGS=()
 [ "${FULL_ART:-0}" = "1" ] && BASE_BIGS=(Textures.big)
+# IN_GAME=1: everything needed to load a skirmish map (models, terrain, base
+# textures, maps). Big (~1GB); pairs with a 2GB heap.
+if [ "${IN_GAME:-0}" = "1" ]; then
+  BIGS+=(W3DZH.big MapsZH.big)
+  BASE_BIGS=(Textures.big W3D.big Terrain.big maps.big)
+fi
 ARGS=()
 for b in "${BIGS[@]}"; do
   [ -f "$DATA/$b" ] && ARGS+=(--preload "$DATA/$b@/$b") || echo "warn: missing $b"
