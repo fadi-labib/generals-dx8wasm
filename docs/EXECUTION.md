@@ -76,13 +76,22 @@ Verified by scouting the run headlessly (`scratchpad/run-scout.mjs`, a COOP/COEP
 harness): the engine reaches `SDL3GameEngine::init()` → `GameEngine::init()` →
 subsystem init and gets as far as loading `Data/INI/.../GameData.ini`.
 
-**Remaining (assets sub-project, needs the retail game tree):** mount the game's
-`Data/` tree into the wasm filesystem (OPFS/WASMFS/preload). The engine currently
-aborts on `[INI] ERROR: No files read from directory` because no assets are
-mounted (the `-fno-exceptions` abort is a *symptom* of the missing asset, not the
-cause). Then: input wiring (SDL3), and target the **menu** (2D `XYZRHW` UI —
-dx8wasm's strongest path).
-- **Deliverable**: a cleared canvas, then menu geometry drawing.
+**Menu renders (2026-07-12).** The engine boots end-to-end and draws the main
+menu through dx8wasm. Fixes along the way: assets mounted via a `file_packager`
+bundle (`scripts/pack-assets.sh` from the retail `.big` archives); `-fwasm-exceptions`
+(native WASM EH — the JS-based one hangs under PROXY_TO_PTHREAD on re-throw);
+`parseAndTranslateLabel` raw-token fallback (missing CSF labels no longer abort);
+don't quit when music is unloaded (audio is stubbed); fixed (non-growable) heap so
+WebGL accepts memory views. dx8wasm fixes: texture-surface subsystem, `SetStreamSource`
+honors the stream index, and FVF texcoord-count parsing (the 2D UI uses `TEX2`).
+A GL pixel probe (worker-side `glReadPixels`) confirms varied menu pixels — headless
+screenshots can't capture the worker's OffscreenCanvas.
+
+See it in a real browser: `scripts/pack-assets.sh` then `node scripts/serve-game.mjs`.
+
+**Remaining:** verify/refine in a real browser (input wiring via SDL3, the second
+texture stage for terrain, more `D3DRS_*`/`D3DTSS_*` as the coverage layer flags
+them) toward in-game — see M6.
 
 ## M6 — Coverage-driven expansion → in-game
 Turn on `dx8wasm_set_unhandled_callback`; grind the flagged gaps (second texture
