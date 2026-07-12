@@ -15,11 +15,19 @@ FP="$(dirname "$(command -v emcc)")/tools/file_packager.py"
 [ -d "$DATA" ] || { echo "Retail data dir not found: $DATA (set GENERALS_DATA)"; exit 1; }
 mkdir -p "$OUT"
 
-# Minimal set to reach the menu; add more .big here for in-game (audio/maps/etc).
+# ZH archives (in the game root) - a fast bundle that reaches an interactive menu.
 BIGS=(INIZH.big EnglishZH.big W3DEnglishZH.big WindowZH.big TexturesZH.big TerrainZH.big)
+# Base-game archives (ZH installs over Generals; the menu BACKDROP + base textures
+# live in ZH_Generals/Textures.big). Off by default: adding the 318MB base
+# textures ~doubles the bundle and load time. Set FULL_ART=1 to include it.
+BASE_BIGS=()
+[ "${FULL_ART:-0}" = "1" ] && BASE_BIGS=(Textures.big)
 ARGS=()
 for b in "${BIGS[@]}"; do
   [ -f "$DATA/$b" ] && ARGS+=(--preload "$DATA/$b@/$b") || echo "warn: missing $b"
+done
+for b in "${BASE_BIGS[@]}"; do
+  [ -f "$DATA/ZH_Generals/$b" ] && ARGS+=(--preload "$DATA/ZH_Generals/$b@/$b") || echo "warn: missing base $b"
 done
 
 python3 "$FP" "$OUT/assets.data" "${ARGS[@]}" --js-output="$OUT/assets.js" --export-name=Module
