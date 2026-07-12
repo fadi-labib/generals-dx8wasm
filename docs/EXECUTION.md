@@ -45,17 +45,24 @@ The bigger `dx8wrapper.cpp` compile is now de-risked (the ABI is proven) and fol
 into M3/M4 (it needs CompatLib compiling under emscripten, which is the engine
 build itself).
 
-## M3 — Emscripten build target for the engine
-Add a `wasm` CMake preset + toolchain and a `dx8.cmake` wasm branch pointing
-`d3d8lib` → `dx8wasm_backend`. Re-derive the emscripten specifics (build flags,
-`WebMain`, non-blocking main loop) from the WASM port as a **behavioral reference**
-(never extract). Start with GeneralsMD (ZH) only, tools/tests off.
-- **Deliverable**: the engine *configures* for the wasm target.
+## M3 — Emscripten build target for the engine ✅
+Added a `wasm` CMake preset + toolchain (`scripts/build-engine.sh`) and a
+`dx8.cmake` wasm branch that compiles the dx8wasm backend sources into
+`dx8wasm_backend` and points `d3d8lib` at it. `dx8wrapper.cpp` binds
+`Direct3DCreate8` as a statically-linked symbol (no `dlopen`) under
+`__EMSCRIPTEN__`. Bottom-up checkpoints M3.1–M3.6 (see the plan under
+`docs/superpowers/plans/`). Entry point is the engine's existing `SDL3Main.cpp`
+(selected when not `WIN32`) — no separate `WebMain` was needed. GeneralsMD (ZH)
+only; tools/tests/SagePatch off; audio via MiniAudio; FFmpeg/fontconfig/SDL3_image
+deferred. **Deliverable met**: the engine configures **and** every library compiles.
 
-## M4 — Link the engine
-Drive the link down: fill undefined Win32 symbols (engine CompatLib + dx8wasm
-compat where useful) and any missing D3D8 methods (add to dx8wasm → coverage).
-- **Deliverable**: a wasm binary that links (won't run yet).
+## M4 — Link the engine ✅
+Drove the link to zero undefined symbols: dx8wasm platform seam stubbed
+(`platform::*_gl_context`/`present`), a libc++ `__libcpp_atomic_wait` shim (the
+noexcept libc++ variant omits it), GameSpy routed through its POSIX path,
+crashdump/deterministic-math/curl/OpenAL-FFmpeg turned off on wasm.
+- **Deliverable met**: `GeneralsXZH.wasm` (~72 MB debug) links. Repeatable via
+  `node scripts/link-check.mjs`. It does **not** run yet — see M5.
 
 ## M5 — Context + first frame
 Reconcile the WebGL2 context (the WASM port uses `emscripten_webgl` on a
