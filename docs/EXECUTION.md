@@ -109,14 +109,26 @@ smokes), not here. This repo is the wiring + the game tree. Clean-room: the
 Mac-iOS-iPad and WASM forks are references only, never extracted.
 
 
-## M6 — first in-game frame ✅ (terrain renders)
-Launch a skirmish directly: `IN_GAME=1 scripts/pack-assets.sh` (mounts maps/models/
-terrain, ~1.1GB) then serve with `Module.arguments=['-file','Maps\\<Map>\\<Map>.map']`
-(the engine's `m_initialFile` -> `MSG_NEW_GAME`). The engine loads the map and
-renders the in-game **terrain mesh** (see `docs/img/ingame-terrain.png`). Needed a
-2GB fixed heap for the bundle. dx8wasm gaps found+fixed via the coverage layer (all
-pixel-smoke verified): `D3DTOP_DISABLE` stage-0 = untextured (was dropping every
-in-game draw); **DXT1/3/5 decode** (terrain/unit textures are S3TC); and
-`SetTextureStageState` honoring the stage index (stage-1 DISABLE was clobbering
-stage 0 -> untextured). Remaining for full fidelity: terrain **2nd texture stage**
-(multi-layer blend), more `D3DRS_*`/`D3DTSS_*`, shadows, water, D3DX texture load.
+## M6 — 3D world rendering (shell map) — in progress
+**Correction:** the 3D terrain that renders is the **shell map** (the main menu's
+3D background battle scene), which loads once maps are mounted (`IN_GAME=1
+scripts/pack-assets.sh`, ~1.1GB, 2GB heap). It is NOT yet a played skirmish — the
+`-file <map>` command-line launch does **not** work on wasm (verified: a run with
+and without `-file` render byte-identically, so `Module.arguments` isn't reaching
+the engine's `parseCommandLineForStartup`, or the map path is rejected). So M6 so
+far exercises the in-game **3D rendering path** (terrain heightmap + unit models
+via dx8wasm), not gameplay.
+
+Real dx8wasm gaps found+fixed via the coverage layer (all pixel-smoke verified),
+which unblocked the 3D scene: `D3DTOP_DISABLE` stage-0 = untextured (was dropping
+every 3D draw); **DXT1/3/5 decode** (terrain/unit textures are S3TC);
+`SetTextureStageState`/`SetTexture` honoring the stage index (stage-1 state was
+clobbering stage 0). `docs/img/ingame-terrain.png` = the shell-map terrain
+(currently white — see open items).
+
+**Open:** (1) the shell-map **terrain renders white** — a stage-0 texture is bound
+with MODULATE but samples white (bound texture is a lightmap/shroud, UVs, or a
+render path not covered — needs investigation); (2) the **2D menu UI is overdrawn**
+by the shell map (render order/depth); (3) **`-file` skirmish launch** doesn't
+reach the engine. Then full fidelity: terrain multitexture blend, more
+`D3DRS_*`/`D3DTSS_*`, shadows, water, D3DX texture load.
