@@ -1,0 +1,3 @@
+[submodule "engine/GeneralsX"]
+	path = engine/GeneralsX
+	url = https://github.com/fbraz3/GeneralsX
