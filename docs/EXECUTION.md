@@ -30,12 +30,20 @@ or calls land on the wrong method.
   header is self-sufficient; else (b).
 - **Deliverable**: a written decision + the exact include wiring.
 
-## M2 — `dx8wrapper.cpp`-only compile (proof, no full engine)
-Compile just `dx8wrapper.cpp` (+ its WW3D2 header deps + CompatLib) with emscripten
-against dx8wasm as the D3D8 provider — the smallest thing that proves the ABI
-matches, isolated from the ~500k-LOC engine.
-- **Deliverable**: `dx8wrapper.cpp` compiles and links a trivial driver that calls
-  `DX8Wrapper::Init` → creates a device via dx8wasm. Green = header reconciliation done.
+## M2 — ABI-interop proof ✅
+Proven the header reconciliation empirically, smaller than a full `dx8wrapper.cpp`
+compile: `bringup/m2_interop.cpp` is an **engine-side TU compiled against DXVK's
+`d3d8.h`** (the exact header GeneralsX uses — it compiles under emscripten out of
+the box via DXVK's `native/windows` shim) that drives a device
+(`CreateDevice`/`BeginScene`/`Clear`/`EndScene`/`Present`) through DXVK's
+`IDirect3DDevice8` vtable. It links against **dx8wasm's backend** (which implements
+`Direct3DCreate8` against its own separate clean-room `d3d8.h`). Result: it renders
+the cleared colour correctly (`[51,102,204,255]`). → **Pure COM ABI interop works;
+no shared header needed. Option (b1) from M1 holds.** Repeatable: `node scripts/m2-check.mjs`.
+
+The bigger `dx8wrapper.cpp` compile is now de-risked (the ABI is proven) and folds
+into M3/M4 (it needs CompatLib compiling under emscripten, which is the engine
+build itself).
 
 ## M3 — Emscripten build target for the engine
 Add a `wasm` CMake preset + toolchain and a `dx8.cmake` wasm branch pointing

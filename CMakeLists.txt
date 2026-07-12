@@ -46,6 +46,21 @@ target_link_libraries(bringup PRIVATE dx8wasm_backend dx8wasm_compat)
 target_link_options(bringup PRIVATE ${WEBGL_LINK} ${SDL3})
 set_target_properties(bringup PROPERTIES SUFFIX ".js")
 
+# --- M2: ABI-interop proof (engine-side TU uses DXVK's d3d8.h) ----------------
+# DXVK native headers (the exact ones GeneralsX compiles against). Default to the
+# local reference copy; override with -DDXVK_NATIVE=.
+set(DXVK_NATIVE "${CMAKE_CURRENT_SOURCE_DIR}/../Generals-Mac-iOS-iPad/references/fadi-labib-dxvk/include/native"
+    CACHE PATH "DXVK native/directx headers")
+if(EXISTS "${DXVK_NATIVE}/directx/d3d8.h")
+  add_executable(m2_interop bringup/m2_interop.cpp)
+  target_include_directories(m2_interop PRIVATE ${DXVK_NATIVE} ${DXVK_NATIVE}/windows ${DXVK_NATIVE}/directx)
+  target_link_libraries(m2_interop PRIVATE dx8wasm_backend)   # provides Direct3DCreate8 (dx8wasm impl)
+  target_link_options(m2_interop PRIVATE ${WEBGL_LINK} ${SDL3})
+  set_target_properties(m2_interop PROPERTIES SUFFIX ".js")
+else()
+  message(STATUS "DXVK native headers not at ${DXVK_NATIVE}; skipping m2_interop")
+endif()
+
 # When the game tree is added:
 #   include(cmake/dx8-seam.cmake)   # points the engine's d3d8lib at dx8wasm_backend
 #   add_subdirectory(<generals-source>)
