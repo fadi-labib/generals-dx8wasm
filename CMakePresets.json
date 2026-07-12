@@ -9,6 +9,19 @@
       "binaryDir": "${sourceDir}/build/emscripten",
       "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "wasm-engine",
+      "displayName": "GeneralsX engine (Emscripten/WASM)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/wasm-engine",
+      "toolchainFile": "${sourceDir}/cmake/emscripten-toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "DX8WASM_DIR": "${sourceDir}/../dx8wasm",
+        "RTS_BUILD_ZEROHOUR": "ON",
+        "RTS_BUILD_GENERALS": "OFF"
+      }
     }
   ]
 }
