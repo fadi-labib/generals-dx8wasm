@@ -107,3 +107,16 @@ formats (DXT), then perf/determinism/audio-video/multiplayer.
 **Rule**: graphics/compat features land in **dx8wasm** (tested by its pixel
 smokes), not here. This repo is the wiring + the game tree. Clean-room: the
 Mac-iOS-iPad and WASM forks are references only, never extracted.
+
+
+## M6 — first in-game frame ✅ (terrain renders)
+Launch a skirmish directly: `IN_GAME=1 scripts/pack-assets.sh` (mounts maps/models/
+terrain, ~1.1GB) then serve with `Module.arguments=['-file','Maps\\<Map>\\<Map>.map']`
+(the engine's `m_initialFile` -> `MSG_NEW_GAME`). The engine loads the map and
+renders the in-game **terrain mesh** (see `docs/img/ingame-terrain.png`). Needed a
+2GB fixed heap for the bundle. dx8wasm gaps found+fixed via the coverage layer (all
+pixel-smoke verified): `D3DTOP_DISABLE` stage-0 = untextured (was dropping every
+in-game draw); **DXT1/3/5 decode** (terrain/unit textures are S3TC); and
+`SetTextureStageState` honoring the stage index (stage-1 DISABLE was clobbering
+stage 0 -> untextured). Remaining for full fidelity: terrain **2nd texture stage**
+(multi-layer blend), more `D3DRS_*`/`D3DTSS_*`, shadows, water, D3DX texture load.
