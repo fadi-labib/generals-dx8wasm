@@ -16,10 +16,15 @@ const MIME = { '.js': 'text/javascript', '.wasm': 'application/wasm', '.html': '
 if (!existsSync(join(bd, 'GeneralsXZH.js'))) { console.error('build not found - run scripts/build-engine.sh z_generals'); process.exit(1); }
 if (!existsSync(join(bd, 'assets.js'))) console.warn('assets.js missing - run scripts/pack-assets.sh (menu needs game data)');
 
+// Optional: launch straight into a skirmish instead of the menu.
+//   MAP='Maps\Alpine Assault.map' node scripts/serve-game.mjs
+// The map must be in the cached map list (e.g. Alpine Assault, Armored Fury).
+const mapArg = process.env.MAP ? JSON.stringify(['-file', process.env.MAP]) : '[]';
+
 const html = `<!doctype html><meta charset=utf-8><title>GeneralsX (wasm)</title>
 <style>html,body{margin:0;background:#111}canvas{display:block;margin:auto}</style>
 <canvas id=canvas width=1024 height=768></canvas>
-<script>var Module={canvas:document.getElementById('canvas'),
+<script>var Module={canvas:document.getElementById('canvas'), arguments:${mapArg},
   print:t=>console.log(t),printErr:t=>console.error(t)};</script>
 <script src="assets.js"></script>
 <script src="GeneralsXZH.js"></script>`;
