@@ -22,10 +22,21 @@ if (!existsSync(join(bd, 'assets.js'))) console.warn('assets.js missing - run sc
 const mapArg = process.env.MAP ? JSON.stringify(['-file', process.env.MAP]) : '[]';
 
 const html = `<!doctype html><meta charset=utf-8><title>GeneralsX (wasm)</title>
-<style>html,body{margin:0;background:#111}canvas{display:block;margin:auto}</style>
-<canvas id=canvas width=1024 height=768></canvas>
-<script>var Module={canvas:document.getElementById('canvas'), arguments:${mapArg},
-  print:t=>console.log(t),printErr:t=>console.error(t)};</script>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#111}
+/* Canvas fills the viewport; SDL sets the backing store to the same viewport at startup
+   and the engine's internal resolution is injected to match (see SDL3Main.cpp). All three
+   coordinate spaces (canvas CSS box, backing store, internal res) coincide, so the
+   browser's CSS->backing mouse scaling is exact — matching Generals-WebAssembly's shell. */
+canvas{display:block;width:100vw;height:100vh;background:#000;outline:none}</style>
+<canvas id=canvas tabindex=0></canvas>
+<script>
+// The engine fprintf's thousands of debug lines/sec to stderr. Routing every one to
+// console.error makes DevTools capture a stack per line and hang the game the moment
+// F12 opens. Keep only real errors/warnings on the console; drop the routine spam.
+var Module={canvas:document.getElementById('canvas'), arguments:${mapArg},
+  print:function(t){},
+  printErr:function(t){ if(/error|fatal|fail|warn|exception|abort/i.test(t)) console.error(t); }};
+</script>
 <script src="assets.js"></script>
 <script src="GeneralsXZH.js"></script>`;
 
