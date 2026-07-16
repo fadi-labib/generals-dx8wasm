@@ -66,14 +66,38 @@ new unit overlapped dozens of neighbors and triggered a one-frame collision-setu
 the spawn (48-unit spacing) removed them. Heap was fixed at 2048 MB throughout, so it was not
 heap-growth/GC. Lesson: validate the reproduction before trusting a hotspot.
 
+## `sleepy` deep-dive (done)
+
+The sleep mechanism **works**: each `UpdateModule::update()` returns a sleep interval and is
+re-scheduled, so most modules don't run every frame. At 521 objects only **~949 of 8,359** update
+modules run per frame (~11%). But the executed count still grows linearly with unit count
+(~306 @301 objs → ~949 @521 objs) — each idle unit runs ~1–3 modules/frame, dominated by its
+**`AIUpdate` idle target-scan** (alert units periodically look for enemies) plus physics settle.
+That residual is the inherent linear floor. Cutting it means reducing target-scan cadence, which
+changes gameplay (slower auto-acquire) — not a safe free optimization. So the `sleepy` cost is
+"working as designed"; it's just fundamentally O(units).
+
+## Game speed / how to control it
+
+- **Logic simulation rate is fixed at 30 ticks/sec** (`LOGICFRAMES_PER_SECOND = WWSyncPerSecond = 30`,
+  `GameCommon.h`/`WWCommon.h`). All game balance/timing is built around 30 Hz.
+- **Game speed = "logic time scale"** (`FramePacer::setLogicTimeScaleFps`, default 30 = 1×; enabled by
+  default via a GeneralsX tweak that decouples tick rate from render FPS). Ratio to 30 is the speed
+  multiplier (60 = 2×, 90 = 3×). In-game hotkeys: `MSG_META_INCREASE/DECREASE_LOGIC_TIME_SCALE`
+  (step 5 fps; min 30 release / 5 debug). There's also `m_TiVOFastMode` (a client fast-forward toggle).
+- **Hard cap: logic can't advance faster than the render FPS** — `getActualLogicTimeScaleOverFpsRatio =
+  min(1.0, scale/updateFps)`. So raising the scale only helps up to the render rate.
+- **Headless implication:** SwiftShader renders ~26 fps, so headless sim is render-capped at ~0.87×
+  regardless of scale. To run the sim *faster* headless (e.g. to build a stress army in seconds, and to
+  get render-free logic timing), use the engine's **`-headless`** flag (no graphics/audio → logic
+  unbounded by render) — but it produces no canvas/screenshot, so it's perf-only, not for visual capture.
+
 ## Next optimization leads (not yet done)
 
-- **`sleepy` (biggest, linear):** are idle units updating more often than needed? Sleepy modules
-  return a sleep interval; verify idle units actually sleep long rather than running every frame.
 - **Collision (`processContactList`), when bunched:** the real-combat cost. Worth profiling with an
   actual battle (needs the AI-start-units bug fixed, or scripted combat) rather than idle units.
 - Baseline empty-map frame is ~38 ms headless (SwiftShader) — not representative; measure logic, not
-  wall-clock, headlessly.
+  wall-clock, headlessly (or use `-headless`).
 
 Instrumentation lives behind `-stress` in `GameLogic::update`, `PartitionManager::update`, and
 `wasm_engine_frame`/`wasm_stress_spawn` (GameEngine.cpp).
