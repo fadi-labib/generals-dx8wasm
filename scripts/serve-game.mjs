@@ -19,7 +19,11 @@ if (!existsSync(join(bd, 'assets.js'))) console.warn('assets.js missing - run sc
 // Optional: launch straight into a skirmish instead of the menu.
 //   MAP='Maps\Alpine Assault.map' node scripts/serve-game.mjs
 // The map must be in the cached map list (e.g. Alpine Assault, Armored Fury).
-const mapArg = process.env.MAP ? JSON.stringify(['-file', process.env.MAP]) : '[]';
+// EXTRA passes extra engine flags (space-separated), e.g. EXTRA='-stress' to make
+// the -file skirmish a Brutal-AI + big-cash battle (headless slowdown repro).
+const extraArgs = process.env.EXTRA ? process.env.EXTRA.split(' ').filter(Boolean) : [];
+const argList = process.env.MAP ? ['-file', process.env.MAP, ...extraArgs] : extraArgs;
+const mapArg = JSON.stringify(argList);
 
 const html = `<!doctype html><meta charset=utf-8><title>GeneralsX (wasm)</title>
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#111}
