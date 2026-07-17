@@ -93,12 +93,30 @@ so the widen is done at the comparison, not the value).
   `grep -nE " error:" /tmp/b.log | grep -vi "FATAL ERROR"` **and** a fresh exe timestamp on
   `build/wasm-engine/GeneralsMD/GeneralsXZH.js`.
 
-## 4. Open issues (documented, not started)
-- **AI opponent doesn't build:** its Command Center places, but the player is not a functioning skirmish AI
-  (`isSkirmishAIPlayer()==false`) → no autonomous battle headless. Deeper bootstrap bug.
+## 4. AI opponent doesn't build — investigated; two-layer root cause
+
+The `-file` skirmish opponent gets a Command Center but never builds/fights. Root cause is **two layers**:
+
+- **Layer 1 — FIXED (fork `87533abd9`):** the opponent was created as a plain `AIPlayer` (solo/scripted),
+  not a skirmish AI, so `isSkirmishAIPlayer()==false` and it has no base-building brain. The bare `-file`
+  launch has no skirmish UI, so nothing sets the skirmish flag. Fix: set AIData's **`ForceSkirmishAI`** in
+  the `-file` bootstrap (`GameEngine.cpp`) — its exact documented purpose ("…until the skirmish ui is
+  done"). Verified: `skAI` flips 0→1, opponent is now an `AISkirmishPlayer`.
+- **Layer 2 — NOT fixed (the remaining work):** even as an `AISkirmishPlayer` it builds nothing. It
+  constructs by iterating **`m_player->getBuildList()`** (`AISkirmishPlayer.cpp:110`) with a dozer, but
+  that build list is **empty** — the `-file` bootstrap doesn't assign the map's skirmish base-build list
+  (the AI base markers WorldBuilder stores per skirmish side) to the AI player. Verified: with the spawner
+  off, the skirmish-AI player's object count stays flat (no production). **Fix path:** replicate the
+  sides/build-list assignment the real skirmish-menu Start path does — assign each AI player its map
+  build list (and confirm it has a starting dozer to construct with).
+
+Until layer 2 lands, autonomous AI battles don't happen headless. The `-stress` harness works around this
+by spawning both sides directly.
+
+## 5. Other open issues
 - **Scripted combat needs attack orders:** order-less spawned units don't auto-engage even when forced
-  mutual `ENEMIES`; true combat profiling (weapons/projectiles/death + collision under load) needs
-  `AIUpdateInterface::aiDoCommand` attack-move wiring.
+  mutual `ENEMIES` (object count stays monotonic, no deaths); true combat profiling (weapons/projectiles/
+  death + collision under load) needs `AIUpdateInterface::aiDoCommand` attack-move wiring.
 
 ## Commits
 - dx8wasm: `e90b572` (HUD/BaseVertexIndex), `7bb4b41`+`8e0f16a` (capture harness).
