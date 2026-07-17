@@ -102,13 +102,28 @@ The `-file` skirmish opponent gets a Command Center but never builds/fights. Roo
   launch has no skirmish UI, so nothing sets the skirmish flag. Fix: set AIData's **`ForceSkirmishAI`** in
   the `-file` bootstrap (`GameEngine.cpp`) — its exact documented purpose ("…until the skirmish ui is
   done"). Verified: `skAI` flips 0→1, opponent is now an `AISkirmishPlayer`.
-- **Layer 2 — NOT fixed (the remaining work):** even as an `AISkirmishPlayer` it builds nothing. It
-  constructs by iterating **`m_player->getBuildList()`** (`AISkirmishPlayer.cpp:110`) with a dozer, but
-  that build list is **empty** — the `-file` bootstrap doesn't assign the map's skirmish base-build list
-  (the AI base markers WorldBuilder stores per skirmish side) to the AI player. Verified: with the spawner
-  off, the skirmish-AI player's object count stays flat (no production). **Fix path:** replicate the
-  sides/build-list assignment the real skirmish-menu Start path does — assign each AI player its map
-  build list (and confirm it has a starting dozer to construct with).
+- **Layer 2 — NOT fixed; root-caused to one exact operation.** Even as an `AISkirmishPlayer` it builds
+  nothing: it constructs by iterating **`m_player->getBuildList()`** (`AISkirmishPlayer.cpp:110`), which is
+  **empty**. Traced the whole chain:
+  - `startNewGame` loads the map (`TheTerrainLogic->loadMap`, GameLogic.cpp:1389) → `TheSidesList` holds
+    the map's sides **with build lists**.
+  - `TheSidesList->prepareForMP_or_Skirmish()` (GameLogic.cpp:1412) **saves** those map sides into
+    `m_skirmishSides[]` (build lists intact) and resets the active sides so the game-slot players can be
+    added.
+  - `Player::initFromDict` skirmish qualification (`Player.cpp:867-905`) matches the player to its saved
+    skirmish side (`getSkirmishSideInfo(skirmishNdx)`) and **copies the scripts**
+    (`getScriptList()->duplicateAndQualify` → `getSideInfo(getPlayerIndex())->setScriptList`) — **but never
+    copies the build list.**
+  - `PlayerList::newGame` (PlayerList.cpp:179) then assigns `p->setBuildList(getSideInfo(i)->getBuildList())`
+    from the *active* side, whose build list is empty → AI has nothing to build.
+
+  Verified: with the harness spawner off, the skirmish-AI player's object count stays flat.
+  **The fix** is to mirror the script-copy at `Player.cpp:905` for the build list: transfer/duplicate
+  `getSkirmishSideInfo(skirmishNdx)->getBuildList()` onto `getSideInfo(getPlayerIndex())` so PlayerList:179
+  picks it up. Nuances to handle: `SidesInfo` has no `setBuildList` (use `addToBuildList` per entry, or add a
+  setter; `BuildListInfo::duplicate()` exists — confirm node-vs-chain semantics), and build-list positions
+  likely need qualification by `m_mpStartIndex` (as the scripts do) so each AI base lands at the right start
+  position. Needs a couple of test iterations to verify base placement.
 
 Until layer 2 lands, autonomous AI battles don't happen headless. The `-stress` harness works around this
 by spawning both sides directly.
