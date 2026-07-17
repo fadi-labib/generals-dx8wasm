@@ -36,5 +36,17 @@ for b in "${BASE_BIGS[@]}"; do
   [ -f "$DATA/ZH_Generals/$b" ] && ARGS+=(--preload "$DATA/ZH_Generals/$b@/$b") || echo "warn: missing base $b"
 done
 
+# Loose Data/Scripts files (SkirmishScripts.scb, MultiplayerScripts.scb) are NOT inside
+# any .big archive — the game loads them by path (Data\Scripts\...). Without them the
+# skirmish AI opponent is inert (no build/attack scripts) AND the enemy relationship /
+# game-end conditions don't apply (reads as "neutral"). Only relevant to IN_GAME builds.
+if [ "${IN_GAME:-0}" = "1" ]; then
+  if [ -d "$DATA/Data/Scripts" ]; then
+    ARGS+=(--preload "$DATA/Data/Scripts@/Data/Scripts")
+  else
+    echo "warn: missing loose $DATA/Data/Scripts (skirmish AI will be inert)"
+  fi
+fi
+
 python3 "$FP" "$OUT/assets.data" "${ARGS[@]}" --js-output="$OUT/assets.js" --export-name=Module
 echo "packed -> $OUT/assets.{data,js}"
