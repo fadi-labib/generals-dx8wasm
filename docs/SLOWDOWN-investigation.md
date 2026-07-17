@@ -92,12 +92,44 @@ changes gameplay (slower auto-acquire) — not a safe free optimization. So the 
   get render-free logic timing), use the engine's **`-headless`** flag (no graphics/audio → logic
   unbounded by render) — but it produces no canvas/screenshot, so it's perf-only, not for visual capture.
 
-## Next optimization leads (not yet done)
+## Periodic stutter = CRC recalculation (the optimizable one)
 
-- **Collision (`processContactList`), when bunched:** the real-combat cost. Worth profiling with an
-  actual battle (needs the AI-start-units bug fixed, or scripted combat) rather than idle units.
-- Baseline empty-map frame is ~38 ms headless (SwiftShader) — not representative; measure logic, not
-  wall-clock, headlessly (or use `-headless`).
+The other periodic cost is **`getCRC(CRC_RECALC)`** in `GameLogic::update` — a full checksum over
+**all objects**, run every **`REPLAY_CRC_INTERVAL` = 100 logic frames** (~3.3 s) for replay-determinism
+recording. Measured **~2.0–2.75 ms** at 400–560 objects and **rising with object count**. This is the
+periodic hitch felt "during play" as the game accumulates units.
+
+Unlike `sleepy` (inherent) and collision (density), **this is tunable**: for a solo skirmish that is not
+being replayed/verified, the interval could be widened or the recalc skipped. (Was initially hidden as an
+`other`-phase spike that only appeared every 600 frames — a sampling alias between the 120-frame probe
+and the 100-frame CRC; timing the CRC block directly confirmed it.)
+
+## Full per-frame logic breakdown (~500 units, headless)
+
+| phase       | cost            | frequency    | nature |
+|-------------|-----------------|--------------|--------|
+| `sleepy`    | ~2.5 ms         | every frame  | per-object updates; **linear, by design** |
+| `crc`       | ~2.2 ms         | every 100 fr | O(objects) checksum; **periodic hitch, optimizable** |
+| `partition` | ~0.4 ms (idle)  | every frame  | collision; **density-driven** (spikes when units bunch) |
+| `ai`/`build`/`other` | <0.4 ms | every frame  | negligible |
+
+## Scripted-combat status (Lead 2)
+
+Attempted to profile collision under a real battle by spawning both sides intermixed and forcing mutual
+`ENEMIES`. **Units still don't auto-engage** (object count grows monotonically, no deaths) — order-less
+spawned units need explicit **attack orders** (`AIUpdateInterface::aiDoCommand`, attack-move) to fight;
+hostility alone isn't enough. The autonomous skirmish AI can't be used either: the opponent's Command
+Center places, but the player is **not** a functioning skirmish AI (`isSkirmishAIPlayer()==false`) and
+builds nothing — a deeper bootstrap bug. So true-combat collision profiling remains TODO (needs attack-order
+wiring or a skirmish-AI fix). The collision *cost model* (density-driven) is nonetheless established.
+
+## Remaining leads
+
+- **Optimize CRC** for non-replay solo games (widen `REPLAY_CRC_INTERVAL` / skip when not recording) — the
+  clearest win.
+- **Attack-order wiring** to get real combat, then profile weapon/projectile/death + collision under load.
+- **Skirmish-AI activation** bug (opponent doesn't build) — would enable autonomous AI battles headless.
+- Baseline empty-map frame is ~38 ms headless (SwiftShader) — measure logic, not wall-clock (or `-headless`).
 
 Instrumentation lives behind `-stress` in `GameLogic::update`, `PartitionManager::update`, and
 `wasm_engine_frame`/`wasm_stress_spawn` (GameEngine.cpp).
