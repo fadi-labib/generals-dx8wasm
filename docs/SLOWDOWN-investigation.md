@@ -123,10 +123,23 @@ Center places, but the player is **not** a functioning skirmish AI (`isSkirmishA
 builds nothing — a deeper bootstrap bug. So true-combat collision profiling remains TODO (needs attack-order
 wiring or a skirmish-AI fix). The collision *cost model* (density-driven) is nonetheless established.
 
+## CRC optimization — DONE (fork `a74b92e4b`)
+
+Widened the wasm CRC cadence **6× (100 → 600 frames, ~20s @30fps)**. Subtlety found while implementing:
+a skirmish is classified **multiplayer** for replay recording, so CRC fires via `generateForMP`
+(`getCRCInterval()`, every 100) — **not** `generateForSolo`; the first attempt (solo branch) was a no-op.
+Widened `generateForMP` for `__EMSCRIPTEN__` (and the solo branch too, for completeness). Safe: the CRC is
+a read-only checksum with no gameplay effect; the browser port has no live network peer and doesn't play
+back replays, so it only ever served replay verification. `getCRCInterval()`'s setter clamps ≤100, so the
+widening is done at the modulo, not via the game-info value; MP is unchanged for non-emscripten builds.
+
+**Measured** (`-stress`, ~500 units): the ~2ms CRC hitch now occurs every 600 frames instead of every 100
+(`crc=0.00ms` on all intervening frames) → **6× fewer stutters**, clean frame time in between. Per-hitch
+magnitude is unchanged (still O(objects)); this reduces stutter *frequency*, not average FPS. Reversible:
+change the factor 6→1 to restore stock cadence.
+
 ## Remaining leads
 
-- **Optimize CRC** for non-replay solo games (widen `REPLAY_CRC_INTERVAL` / skip when not recording) — the
-  clearest win.
 - **Attack-order wiring** to get real combat, then profile weapon/projectile/death + collision under load.
 - **Skirmish-AI activation** bug (opponent doesn't build) — would enable autonomous AI battles headless.
 - Baseline empty-map frame is ~38 ms headless (SwiftShader) — measure logic, not wall-clock (or `-headless`).
