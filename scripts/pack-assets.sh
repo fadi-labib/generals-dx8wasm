@@ -39,8 +39,13 @@ done
 # Loose Data/Scripts files (SkirmishScripts.scb, MultiplayerScripts.scb) are NOT inside
 # any .big archive — the game loads them by path (Data\Scripts\...). Without them the
 # skirmish AI opponent is inert (no build/attack scripts) AND the enemy relationship /
-# game-end conditions don't apply (reads as "neutral"). Only relevant to IN_GAME builds.
-if [ "${IN_GAME:-0}" = "1" ]; then
+# game-end conditions don't apply (reads as "neutral").
+# DISABLED 2026-07-18: preloading these makes the game HANG at skirmish load — the .scb
+# script parser (SidesList::prepareForMP_or_Skirmish / DataChunkInput) stalls on wasm,
+# a code path that was never exercised before because the file was missing/skipped. The
+# game freezes on the load screen ("not running"). Re-enable (SCRIPTS=1) only once the
+# .scb parse hang is fixed. See docs/AUTONOMOUS-SESSION-2026-07-17.md.
+if [ "${IN_GAME:-0}" = "1" ] && [ "${SCRIPTS:-0}" = "1" ]; then
   if [ -d "$DATA/Data/Scripts" ]; then
     ARGS+=(--preload "$DATA/Data/Scripts@/Data/Scripts")
   else
