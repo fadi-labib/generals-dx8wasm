@@ -17,6 +17,12 @@ mkdir -p "$OUT"
 
 # ZH archives (in the game root) - a fast bundle that reaches an interactive menu.
 BIGS=(INIZH.big EnglishZH.big W3DEnglishZH.big WindowZH.big TexturesZH.big TerrainZH.big)
+# Audio archives — SFX (ubuttons.wav etc.), music, and voices/EVA all live in these .big
+# files, NOT loose. Without them TheFileSystem->openFile() returns null for every sound and
+# the game is silent (OpenAL/FFmpeg are fine; there is just nothing to decode). Speech is the
+# EVA announcer + unit voice responses; SpeechEnglishZH is large (~242MB) — set SPEECH=0 to skip.
+BIGS+=(AudioZH.big AudioEnglishZH.big Music.big MusicZH.big)
+[ "${SPEECH:-1}" = "1" ] && BIGS+=(SpeechZH.big SpeechEnglishZH.big)
 # Base-game archives (ZH installs over Generals; the menu BACKDROP + base textures
 # live in ZH_Generals/Textures.big). Off by default: adding the 318MB base
 # textures ~doubles the bundle and load time. Set FULL_ART=1 to include it.
@@ -28,6 +34,12 @@ if [ "${IN_GAME:-0}" = "1" ]; then
   BIGS+=(W3DZH.big MapsZH.big)
   BASE_BIGS=(Textures.big W3D.big Terrain.big maps.big)
 fi
+# Base-game audio: ZH installs OVER Generals, so MOST SFX / unit + weapon sounds / music /
+# voices live in the BASE Audio.big/AudioEnglish.big/Music.big/Speech* (in ZH_Generals/) — the
+# *ZH.big audio archives only add ZH-specific sounds. Without these, most in-game audio is silent
+# ("opened=NO(missing)"). ~640MB; needs the raised heap (INITIAL_MEMORY in cmake/emscripten.cmake).
+BASE_BIGS+=(Audio.big AudioEnglish.big Music.big)
+[ "${SPEECH:-1}" = "1" ] && BASE_BIGS+=(Speech.big SpeechEnglish.big)
 ARGS=()
 for b in "${BIGS[@]}"; do
   [ -f "$DATA/$b" ] && ARGS+=(--preload "$DATA/$b@/$b") || echo "warn: missing $b"

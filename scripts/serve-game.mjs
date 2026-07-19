@@ -47,6 +47,21 @@ canvas{display:block;width:100vw;height:100vh;background:#000;outline:none}
   <span id=mpstat>MP: idle</span>
 </div>
 <script>
+// Browser autoplay policy starts every WebAudio context suspended until a user gesture.
+// The engine (OpenAL over Web Audio) creates its context during boot, before any click,
+// so it stays muted. Track every AudioContext the engine makes and resume them on the
+// first interaction — backend-agnostic and harmless if the runtime already auto-resumes.
+(function(){
+  var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+  var ctxs = [];
+  function Wrapped(){ var c = Reflect.construct(AC, arguments); ctxs.push(c); return c; }
+  Wrapped.prototype = AC.prototype;
+  window.AudioContext = window.webkitAudioContext = Wrapped;
+  function resume(){ ctxs.forEach(function(c){ if (c.state === 'suspended') c.resume().catch(function(){}); }); }
+  ['pointerdown','keydown','touchstart','click'].forEach(function(ev){
+    window.addEventListener(ev, resume, { capture:true });
+  });
+})();
 // The engine fprintf's thousands of debug lines/sec to stderr. Routing every one to
 // console.error makes DevTools capture a stack per line and hang the game the moment
 // F12 opens. Keep only real errors/warnings on the console; drop the routine spam.
