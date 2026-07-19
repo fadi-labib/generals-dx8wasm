@@ -31,8 +31,21 @@ const html = `<!doctype html><meta charset=utf-8><title>GeneralsX (wasm)</title>
    and the engine's internal resolution is injected to match (see SDL3Main.cpp). All three
    coordinate spaces (canvas CSS box, backing store, internal res) coincide, so the
    browser's CSS->backing mouse scaling is exact — matching Generals-WebAssembly's shell. */
-canvas{display:block;width:100vw;height:100vh;background:#000;outline:none}</style>
+canvas{display:block;width:100vw;height:100vh;background:#000;outline:none}
+#mpbar{position:fixed;top:6px;right:6px;z-index:10;font:12px system-ui,sans-serif;
+  background:#000a;color:#fff;padding:6px 8px;border-radius:5px;display:flex;gap:5px;align-items:center}
+#mpbar input{width:88px;text-transform:uppercase;font:12px monospace}
+#mpbar button{font:12px system-ui;cursor:pointer}
+#mpstat{opacity:.85;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}</style>
 <canvas id=canvas tabindex=0></canvas>
+<!-- Multiplayer room rendezvous overlay: establishes the WebRTC mesh + window.gxNet
+     BEFORE you enter the game's in-game LAN lobby, which then runs unchanged over it
+     (WebUDP.cpp answers Bind/Write/Read from gxNet). Host generates a key if blank. -->
+<div id=mpbar>
+  <input id=mpkey placeholder="ROOM-KEY" maxlength=9 autocomplete=off spellcheck=false>
+  <button id=mphost>Host</button><button id=mpjoin>Join</button>
+  <span id=mpstat>MP: idle</span>
+</div>
 <script>
 // The engine fprintf's thousands of debug lines/sec to stderr. Routing every one to
 // console.error makes DevTools capture a stack per line and hang the game the moment
@@ -40,6 +53,31 @@ canvas{display:block;width:100vw;height:100vh;background:#000;outline:none}</sty
 var Module={canvas:document.getElementById('canvas'), arguments:${mapArg},
   print:function(t){},
   printErr:function(t){ if(/error|fatal|fail|warn|exception|abort/i.test(t)) console.error(t); }};
+</script>
+<!-- MP transport bridge: define window.gxNet on the main thread before the engine,
+     so WebUDP.cpp's MAIN_THREAD_EM_ASM(gxNet.bind/send/recv) resolve during LAN play. -->
+<script src="/mp/netbridge.js"></script>
+<script src="/mp/signaling.js"></script>
+<script src="/mp/lobby.js"></script>
+<script>
+(function(){
+  var stat=document.getElementById('mpstat'), key=document.getElementById('mpkey');
+  function ready(){
+    if(!window.gxLobby||!window.gxGenRoomKey){ return setTimeout(ready,150); }
+    gxLobby.onStatus=function(t){ stat.textContent='MP: '+t; };
+    gxLobby.onPeers=function(n){ stat.textContent='MP: peers '+n; };
+    document.getElementById('mphost').onclick=function(){
+      var k=gxNormalizeRoomKey(key.value)||gxGenRoomKey(); key.value=k;
+      stat.textContent='MP: hosting '+k+'…'; gxLobby.host(k).catch(function(e){stat.textContent='MP: '+e;});
+    };
+    document.getElementById('mpjoin').onclick=function(){
+      var k=gxNormalizeRoomKey(key.value);
+      if(!k){ stat.textContent='MP: enter a XXXX-XXXX key'; return; }
+      stat.textContent='MP: joining '+k+'…'; gxLobby.join(k).catch(function(e){stat.textContent='MP: '+e;});
+    };
+  }
+  ready();
+})();
 </script>
 <script src="assets.js"></script>
 <script src="GeneralsXZH.js"></script>`;
@@ -49,6 +87,13 @@ createServer((q, s) => {
   s.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   s.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
   if (p === '/') { s.writeHead(200, { 'Content-Type': 'text/html' }); s.end(html); return; }
+  // MP bridge scripts live in the repo (web-mp/), not the build output dir.
+  if (p.startsWith('/mp/')) {
+    const mf = join(repo, 'web-mp', p.slice(4));
+    let mst; try { mst = statSync(mf); } catch { s.writeHead(404).end(); return; }
+    s.writeHead(200, { 'Content-Type': 'text/javascript', 'Content-Length': mst.size });
+    createReadStream(mf).pipe(s); return;
+  }
   const f = join(bd, p);
   let st; try { st = statSync(f); } catch { s.writeHead(404).end(); return; }
   s.writeHead(200, { 'Content-Type': MIME[f.slice(f.lastIndexOf('.'))] || 'application/octet-stream', 'Content-Length': st.size });
