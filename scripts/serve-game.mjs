@@ -81,6 +81,31 @@ canvas{display:block;width:100vw;height:100vh;background:#000;outline:none}
   var nav = { 37:1, 38:1, 39:1, 40:1, 32:1 };   // arrows + space (camera scroll / pause)
   window.addEventListener('keydown', function(e){ if (nav[e.keyCode]) e.preventDefault(); }, { capture:true });
 })();
+// Aspect-preserving canvas fit. The engine renders at a 4:3 internal resolution, which
+// becomes the canvas BACKING store (canvas.width/height). Left to the width:100vw CSS,
+// the browser stretches that 4:3 backing across the 16:9 viewport -> horizontal distortion
+// (and, since there's no SDL resize handler, it drifts/"resizes small" when the window
+// changes). Instead, display the canvas at its true backing aspect, centered, letting the
+// dark page show through as pillarbox bars. Matching the CSS box to the backing store also
+// keeps Emscripten's client->backing mouse scaling exact. The engine changes the backing
+// size at runtime with no DOM event, so poll it in addition to the resize listener.
+(function(){
+  var cv = document.getElementById('canvas'); if (!cv) return;
+  function fit(){
+    var bw = cv.width || 4, bh = cv.height || 3;      // backing store (game render target)
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var s = Math.min(vw / bw, vh / bh);
+    var w = Math.max(1, Math.round(bw * s)), h = Math.max(1, Math.round(bh * s));
+    cv.style.position = 'absolute';
+    cv.style.width = w + 'px'; cv.style.height = h + 'px';
+    cv.style.left = Math.round((vw - w) / 2) + 'px';
+    cv.style.top  = Math.round((vh - h) / 2) + 'px';
+  }
+  window.addEventListener('resize', fit);
+  var lw = 0, lh = 0;
+  setInterval(function(){ if (cv.width !== lw || cv.height !== lh) { lw = cv.width; lh = cv.height; fit(); } }, 250);
+  fit();
+})();
 // The engine fprintf's thousands of debug lines/sec to stderr. Routing every one to
 // console.error makes DevTools capture a stack per line and hang the game the moment
 // F12 opens. Keep only real errors/warnings on the console; drop the routine spam.
