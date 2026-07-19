@@ -62,6 +62,25 @@ canvas{display:block;width:100vw;height:100vh;background:#000;outline:none}
     window.addEventListener(ev, resume, { capture:true });
   });
 })();
+// Browser input capture for the game canvas. (1) Suppress the context menu so a
+// RIGHT-click reaches SDL as SDL_BUTTON_RIGHT -> GWM_RIGHT_DOWN: this is the engine's
+// default radar-recenter gesture (LeftHUDInput) and every RTS right-click command;
+// without it the browser menu eats the event and the camera never jumps. (2) Keep
+// keyboard focus on the canvas and stop the browser from consuming the camera-scroll
+// navigation keys (arrows) so LookAtTranslator receives them. preventDefault only
+// (never stopPropagation) so SDL's own window listeners still get every event.
+(function(){
+  var cv = document.getElementById('canvas'); if (!cv) return;
+  cv.addEventListener('contextmenu', function(e){ e.preventDefault(); }, { capture:true });
+  cv.setAttribute('tabindex','0');
+  function focusCanvas(){ try { cv.focus(); } catch(e){} }
+  ['pointerdown','mousedown','touchstart'].forEach(function(ev){
+    cv.addEventListener(ev, focusCanvas, { capture:true });
+  });
+  window.addEventListener('load', focusCanvas);
+  var nav = { 37:1, 38:1, 39:1, 40:1, 32:1 };   // arrows + space (camera scroll / pause)
+  window.addEventListener('keydown', function(e){ if (nav[e.keyCode]) e.preventDefault(); }, { capture:true });
+})();
 // The engine fprintf's thousands of debug lines/sec to stderr. Routing every one to
 // console.error makes DevTools capture a stack per line and hang the game the moment
 // F12 opens. Keep only real errors/warnings on the console; drop the routine spam.
