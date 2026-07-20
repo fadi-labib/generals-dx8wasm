@@ -64,5 +64,19 @@ if [ "${IN_GAME:-0}" = "1" ] && [ "${SCRIPTS:-1}" = "1" ]; then
   fi
 fi
 
+# Bink cinematics (EA logo, sizzle reel, mission intros). Loose .bik files the game
+# plays by path (Data\Movies, Data\English\Movies) via FFmpegVideoPlayer — the wasm
+# FFmpeg build includes the bink/binkaudio decoders. OFF by default: the full set is
+# ~282MB. MOVIES=1 packs them; MOVIES_DIR overrides the source root (e.g. a curated
+# logo-only subset for a quick check without the whole reel).
+if [ "${MOVIES:-0}" = "1" ]; then
+  MDIR="${MOVIES_DIR:-$DATA}"
+  for md in "Data/Movies" "Data/English/Movies"; do
+    if [ -d "$MDIR/$md" ]; then
+      ARGS+=(--preload "$MDIR/$md@/$md")
+    fi
+  done
+fi
+
 python3 "$FP" "$OUT/assets.data" "${ARGS[@]}" --js-output="$OUT/assets.js" --export-name=Module
 echo "packed -> $OUT/assets.{data,js}"
