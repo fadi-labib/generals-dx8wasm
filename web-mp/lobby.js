@@ -60,7 +60,7 @@ class GxLobby {
     await this.sig.init(roomKey, (m) => this._onSignal(m));
     this._saveIdentity();
     this._startQuality();
-    this._status('Комната ' + roomKey + ' создана. Ваш IP 10.77.0.1. Ожидание игроков…');
+    this._status('Room ' + roomKey + ' created. Your IP 10.77.0.1. Waiting for players…');
   }
 
   async join(roomKey) {
@@ -74,10 +74,10 @@ class GxLobby {
     const saved = this._loadIdentity();
     if (saved && saved.key === roomKey && saved.role === 'join' && saved.vip) {
       this.sig.broadcast({ t: 'rejoin', vip: saved.vip });
-      this._status('Переподключение к комнате ' + roomKey + '…');
+      this._status('Reconnecting to room ' + roomKey + '…');
     } else {
       this.sig.broadcast({ t: 'join' });
-      this._status('Подключение к комнате ' + roomKey + '…');
+      this._status('Connecting to room ' + roomKey + '…');
     }
     this._startQuality();
   }
@@ -95,7 +95,7 @@ class GxLobby {
     if (this.sig) { try { this.sig.destroy(); } catch {} this.sig = null; }
     gxNet.reset();
     try { sessionStorage.removeItem('gx-mp-identity'); } catch {}
-    this._status('Отключено.');
+    this._status('Disconnected.');
     this._peersChanged();
   }
 
@@ -140,7 +140,7 @@ class GxLobby {
       clearTimeout(r.timer);
       this.reserved.delete(wantVip);
       vip = wantVip;
-      this._status('Игрок ' + gxVipToString(vip) + ' переподключается…');
+      this._status('Player ' + gxVipToString(vip) + ' reconnecting…');
     } else if (wantVip) {
       // Rejoin for a vip we still think is connected (e.g. the player reloaded
       // the page before keepalive noticed): replace the stale channel.
@@ -148,10 +148,10 @@ class GxLobby {
         if (e.vip === wantVip) { this._dropPeer(sid, e.vip); break; }
       }
       vip = wantVip;
-      this._status('Игрок ' + gxVipToString(vip) + ' переподключается…');
+      this._status('Player ' + gxVipToString(vip) + ' reconnecting…');
     } else {
       vip = gxVip(this.nextHostId++);
-      this._status('Игрок ' + gxVipToString(vip) + ' подключается…');
+      this._status('Player ' + gxVipToString(vip) + ' connecting…');
     }
 
     this.sig.sendTo(joinerSig, { t: 'welcome', vip: vip, hostId: this.sig.myId });
@@ -178,7 +178,7 @@ class GxLobby {
     // Fresh join OR host-reconnect (rejoin answered with our old vip).
     gxNet.setSelf(vip, false, gxVip(1));
     this._saveIdentity();
-    this._status('Подключено. Ваш IP ' + gxVipToString(vip) + '. Установка канала…');
+    this._status('Connected. Your IP ' + gxVipToString(vip) + '. Establishing channel…');
     const peer = this._makePeer(sigId, gxVip(1), false);
     peer.start();
     this._flushPending(sigId);
@@ -209,7 +209,7 @@ class GxLobby {
 
     peer.onOpen = () => {
       gxNet.meshEpoch++;                            // force an instant LAN re-announce
-      this._status('Канал с ' + gxVipToString(vip) + ' открыт.');
+      this._status('Channel to ' + gxVipToString(vip) + ' open.');
       this._peersChanged();
     };
     peer.onDead = () => this._onPeerDead(sigId, vip, initiator);
@@ -226,7 +226,7 @@ class GxLobby {
   async _onPeerDead(sigId, vip, initiator) {
     const entry = this.peersBySig.get(sigId);
     if (!entry) return;
-    this._status('Связь с ' + gxVipToString(vip) + ' потеряна — восстановление…');
+    this._status('Link to ' + gxVipToString(vip) + ' lost — recovering…');
 
     // Phase 1: ICE restart on the same connection (survives IP/network change).
     let recovered = false;
@@ -246,7 +246,7 @@ class GxLobby {
 
     if (recovered) {
       gxNet.meshEpoch++;
-      this._status('Связь с ' + gxVipToString(vip) + ' восстановлена.');
+      this._status('Link to ' + gxVipToString(vip) + ' restored.');
       this._peersChanged();
       return;
     }
@@ -257,13 +257,13 @@ class GxLobby {
       this._dropPeer(sigId, vip);
       const timer = setTimeout(() => { this.reserved.delete(vip); }, GX_VIP_GRACE_MS);
       this.reserved.set(vip, { sigId, timer });
-      this._status('Игрок ' + gxVipToString(vip) + ' отключился (место сохранено ' +
-        (GX_VIP_GRACE_MS / 1000) + 'с).');
+      this._status('Player ' + gxVipToString(vip) + ' disconnected (slot held ' +
+        (GX_VIP_GRACE_MS / 1000) + 's).');
     } else if (vip === gxVip(1)) {
       // Lost the HOST and could not recover: try the whole rendezvous again
       // (rejoin with our saved vip) — the room may still be alive.
       this._dropPeer(sigId, vip);
-      this._status('Связь с хостом потеряна — попытка переподключения к комнате…');
+      this._status('Lost the host — retrying room connection…');
       try {
         this.sig.broadcast({ t: 'rejoin', vip: gxNet.myVip });
       } catch {}

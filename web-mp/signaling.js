@@ -127,7 +127,7 @@ class GxMqttClient {
   _nextBroker(rej) {
     this._brokerIdx++;
     if (this._brokerIdx >= this.brokers.length) {
-      rej(new Error('Все MQTT-брокеры недоступны'));
+      rej(new Error('All MQTT brokers unavailable'));
       return;
     }
     this._connectPromise = null;
