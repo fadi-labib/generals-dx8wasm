@@ -1,5 +1,34 @@
 # Status
 
+## Current state (2026-07-20) — the full game runs in the browser 🎮
+
+The GeneralsX Zero Hour engine builds under Emscripten against the dx8wasm D3D8
+backend and runs a real, playable build. Verified working:
+
+- **Boots to the shell menu** (D3D8→WebGL2, ~25–30 FPS headless SwiftShader).
+- **Skirmish** with working AI opponents (loose `.scb` scripts bundled).
+- **Multiplayer** — a full 2-player WebRTC LAN match, clock-synced lockstep.
+  See **[MULTIPLAYER.md](MULTIPLAYER.md)**.
+- **Audio** — OpenAL + minimal Emscripten FFmpeg (SFX, music, speech).
+- **Video** — Bink cinematics decode + render (EA logo, sizzle reel).
+  See **[VIDEO.md](VIDEO.md)**.
+- Render fixes shipped: texture filtering/mipmaps, radar camera recenter,
+  aspect-fit/resize, HUD/terrain seam, particle/smoke artifacts.
+
+Run it: `node scripts/serve-game.mjs` → open the printed URL (needs the retail
+`.big` data bundled via `scripts/pack-assets.sh`; the data is never committed).
+
+Latest session: **[RESULTS-2026-07-20-multiplayer-and-video.md](RESULTS-2026-07-20-multiplayer-and-video.md)**.
+Known remaining polish: BYO-assets client loader (assets are a server bundle today);
+self-hosted TURN; the `.scb` exe-CRC stays skipped on wasm (early-init MEMFS-proxy
+limitation — see the RESULTS doc).
+
+---
+
+## History — bring-up harness ✅
+
+*(The section below predates the engine integration; kept for the record.)*
+
 ## Done — bring-up harness ✅
 
 `bringup/bringup.cpp` drives the **dx8wasm SDK** exactly as the Generals engine

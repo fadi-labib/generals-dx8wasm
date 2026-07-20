@@ -24,7 +24,12 @@ node scripts/serve.mjs --shot out.png   # headless screenshot
 Requires the [dx8wasm](../dx8wasm) SDK checked out as a sibling (override with
 `-DDX8WASM_DIR=`), and an activated Emscripten SDK.
 
-Status: **bring-up harness working** — the dx8wasm SDK is proven to link and
-render when driven like the engine (lit+textured 3D + 2D HUD), before the game
-tree is wired in. See [`docs/STATUS.md`](docs/STATUS.md) for what's done and the
-next steps, and [`PLAN.md`](PLAN.md) for the full plan.
+Status: **the full game runs in the browser** — boots to the shell menu, plays
+skirmish vs. AI, runs a 2-player WebRTC **multiplayer** LAN match, with audio and
+**Bink video** cinematics. Run `node scripts/serve-game.mjs` (needs the retail `.big`
+data bundled via `scripts/pack-assets.sh`; never committed).
+
+See [`docs/STATUS.md`](docs/STATUS.md) for the current state,
+[`docs/MULTIPLAYER.md`](docs/MULTIPLAYER.md) and [`docs/VIDEO.md`](docs/VIDEO.md) for
+those subsystems, and [`PLAN.md`](PLAN.md) for the overall plan. The original
+bring-up harness (dx8wasm proven in isolation) is preserved in `bringup/`.

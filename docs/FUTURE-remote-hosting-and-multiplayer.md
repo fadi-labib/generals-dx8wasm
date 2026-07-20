@@ -1,7 +1,15 @@
 # Future work — remote hosting + online multiplayer
 
-Design captured 2026-07-18 (not yet implemented). Goal: host the wasm build so remote clients can
-play, with a copyright-clean asset model, and enable online multiplayer.
+Design captured 2026-07-18. Goal: host the wasm build so remote clients can play, with a
+copyright-clean asset model, and enable online multiplayer.
+
+> **Status update 2026-07-20 — the multiplayer half is realized.** Online multiplayer works
+> browser↔browser: a full 2-player LAN match runs over a WebRTC mesh, verified end-to-end. The
+> signaling server is now a **private MQTT-over-WebSocket broker built into `serve-game.mjs`**
+> (no separate service to stand up for local/self-hosting). See **[MULTIPLAYER.md](MULTIPLAYER.md)**
+> for the working design and **[RESULTS-2026-07-20-multiplayer-and-video.md](RESULTS-2026-07-20-multiplayer-and-video.md)**.
+> **Video is NOT stubbed** — Bink cinematics decode + render on wasm; see **[VIDEO.md](VIDEO.md)**.
+> Still future: the **BYO-assets client loader** (below) — assets are a server-side bundle today.
 
 ## Distribution model: host the code, BYO data
 
@@ -20,7 +28,8 @@ play, with a copyright-clean asset model, and enable online multiplayer.
 
 Whole retail install here = 2.8 GB, but that is NOT all needed:
 - `.big` archives (the real assets) = **2.1 GB**
-- `.bik` cutscene movies = ~0.7 GB → **not needed** (video is stubbed on web)
+- `.bik` cutscene movies = ~0.7 GB → **optional** (video WORKS on web — Bink decodes via FFmpeg; see
+  [VIDEO.md](VIDEO.md). Off by default to keep the bundle lean; `MOVIES=1` bundles them.)
 - native exe/dll/redist = small → **not needed** (replaced by wasm)
 
 Playable tiers (from the .big set):
@@ -70,14 +79,18 @@ cross-machine float determinism is EASIER than native cross-platform. Desync CRC
 - **TURN relay (coturn)** — the "relay fallback" for strict-NAT peers. Carries only the input stream,
   so one small instance backs MANY concurrent games. STUN can use free public servers.
 
-**What's left to build (future session):**
-1. Port `WebUDP.cpp` + the `gxNet` JS bridge from Generals-WebAssembly into our engine fork.
-2. Client-side BYO-assets loader (File System Access API → OPFS) replacing the server asset bundle.
-3. Stand up signaling server + TURN; wire the web lobby menu.
-4. Verify lockstep determinism across two browsers (CRC match).
+**Build status (updated 2026-07-20):**
+1. ~~Port `WebUDP.cpp` + the `gxNet` JS bridge~~ — **DONE** (ported + wired; see [MULTIPLAYER.md](MULTIPLAYER.md)).
+2. Client-side BYO-assets loader (File System Access API → OPFS) replacing the server asset bundle — **still to do.**
+3. ~~Stand up signaling server + TURN; wire the web lobby menu~~ — **signaling DONE** via a private
+   MQTT-over-WebSocket broker in `serve-game.mjs` + the Host/Join overlay; **TURN** still uses public
+   servers (`ice.json`) — a self-hosted coturn is the production hardening step.
+4. ~~Verify lockstep across two browsers~~ — **DONE**: a clock-synced 2-player match verified headless
+   (in-game lockstep traffic on port 8088, zero misrouted datagrams).
 
-Effort is well-bounded: the hard part (deterministic lockstep netcode) already exists in the engine;
-this is transport-swap + infra + asset-loader work, most of it reference-able from the fork.
+Effort was well-bounded, as predicted: the hard part (deterministic lockstep netcode) already existed
+in the engine; this was transport-swap + a private signaling relay + one LAN-IP fix. The remaining
+piece is the BYO-assets loader.
 
 ## Copyright posture
 Code is GPL (freely hostable). Retail `.big` data is EA's proprietary content — the BYO model means

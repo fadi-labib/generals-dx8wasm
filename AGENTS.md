@@ -4,9 +4,17 @@ Integration project: **C&C Generals: Zero Hour in the browser via the clean-room
 [dx8wasm](../dx8wasm) SDK.** Read [`PLAN.md`](PLAN.md) and [`docs/STATUS.md`](docs/STATUS.md) first.
 
 ## Orientation
-- **Build**: `bash scripts/build.sh` (needs an activated Emscripten SDK + the dx8wasm sibling checkout).
-- **Run**: `node scripts/serve.mjs` → http://127.0.0.1:8090 · `--shot out.png` for a headless screenshot.
-- **Layout**: `bringup/` (the harness), `cmake/dx8-seam.cmake` (the backend-binding seam, not yet active), `docs/`, `scripts/`, `PLAN.md`.
+- **Build the game**: `scripts/build-engine.sh z_generals` (the full GeneralsX ZH engine under
+  Emscripten). `bash scripts/build.sh` builds the standalone `bringup/` harness.
+- **Run the game**: `node scripts/serve-game.mjs` → open the printed URL (needs the retail `.big`
+  data bundled once via `scripts/pack-assets.sh`; never committed). `node scripts/serve.mjs` runs the
+  bring-up harness instead.
+- **Layout**: `engine/GeneralsX/` (the GeneralsX engine submodule, `wasm-build` branch — the actual
+  game tree), `web-mp/` (multiplayer JS bridge + signaling broker), `bringup/` (the standalone SDK
+  harness), `cmake/`, `docs/`, `scripts/`, `PLAN.md`.
+- **Subsystem docs**: [`docs/STATUS.md`](docs/STATUS.md) (current state),
+  [`docs/MULTIPLAYER.md`](docs/MULTIPLAYER.md), [`docs/VIDEO.md`](docs/VIDEO.md), and the dated
+  `docs/RESULTS-*.md` session records.
 
 ## The one idea
 Generals routes all D3D8 through `DX8Wrapper` (`dx8wrapper.cpp`) → `Direct3DCreate8`
@@ -27,6 +35,9 @@ integration wiring + the game tree.
   fill the gap (usually in dx8wasm), repeat.
 - SPDX header on sources; commit author `Fadi Labib <github@fadilabib.com>`, no AI co-author.
 
-## Next concrete step
-Wire the Generals tree (docs/STATUS.md step 1) and shake out the header
-reconciliation with a `dx8wrapper.cpp`-only compile before the full engine link.
+## Current state
+The full engine is wired and runs: boots to the shell menu, plays skirmish vs. AI, a
+2-player WebRTC **multiplayer** LAN match, audio, and **Bink video** cinematics. See
+[`docs/STATUS.md`](docs/STATUS.md). Remaining work is polish: the BYO-assets client
+loader (assets are a server bundle today), self-hosted TURN, and expanding dx8wasm
+coverage as new gaps surface.
