@@ -52,12 +52,11 @@ done
 # any .big archive — the game loads them by path (Data\Scripts\...). Without them the
 # skirmish AI opponent is inert (no build/attack scripts) AND the enemy relationship /
 # game-end conditions don't apply (reads as "neutral").
-# DISABLED 2026-07-18: preloading these makes the game HANG at skirmish load — the .scb
-# script parser (SidesList::prepareForMP_or_Skirmish / DataChunkInput) stalls on wasm,
-# a code path that was never exercised before because the file was missing/skipped. The
-# game freezes on the load screen ("not running"). Re-enable (SCRIPTS=1) only once the
-# .scb parse hang is fixed. See docs/AUTONOMOUS-SESSION-2026-07-17.md.
-if [ "${IN_GAME:-0}" = "1" ] && [ "${SCRIPTS:-0}" = "1" ]; then
+# ENABLED BY DEFAULT 2026-07-20: the startup HANG these caused was fixed — it was NOT the
+# .scb parser but GlobalData::generateExeCRC folding them into the exe CRC via a chunked
+# read-to-EOF loop, which never terminates for a LOOSE MEMFS file on wasm (engine commit
+# f09509f9c skips the .scb CRC folding on wasm). Set SCRIPTS=0 to opt out (inert AI).
+if [ "${IN_GAME:-0}" = "1" ] && [ "${SCRIPTS:-1}" = "1" ]; then
   if [ -d "$DATA/Data/Scripts" ]; then
     ARGS+=(--preload "$DATA/Data/Scripts@/Data/Scripts")
   else
