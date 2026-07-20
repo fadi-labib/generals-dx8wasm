@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { statSync, existsSync, createReadStream } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { attachLocalBroker } from '../web-mp/local-broker.mjs';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 const bd = join(repo, 'build', 'wasm-engine', 'GeneralsMD');
@@ -117,6 +118,10 @@ var Module={canvas:document.getElementById('canvas'), arguments:${mapArg},
      so WebUDP.cpp's MAIN_THREAD_EM_ASM(gxNet.bind/send/recv) resolve during LAN play. -->
 <script src="/mp/netbridge.js"></script>
 <script src="/mp/signaling.js"></script>
+<!-- Prefer this server's own MQTT-over-WebSocket relay (web-mp/local-broker.mjs)
+     for signaling: private, on-origin, and reliable. The public brokers stay in
+     the list as fallback if the local relay is somehow unreachable. -->
+<script>try{window.gxNetConfig.mqttBrokers.unshift(location.origin.replace(/^http/,'ws')+'/mqtt');}catch(e){}</script>
 <script src="/mp/lobby.js"></script>
 <script>
 (function(){
@@ -141,7 +146,7 @@ var Module={canvas:document.getElementById('canvas'), arguments:${mapArg},
 <script src="assets.js"></script>
 <script src="GeneralsXZH.js"></script>`;
 
-createServer((q, s) => {
+const server = createServer((q, s) => {
   const p = decodeURIComponent(q.url.split('?')[0]);
   s.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   s.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
@@ -157,4 +162,7 @@ createServer((q, s) => {
   let st; try { st = statSync(f); } catch { s.writeHead(404).end(); return; }
   s.writeHead(200, { 'Content-Type': MIME[f.slice(f.lastIndexOf('.'))] || 'application/octet-stream', 'Content-Length': st.size });
   createReadStream(f).pipe(s);
-}).listen(port, '127.0.0.1', () => console.log(`GeneralsX wasm: http://127.0.0.1:${port}  (open in Chrome)`));
+});
+// Private MQTT-over-WebSocket signaling relay on this same server (ws://host/mqtt).
+attachLocalBroker(server, { path: '/mqtt', log: (m) => console.log('[broker]', m) });
+server.listen(port, '127.0.0.1', () => console.log(`GeneralsX wasm: http://127.0.0.1:${port}  (open in Chrome)`));
