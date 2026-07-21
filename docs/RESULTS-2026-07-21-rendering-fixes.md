@@ -110,3 +110,40 @@ heap; a single clean instance is stable.)
   and can't capture the software cursor, so the human is the reliable in-game verifier.
 - **Lesson:** for a visual bug you can't reproduce by looking, instrument the actual draw
   calls FIRST; don't theorize/fix blind.
+
+---
+
+## 7. Menu backdrop black (shell map) — ROOT-CAUSED, not yet fixed
+
+**Symptom:** the main-menu 3D backdrop (ShellMap1) is black; menu UI/logo/fonts render
+fine.
+
+**Root cause:** `GameEngine.cpp:919-927` disables the shell map when its name isn't found
+in `TheMapCache`. On wasm the cache is never populated with the standard maps:
+- `MapCache::updateCache()` (`MapUtil.cpp:439`) builds the standard cache two ways:
+  a disk scan (`loadMapsFromDisk`) and loading the pre-built `MapCache.ini`
+  (`loadMapsFromMapCacheINI`, gated by `m_doLoadStandardMapCacheINI`).
+- On wasm there is no loose `Maps/` directory (maps live inside the preloaded `.big`
+  archives), so the disk scan finds nothing.
+- `MapCache.ini` IS packed (inside `MapsZH.big`/`maps.big`), but it isn't landing in the
+  cache — the standard-INI load path uses a POSIX `/` separator (see the `fbraz` @bugfix
+  around `writeCacheINI`/`loadMapsFromMapCacheINI`) while the `.big` stores
+  `Maps\MapCache.ini` with `\`, so the lookup likely misses on the archive VFS.
+
+**Why it's not fixed yet:** (1) cosmetic — the menu is fully functional without it, and
+the `-file` skirmish loads maps by direct path regardless; (2) enabling the shell map
+starts a full 3D map as the menu background (`Shell.cpp:542-558` → `MSG_NEW_GAME`/
+`GAME_SHELL`), which is untested on wasm and could hang/regress the menu; (3) it needs
+visual verification, which was unavailable (browser extension disconnected).
+
+**Fix path (next):** make the standard `MapCache.ini` load succeed on wasm (normalize the
+`\`↔`/` separator for the archive VFS, or enumerate `.big` maps into the cache), so
+ShellMap1 is cached → `m_shellMapOn` stays TRUE → `Shell.cpp` loads it. Verify the menu
+still boots (no hang) before keeping.
+
+## Commit summary (this session)
+- dx8wasm: `51c6126` BORDER→CLAMP_TO_EDGE; `a86ebd7` per-draw blend/depth re-assert;
+  `aa3198e` adapter enumerates real resolution (32-bit backbuffer, keeps texture alpha).
+- engine (`wasm-build`): `f947e7f0` survive frame exceptions; `29a1ec7` infantry
+  vertex-color + lighting; `1e68295` native-resolution widescreen.
+- integration repo: serve-game no-store headers; submodule bumps + this doc.
