@@ -151,6 +151,48 @@ soon-deleted code, the controller verified the de-risk **evidence** directly (qu
 
 ---
 
-## Phase 1 — Control bridge: observe()
+## Phase 1 — Control bridge: observe() — ✅ COMPLETE
+
+**Task 1.1** (bridge skeleton + region derivation): review **Approved**. Commits
+submodule `b7c9c05c8`, parent `1b486914e`. `[BRIDGE] 258 regions derived` on Alpine
+Assault; init moved to `GameLogic.cpp` after `loadMap` (correct — `startGame` only
+flips a flag). Minors: cosmetic include order; `m_regionsBuilt` used in 1.2; singleton
+not freed (matches `The*` idiom).
+
+**Task 1.2** (`observe()` fog-limited JSON): review **Approved**. Commits submodule
+`6c1bdf362`, parent `60757b5`. Fog gating independently verified correct + defensive
+(equality-checks `CLEAR`/`PARTIAL_CLEAR`, avoids an edge-case the engine's own radar
+idiom has). Controller re-ran the headless test GREEN: real frame-90 observation, enemy
+China `visible_objects:0` (unscouted base absent). Test asserts the fog invariant
+structurally (`visible_objects == listed count`), not by eyeballing.
+
+### Plan reconciliation — RESOLVE BEFORE PHASE 5 (controller decisions, user may veto)
+Two Important review findings are **spec/plan** issues, not code defects (Task 1.2 did
+exactly what its brief said). Decisions made to keep the autonomous run moving:
+
+- **R1 — `enemy` shape: ADOPT `players[]` (array).** observe() emits
+  `enemy.players[{player,faction,last_seen,visible_objects,threats_near_me}]` instead of
+  §4's single `enemy` object. Decision: **keep the array** — it's the multi-opponent /
+  agent-vs-agent shape §2 already anticipates; v1 (single built-in AI opponent) just uses
+  `players[0]`. Action at Phase 5: `get_game_state` (Appendix A.1) exposes the array
+  as-is; update spec §4 to the array shape when building the tool contract.
+- **R2 — semantic map + region noise: DEFER to Phase 5 tool layer.** observe() ships a
+  flat `map.regions:[…258 names]` (brief Step 2 authorized this), NOT §4's semantic keys
+  (`my_base`/`enemy_bases`/`supply_points`/`tech_buildings`/`chokepoints`). The flat list
+  also includes non-region noise (`CombatZone`, `Railroad277Tunnel`, path waypoints) —
+  poor LLM vocabulary. Decision: v1 does **not** ship the semantic classification;
+  instead, when Phase 5 builds the `Region` enum for the `attack`/`scout` tools, it will
+  **curate** the region list (drop path-only/railroad/internal-trigger noise; keep player
+  starts, named areas, supply/tech points) and the agent reasons over curated raw names.
+  Full semantic labeling (which region *is* my_base) is a v2 enhancement. Action at
+  Phase 5: add region-curation to the tool-surface task; amend §4/Appendix A accordingly.
+
+Minors (for final review): `under_attack` hardcoded `false` and `speed` hardcoded `1.0`
+are stubs — `speed` gets wired in Phase 4 (slow-mo); `under_attack` computation deferred
+(add a `// TODO` or compute from recent damage in a later task).
+
+---
+
+## Phase 2 — WS transport
 
 _(in progress)_
