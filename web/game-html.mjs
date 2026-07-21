@@ -13,6 +13,8 @@
 //                      work on static hosts that can't send COOP/COEP headers.
 //   logTags          - extra engine stderr tags (e.g. ['BRIDGE']) forwarded to the console
 //                      alongside errors/warnings. Dev server only; empty by default.
+//   controlChannel   - true: load the LLM-general control client (control.js, window.gxControl)
+//                      before the engine. Dev server only; the static export never drives a bot.
 // Asset-bundle prefetch: halves the peak memory of the download.
 //
 // file_packager's own loader (assets.js) streams the .data into a chunks[] array and THEN
@@ -114,6 +116,7 @@ export function gameHtml(opts = {}) {
     brokerOnly = false,
     build = null,   // { game, engine, sdk, date } short hashes + ISO date, stamped by build-static.mjs; absent on the dev server
     logTags = [],
+    controlChannel = false,
   } = opts;
   // A static host cannot run the dev server's on-origin relay, and the fallback list in
   // web-mp/signaling.js is three FREE PUBLIC MQTT brokers — shared, rate-limited, best-effort,
@@ -128,6 +131,9 @@ export function gameHtml(opts = {}) {
     throw new Error(`logTags must be plain words, got ${JSON.stringify(logTags)}`);
   const stderrFilter = ['error', 'fatal', 'fail', 'warn', 'exception', 'abort', ...logTags].join('|');
 
+  // LLM General control channel: define window.gxControl on the main thread before the engine,
+  // so the bridge's MAIN_THREAD_EM_ASM(gxControl.poll/deliver) resolve.
+  const controlTag = controlChannel ? `<script src="${mpPrefix}control.js"></script>\n` : '';
   const coiTag = coiServiceWorker ? '<script src="coi-serviceworker.js"></script>\n' : '';
   // Assets come from either the emscripten preload bundle (assets.js) or, for public/static
   // deployment where we can't ship the retail data, the bring-your-own loader (byo-assets.js).
@@ -509,7 +515,7 @@ var Module={canvas:document.getElementById('canvas'), arguments:${mapArg},
      so WebUDP.cpp's MAIN_THREAD_EM_ASM(gxNet.bind/send/recv) resolve during LAN play. -->
 <script src="${mpPrefix}netbridge.js"></script>
 <script src="${mpPrefix}signaling.js"></script>
-${brokerTag}<script src="${mpPrefix}lobby.js"></script>
+${controlTag}${brokerTag}<script src="${mpPrefix}lobby.js"></script>
 <script>
 (function(){
   var stat=document.getElementById('mpstat'), key=document.getElementById('mpkey');

@@ -51,9 +51,10 @@ const argList = process.env.MAP ? ['-file', process.env.MAP, ...extraArgs] : ext
 // Page HTML comes from the shared module (web/game-html.mjs) so the dev server and the
 // static-host export (scripts/build-static.mjs) never drift. Dev server: MP scripts under
 // /mp/, its own on-origin MQTT relay, no COI service worker (it sends COOP/COEP itself).
-// logTags lets the engine's [SPIKE], [BRIDGE] and [OBS] lines through the stderr filter for headless capture.
+// logTags lets the engine's [SPIKE], [BRIDGE] and [OBS] lines through the stderr filter for
+// headless capture; controlChannel loads web-mp/control.js for the LLM-general bridge.
 const html = gameHtml({ arguments: argList, mpPrefix: '/mp/', localBroker: true, coiServiceWorker: false,
-  logTags: ['SPIKE', 'BRIDGE', 'OBS'] });
+  logTags: ['SPIKE', 'BRIDGE', 'OBS'], controlChannel: true });
 
 const server = createServer((q, s) => {
   const p = decodeURIComponent(q.url.split('?')[0]);
