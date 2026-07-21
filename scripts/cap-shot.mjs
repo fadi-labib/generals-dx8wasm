@@ -74,6 +74,19 @@ async function cdp() {
 
   await sleep(waitMs);
 
+  // CLICKS="x,y@afterMs;x,y@afterMs" — dispatch left clicks (canvas coords) with a wait
+  // after each, to navigate menus before the final screenshot. afterMs defaults to 4000.
+  if (process.env.CLICKS) {
+    for (const step of process.env.CLICKS.split(';').filter(Boolean)) {
+      const [xy, afterMs] = step.split('@');
+      const [x, y] = xy.split(',').map(Number);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, sessionId);
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }, sessionId);
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }, sessionId);
+      await sleep(Number(afterMs) || 4000);
+    }
+  }
+
   const { data } = await send('Page.captureScreenshot', { format: 'png' }, sessionId);
   writeFileSync(out, Buffer.from(data, 'base64'));
   writeFileSync(logPath, logs.join('\n'));
