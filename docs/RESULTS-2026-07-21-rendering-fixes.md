@@ -125,25 +125,76 @@ in `TheMapCache`. On wasm the cache is never populated with the standard maps:
   (`loadMapsFromMapCacheINI`, gated by `m_doLoadStandardMapCacheINI`).
 - On wasm there is no loose `Maps/` directory (maps live inside the preloaded `.big`
   archives), so the disk scan finds nothing.
-- `MapCache.ini` IS packed (inside `MapsZH.big`/`maps.big`), but it isn't landing in the
-  cache — the standard-INI load path uses a POSIX `/` separator (see the `fbraz` @bugfix
-  around `writeCacheINI`/`loadMapsFromMapCacheINI`) while the `.big` stores
-  `Maps\MapCache.ini` with `\`, so the lookup likely misses on the archive VFS.
+- `MapCache.ini` IS packed (inside `MapsZH.big`/`maps.big`). The standard-INI load
+  (`loadMapsFromMapCacheINI`) uses a POSIX `/` separator, but that is NOT the blocker: the
+  archive VFS tokenizes on BOTH `\` and `/` (`ArchiveFileSystem.cpp:266`,
+  `nextToken(&token,"\\/")`), so `Maps/MapCache.ini` resolves fine. The exact remaining
+  reason ShellMap1 doesn't end up cached is still open (candidates: cache-populate vs
+  shell-check init order in `GameEngine::init`, or the shell 3D map loads but doesn't
+  render). Needs a runtime trace (is ShellMap1 in the cache at the check? is `m_shellMapOn`
+  TRUE? does `GAME_SHELL` load?).
 
 **Why it's not fixed yet:** (1) cosmetic — the menu is fully functional without it, and
 the `-file` skirmish loads maps by direct path regardless; (2) enabling the shell map
 starts a full 3D map as the menu background (`Shell.cpp:542-558` → `MSG_NEW_GAME`/
 `GAME_SHELL`), which is untested on wasm and could hang/regress the menu; (3) it needs
-visual verification, which was unavailable (browser extension disconnected).
+careful visual verification (menu must still boot).
 
-**Fix path (next):** make the standard `MapCache.ini` load succeed on wasm (normalize the
-`\`↔`/` separator for the archive VFS, or enumerate `.big` maps into the cache), so
-ShellMap1 is cached → `m_shellMapOn` stays TRUE → `Shell.cpp` loads it. Verify the menu
-still boots (no hang) before keeping.
+---
+
+## 8. Camera jumped to the top-left corner on game start ✅ FIXED
+
+**Symptom:** every game start looked at the empty map corner (often water/void) instead
+of the player's base, until you moved the mouse. (This also made automated screenshots
+useless — they kept landing on the corner.)
+
+**Root cause:** `LookAtXlat.cpp` initializes the mouse position to `m_currentPos = (0,0)`
+(the top-left corner) and screen-edge-scroll triggers within `edgeScrollSize = 3` px of
+any edge. On the web the mouse reads `(0,0)` until the pointer first moves; `(0,0)` sits
+inside BOTH the left and top edge zones, so the camera edge-scrolled to the top-left every
+start.
+
+**Fix — commit `072beaac` (engine):** gate the screen-edge-scroll trigger on
+`m_lastMouseMoveTimeMsec != 0` — i.e. don't edge-scroll until the pointer has genuinely
+moved. Desktop gets a real cursor position on the first message so it's a no-op there.
+Now the game starts on the base.
+
+---
+
+## 9. Window resize behavior (answered, not changed)
+
+Resizing the browser **scales** the canvas to fill the window (aspect-preserved, centered,
+via `serve-game.mjs`'s `resize` listener), and mouse mapping stays correct. But the game
+renders at the resolution fixed at **page load** (now the native canvas size), so resizing
+after load upscales that fixed image (slightly soft) rather than re-rendering at the new
+size. Clean workaround: reload after resizing. True live re-render on resize is possible
+(wire a resize handler to resize the backbuffer + re-inject `-xres/-yres` + reset the
+viewport/HUD — the engine has partial plumbing in `Pillarbox_Process_Resize`) but is
+deferred as its own change (device/state reset mid-run carries regression risk).
 
 ## Commit summary (this session)
-- dx8wasm: `51c6126` BORDER→CLAMP_TO_EDGE; `a86ebd7` per-draw blend/depth re-assert;
-  `aa3198e` adapter enumerates real resolution (32-bit backbuffer, keeps texture alpha).
-- engine (`wasm-build`): `f947e7f0` survive frame exceptions; `29a1ec7` infantry
-  vertex-color + lighting; `1e68295` native-resolution widescreen.
-- integration repo: serve-game no-store headers; submodule bumps + this doc.
+**dx8wasm** (`main`):
+- `51c6126` BORDER → CLAMP_TO_EDGE
+- `a86ebd7` re-assert blend + depth-write per draw
+- `aa3198e` adapter enumerates real resolution → 32-bit backbuffer (keeps texture alpha) — **the transparency fix**
+
+**engine** (`wasm-build`):
+- `f947e7f0` survive frame exceptions (don't kill the rAF loop)
+- `29a1ec7` infantry vertex-color + lighting (undo DXVK skin workaround on wasm)
+- `1e68295` native-resolution widescreen (drop the 4:3 pillarbox)
+- `072beaac` no edge-scroll from the (0,0) mouse default (camera starts on base)
+
+**integration repo** (`generals-dx8wasm`, `main`):
+- `217ee71` serve-game `no-store` on `.js/.wasm`
+- `030c709` / `cd3b9a8` / `f71a5ce` / `7afac5e` submodule bumps
+- `cf74ca7` + this doc
+
+## Status of the 6 originally-reported issues
+1. Smoke/light/cursor as squares → **FIXED** (16-bit fallback; adapter fix `aa3198e`).
+2. No in-game video + menu backdrop → video is asset opt-in (`MOVIES=1`); backdrop
+   ROOT-CAUSED (map cache), **not yet fixed** (cosmetic, §7).
+3. Black line / gap under HUD → **FIXED** (widescreen `1e68295`).
+4. FPS capped ~30 / 11 fps → **FIXED** (Release build; vsync-capped ~60).
+5. Russian names → fixed earlier (`cf49249`).
+6. Font artifacts → render clean.
+Plus: infantry flat/"no clothes" **FIXED**; camera-to-corner on start **FIXED**.
