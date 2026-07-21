@@ -1,2 +1,5 @@
 build/
 .superpowers/
+
+# local git worktrees (isolated workspaces)
+.worktrees/
