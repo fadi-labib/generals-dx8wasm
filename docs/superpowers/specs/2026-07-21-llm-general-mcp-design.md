@@ -13,12 +13,19 @@ which you watch live in a browser tab. "Multiple strategies" is a first-class
 outcome: a strategy is just a different agent / prompt / model pointed at the
 same tool surface — no engine change required to swap brains.
 
-**v1 definition of done:** open a browser tab → a skirmish auto-starts → you
-watch an MCP agent play a complete slow-motion macro game (economy → army →
-attack) against the built-in AI, using six tools.
+**v1 definition of done:** open a browser tab → a skirmish auto-starts → against
+the built-in AI, a complete slow-motion macro game (economy → army → attack) can
+be driven in **either** of two solo control modes (§11), using six tools:
+1. **AI-autonomous** — an MCP agent free-runs the strategy (the "Claude plays
+   Zero Hour" showcase); and
+2. **Human-via-chat** — you issue natural-language commands in a chatbox that a
+   thin NL→tool translator maps onto the same six tools.
+Every match emits OpenTelemetry traces + metrics to a file-based collector (§12).
 
 ### Non-goals (v1)
 
+- **Co-op mode** (AI and human commanding the same match with arbitration). The
+  two *solo* modes ship in v1; co-op's conflict-resolution is fast-follow.
 - Unit-level micro (dodging, focus-fire). The agent is a general, not a player's
   hands — the engine's proven executor handles tactics.
 - Determinism / reproducible benchmarking. v1 runs real-time slow-mo, which is
@@ -27,6 +34,7 @@ attack) against the built-in AI, using six tools.
 - Agent-vs-agent matches. The architecture supports it (two bridge-controlled
   players); shipping/tuning it is v2.
 - Generals' powers, defensive posture, superweapon targeting — v2 tools.
+- Live telemetry overlay — v1 is file-based OTel only (§12).
 
 ## 2. The core constraint (why the design looks like this)
 
