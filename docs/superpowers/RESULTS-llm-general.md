@@ -77,6 +77,23 @@ build happens in Phase 0 Task 0.1, which is also the first gate.
 
 ---
 
+### More findings (build environment)
+
+**F6 — The game is a ~3 GB from-scratch Emscripten build; none exists in the worktree.**
+Build command is `scripts/build-engine.sh <target>` (sources `~/emsdk/emsdk_env.sh`;
+`emcc` is not on PATH by default). Output lands at **parent-repo** `build/wasm-engine`
+(Debug) — the main checkout's is **2.9 GB** (plus a 641 MB `build/wasm-engine-rel`).
+The worktree has **no** `build/` dir, so the first engine build here is **from
+scratch** — a long (tens of minutes to hours) compile of the full Generals ZH engine,
+and ~3 GB of disk. Every engine task after the first is incremental (fast), but the
+first build is the dominant cost of Phase 0.
+
+**F7 — Submodule commit flow for engine work (execution rule).**
+Because `engine/GeneralsX` is a submodule (F3), each engine task commits **inside the
+submodule** on `wasm-build`, then the parent worktree records the pointer bump. The
+plan's per-task "git add engine/... && commit" steps must be executed as this
+two-step flow. Subagents doing engine tasks will be briefed with this rule explicitly.
+
 ## Phase 0 — Runtime knob mutation spike
 
-_(pending — first execution task)_
+_(pending — awaiting build-strategy decision, see log below)_
