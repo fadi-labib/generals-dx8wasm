@@ -4,6 +4,11 @@ Executing the approved web roadmap (`docs/superpowers/specs/2026-07-21-web-roadm
 autonomously: commit + verify each change, log to docs + memory. This note records what
 landed, how it was verified, and the two verification walls that bound headless autonomy.
 
+> **User-confirmed 2026-07-21:** played a full game, "looks quite good." This validates end
+> to end — the map-cache/backdrop fix (A), intro-skip + menu (B1), 147-map picker (C), and a
+> working AI opponent (D1: a full game vs the AI proves it builds and fights) — and confirms
+> **no regression** from the broad ZH-over-base archive precedence change.
+
 ## ✅ A — Map cache foundation (DONE, verified)
 
 Root cause (proven by runtime trace, not theory): on wasm the emscripten file_packager
