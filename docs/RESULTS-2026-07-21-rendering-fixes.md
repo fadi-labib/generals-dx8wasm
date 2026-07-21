@@ -113,32 +113,38 @@ heap; a single clean instance is stable.)
 
 ---
 
-## 7. Menu backdrop black (shell map) — ROOT-CAUSED, not yet fixed
+## 7. Menu backdrop black + thin map list — ✅ ROOT-CAUSED & FIXED (map cache)
 
-**Symptom:** the main-menu 3D backdrop (ShellMap1) is black; menu UI/logo/fonts render
-fine.
+**Symptom:** the main-menu 3D backdrop is black; the skirmish/MP map picker showed far
+fewer maps than a retail install.
 
-**Root cause:** `GameEngine.cpp:919-927` disables the shell map when its name isn't found
-in `TheMapCache`. On wasm the cache is never populated with the standard maps:
-- `MapCache::updateCache()` (`MapUtil.cpp:439`) builds the standard cache two ways:
-  a disk scan (`loadMapsFromDisk`) and loading the pre-built `MapCache.ini`
-  (`loadMapsFromMapCacheINI`, gated by `m_doLoadStandardMapCacheINI`).
-- On wasm there is no loose `Maps/` directory (maps live inside the preloaded `.big`
-  archives), so the disk scan finds nothing.
-- `MapCache.ini` IS packed (inside `MapsZH.big`/`maps.big`). The standard-INI load
-  (`loadMapsFromMapCacheINI`) uses a POSIX `/` separator, but that is NOT the blocker: the
-  archive VFS tokenizes on BOTH `\` and `/` (`ArchiveFileSystem.cpp:266`,
-  `nextToken(&token,"\\/")`), so `Maps/MapCache.ini` resolves fine. The exact remaining
-  reason ShellMap1 doesn't end up cached is still open (candidates: cache-populate vs
-  shell-check init order in `GameEngine::init`, or the shell 3D map loads but doesn't
-  render). Needs a runtime trace (is ShellMap1 in the cache at the check? is `m_shellMapOn`
-  TRUE? does `GAME_SHELL` load?).
+**The earlier hypothesis was wrong.** A runtime trace (headless capture of a
+`MAIN_THREAD_EM_ASM` log at the shell-map gate) showed the map cache *was* populated — but
+with only **55** maps, and the shell map the ZH build actually uses is
+**`Maps\ShellMapMD\ShellMapMD.map`** (set via GameData INI), **not** `ShellMap1` (that's the
+base-Generals shell map). `ShellMapMD` was absent from the 55, so `GameEngine.cpp:919-927`
+disabled the backdrop.
 
-**Why it's not fixed yet:** (1) cosmetic — the menu is fully functional without it, and
-the `-file` skirmish loads maps by direct path regardless; (2) enabling the shell map
-starts a full 3D map as the menu background (`Shell.cpp:542-558` → `MSG_NEW_GAME`/
-`GAME_SHELL`), which is untested on wasm and could hang/regress the menu; (3) it needs
-careful visual verification (menu must still boot).
+**Real root cause — inverted ZH-over-base archive precedence on wasm.** `MapCache.ini`
+exists in *two* packaged archives: ZH `MapsZH.big` (**184853 B, 150 maps**, includes
+ShellMapMD) and base-Generals `maps.big` (**62595 B, 55 maps**, ShellMap1 only). On desktop
+ZH and base archives live in separate dirs loaded in two passes (ZH first-wins). The
+emscripten `file_packager` flattens *every* `.big` into `/`, so they load in one
+**alphabetical** pass with the engine's default **first-match-wins** — and `maps.big` sorts
+before `MapsZH.big` (`.` < `z`), so base won. The engine silently used the 55-map base
+cache (and, more broadly, base-Generals versions of *every* file shared with a `…ZH.big`).
+
+**Fix — engine commit `f8946d8b5`** (`StdBIGFileSystem::loadBigFilesFromDirectory`): on
+wasm force **last-match-wins** (`overwrite = TRUE`). Because each `<name>ZH.big` always
+sorts after its base `<name>.big`, ZH now wins for every shared file, matching retail.
+
+**Verified (headless):** map cache **55 → 147** maps; `ShellMapMD` found; `m_shellMapOn`
+stays TRUE (backdrop gate passes); game still boots cleanly (no regression from the broader
+ZH-wins change). Full method + gotchas in memory `generals-dx8wasm-mapcache-precedence`.
+This is sub-project **A** of the web roadmap
+(`docs/superpowers/specs/2026-07-21-web-roadmap-design.md`); it also unblocks the map picker
+(C) and MP lobby map list (E). Whether the shell map *visually renders* (vs merely being
+gate-enabled) is tracked under roadmap sub-project **B**.
 
 ---
 
