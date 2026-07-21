@@ -11,6 +11,8 @@
 //                      (a static host has no relay of its own).
 //   coiServiceWorker - true: register coi-serviceworker.js first, so pthreads/SharedArrayBuffer
 //                      work on static hosts that can't send COOP/COEP headers.
+//   logTags          - extra engine stderr tags (e.g. ['BRIDGE']) forwarded to the console
+//                      alongside errors/warnings. Dev server only; empty by default.
 // Asset-bundle prefetch: halves the peak memory of the download.
 //
 // file_packager's own loader (assets.js) streams the .data into a chunks[] array and THEN
@@ -111,6 +113,7 @@ export function gameHtml(opts = {}) {
     brokerUrl = '',
     brokerOnly = false,
     build = null,   // { game, engine, sdk, date } short hashes + ISO date, stamped by build-static.mjs; absent on the dev server
+    logTags = [],
   } = opts;
   // A static host cannot run the dev server's on-origin relay, and the fallback list in
   // web-mp/signaling.js is three FREE PUBLIC MQTT brokers — shared, rate-limited, best-effort,
@@ -121,6 +124,9 @@ export function gameHtml(opts = {}) {
   if (brokerOnly && !brokerUrl)
     throw new Error('brokerOnly needs a brokerUrl — otherwise the page would have no broker at all');
   const mapArg = JSON.stringify(argList);
+  if (!logTags.every((t) => /^[A-Za-z0-9_-]+$/.test(t)))
+    throw new Error(`logTags must be plain words, got ${JSON.stringify(logTags)}`);
+  const stderrFilter = ['error', 'fatal', 'fail', 'warn', 'exception', 'abort', ...logTags].join('|');
 
   const coiTag = coiServiceWorker ? '<script src="coi-serviceworker.js"></script>\n' : '';
   // Assets come from either the emscripten preload bundle (assets.js) or, for public/static
@@ -497,7 +503,7 @@ window.gxContextLost = function(){
 // F12 opens. Keep only real errors/warnings on the console; drop the routine spam.
 var Module={canvas:document.getElementById('canvas'), arguments:${mapArg},
   print:function(t){},
-  printErr:function(t){ if(/error|fatal|fail|warn|exception|abort/i.test(t)) console.error(t); }};
+  printErr:function(t){ if(/${stderrFilter}/i.test(t)) console.error(t); }};
 </script>
 <!-- MP transport bridge: define window.gxNet on the main thread before the engine,
      so WebUDP.cpp's MAIN_THREAD_EM_ASM(gxNet.bind/send/recv) resolve during LAN play. -->
