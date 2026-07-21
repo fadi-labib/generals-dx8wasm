@@ -287,9 +287,12 @@ Shared enum — `Region` (v1): a closed set derived per-map from waypoints/areas
 
 ### A.4 `attack` — combat
 
-- **description:** "Order offensive teams to attack a target region or a
-  specific scouted enemy object. Idle attack-role teams move out; the executor
-  handles pathing and engagement. Only attack targets you can see (scout first)."
+- **description:** "Order offensive teams to attack-move to a target region.
+  Idle attack-role teams move out; the executor handles pathing and engagement.
+  You may attack a region you cannot currently see — attacking into the fog is a
+  valid strategy (apply pressure, scout-by-force, a timing gamble). When you do,
+  the order is carried out and the result carries a warning that you are
+  committing blind."
 - **inputSchema:**
   ```json
   { "type":"object",
@@ -299,11 +302,20 @@ Shared enum — `Region` (v1): a closed set derived per-map from waypoints/areas
                  "default":"ready_only" } },
     "required":["target_region"], "additionalProperties":false }
   ```
-- **result:** `{ "accepted":true, "teams_committed":2, "target":"enemy_base_north" }`,
-  or `{ "accepted":false, "reason":"target_region not visible" }` (fog rejection
-  is a *tool result*, not an error — the agent learns it must scout).
+- **result (visible target):** `{ "accepted":true, "teams_committed":2,
+  "target":"enemy_base_north" }`.
+- **result (target in fog — still executed):** `{ "accepted":true,
+  "teams_committed":2, "target":"center", "warning":"target_region not currently
+  visible — committing into fog; enemy strength there is unknown" }`. The order is
+  **never rejected for fog** — visibility only shapes the warning, not whether the
+  attack happens.
+- **rejection is resource-only:** `{ "accepted":false, "reason":"no attack-role
+  teams available" }` when there is simply nothing to send.
 - **bridge op:** `{ "op":"attack", "region":..., "commit":... }` → sets attack
   target + releases ready teams (raw attack-move `GameMessage`s under the hood).
+  The bridge fills `warning` by checking the region's shroud status via
+  `PartitionManager` at order time — the same query that fogs the observation, now
+  used only to annotate, not to gate.
 
 ### A.5 `scout` — intel (buys sight vs fog)
 
