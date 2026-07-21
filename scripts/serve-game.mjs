@@ -9,6 +9,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attachLocalBroker } from '../web-mp/local-broker.mjs';
 import { gameHtml } from '../web/game-html.mjs';
+import { attachControlChannel } from '../tools/mcp-general/control-channel.mjs';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 // GX_BUILD_DIR points at a build tree root, so a Release build can be served without
@@ -121,6 +122,10 @@ const server = createServer((q, s) => {
 });
 // Private MQTT-over-WebSocket signaling relay on this same server (ws://host/mqtt).
 attachLocalBroker(server, { path: '/mqtt', log: (m) => console.log('[broker]', m) });
+// LLM General control channel (ws://host/control): the game tab connects as the
+// WS client (web-mp/control.js); this holds the server side so the Phase 5 MCP
+// server can drive the game via control.send({op, args}).
+export const control = attachControlChannel(server, { path: '/control' });
 
 // Listen with graceful port-in-use handling instead of a raw unhandled 'error' throw.
 // One persistent 'listening' handler prints the ACTUAL bound port (each failed attempt used
