@@ -1,0 +1,82 @@
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+# LLM General (MCP-controlled Zero Hour) — Results & Findings Log
+
+Running log for the implementation of
+`docs/superpowers/plans/2026-07-21-llm-general-mcp.md`.
+Every phase records: what was done, what was found, evidence, and decisions.
+
+---
+
+## Phase −1 — Workspace setup (2026-07-21)
+
+### What was done
+- Chose **subagent-driven execution in an isolated worktree**, per user instruction.
+- Created worktree of the **`generals-dx8wasm`** repo (not `dx8wasm` — the session's
+  primary dir — because all implementation lives in `generals-dx8wasm`):
+  - Branch: **`llm-general-mcp`**
+  - Path: `generals-dx8wasm/.worktrees/llm-general-mcp`
+  - Branched from `main` HEAD, which already carries the approved spec + plan.
+
+### Findings (thoroughly documented per instruction)
+
+**F1 — Native worktree tool doesn't fit; used git fallback.**
+The harness's `EnterWorktree` tool only creates worktrees of the *current* repo
+(`dx8wasm`) or a repo nested inside it. `generals-dx8wasm` is a **sibling** repo,
+not nested, so the native tool can't target it. Fell back to `git worktree add`
+(the using-git-worktrees skill's Step 1b), which is the correct path here.
+
+**F2 — `.worktrees/` was not git-ignored.**
+Added `/.worktrees/` to `generals-dx8wasm/.gitignore` and committed
+(`chore: ignore local .worktrees/ dir`) before creating the worktree, so worktree
+contents can never be accidentally tracked.
+
+**F3 — `engine/GeneralsX` is a git SUBMODULE, not a normal directory.**
+`.gitmodules`: path `engine/GeneralsX`, url `https://github.com/fadi-labib/GeneralsX.git`,
+branch `wasm-build`. **All C++ bridge work (ControlBridge, GameEngine.cpp edits) are
+commits in the SUBMODULE's own repo**, after which the parent repo records the new
+submodule pointer. Execution implication (folded into the commit flow below):
+  1. Make engine edits under `engine/GeneralsX/...`.
+  2. Commit them **inside the submodule** on branch `wasm-build`
+     (`git -C engine/GeneralsX commit ...`).
+  3. In the parent worktree, `git add engine/GeneralsX` and commit the pointer bump.
+  Non-engine changes (`web-mp/`, `tools/`, `scripts/`, `docs/`) commit normally in
+  the parent worktree.
+
+**F4 — The recorded submodule commit was LOCAL-ONLY (not on the fork remote).**
+`git submodule update --init` in the fresh worktree tried to clone the fork and
+**failed**: `upload-pack: not our ref f8946d8b5...` — the fork
+(`fadi-labib/GeneralsX`) does not contain the recorded commit `f8946d8b5`. It exists
+only in the **main checkout's** submodule working copy (local commits ahead of the
+pushed fork). Fixed by fetching directly from the local main submodule and checking
+it out on `wasm-build`:
+```bash
+cd .worktrees/llm-general-mcp/engine/GeneralsX
+git fetch /home/fla/projects/personal/generals-dx8wasm/engine/GeneralsX \
+    'refs/heads/wasm-build:refs/remotes/local-main/wasm-build'
+git fetch /home/fla/projects/personal/generals-dx8wasm/engine/GeneralsX f8946d8b5...
+git checkout -B wasm-build f8946d8b5...
+```
+Result: worktree submodule now at `f8946d8b5` on `wasm-build`; parent submodule
+status is clean.
+**Consequence for later:** the engine submodule (both here and in main) is **ahead
+of the pushed fork**. Any push of engine work must go to `fadi-labib/GeneralsX`
+`wasm-build`, and the local-only base commits must be pushed too (or the fork will
+still be missing history). Flagged for the finish/merge step; not blocking local dev.
+
+**F5 — No quick baseline test suite; the game is a heavy wasm build.**
+`generals-dx8wasm` has no root `package.json` and no fast unit-test target — the
+"baseline" is a full Emscripten game build (minutes) plus a headless boot. Per the
+using-git-worktrees skill I did **not** run a redundant full build now; `main` is
+known-good (it builds and runs per recent commits `aa3198e`, etc.). The first real
+build happens in Phase 0 Task 0.1, which is also the first gate.
+
+### State at end of Phase −1
+- Worktree: `generals-dx8wasm/.worktrees/llm-general-mcp` on `llm-general-mcp`.
+- Submodule `engine/GeneralsX`: `wasm-build` @ `f8946d8b5` (matches recorded pointer).
+- Spec + plan present. Ready to start Phase 0 (the runtime knob-mutation spike).
+
+---
+
+## Phase 0 — Runtime knob mutation spike
+
+_(pending — first execution task)_
