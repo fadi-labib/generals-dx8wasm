@@ -160,7 +160,12 @@ const server = createServer((q, s) => {
   }
   const f = join(bd, p);
   let st; try { st = statSync(f); } catch { s.writeHead(404).end(); return; }
-  s.writeHead(200, { 'Content-Type': MIME[f.slice(f.lastIndexOf('.'))] || 'application/octet-stream', 'Content-Length': st.size });
+  const ext = f.slice(f.lastIndexOf('.'));
+  // The engine build outputs (.js/.wasm) change on every rebuild — never cache them, or a
+  // reload silently serves the stale build (this bit us: a new build looked "not applied"
+  // until a hard refresh). The multi-GB asset bundle (.data) rarely changes, so let it cache.
+  s.setHeader('Cache-Control', (ext === '.wasm' || ext === '.js') ? 'no-store' : 'public, max-age=31536000');
+  s.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Content-Length': st.size });
   createReadStream(f).pipe(s);
 });
 // Private MQTT-over-WebSocket signaling relay on this same server (ws://host/mqtt).
