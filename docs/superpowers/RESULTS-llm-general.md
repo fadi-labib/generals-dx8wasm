@@ -94,6 +94,63 @@ submodule** on `wasm-build`, then the parent worktree records the pointer bump. 
 plan's per-task "git add engine/... && commit" steps must be executed as this
 two-step flow. Subagents doing engine tasks will be briefed with this rule explicitly.
 
-## Phase 0 — Runtime knob mutation spike
+## Phase 0 — Runtime knob mutation spike — ✅ PROCEED
 
-_(pending — awaiting build-strategy decision, see log below)_
+**Decision (Task 0.2): PROCEED.** The §8 de-risk question — *can a live skirmish-AI
+player's build list + team priorities be mutated at runtime safely?* — is answered
+**YES**. The `apply()`-mutates-`Player`-knobs design stands.
+
+**Evidence (Task 0.1, DONE_WITH_CONCERNS).** Commits: submodule `60eaa4e54`
+(`engine/GeneralsX` @ `wasm-build`), parent `c51e668`. From a clean (non-`-stress`)
+real-GPU headless skirmish on *Alpine Assault*, captured verbatim:
+```
+[SPIKE] build list old head=ChinaCommandCenter
+[SPIKE] build list reordered; new head=ChinaWarFactory
+[SPIKE] bumped 116 team priorities
+```
+Player 3 (skirmish-AI China, 18-entry build list) reordered head→`ChinaWarFactory`;
+116 team prototypes `m_productionPriority += 5`. Game ran ~150 s at 36 FPS, **no
+crash / no CRC fault**; a post-fire monitor confirms the mutation **persists** (head
+stays `ChinaWarFactory`, no revert).
+
+### Concerns carried forward (do not lose these)
+
+**C1 — Headless logic-clock slowdown blocks "AI visibly acts" confirmation.**
+Step 6 was INCONCLUSIVE: after 300 s wall-clock the sim reached only ~frame 601, so
+the AI had ~10 s of sim time — not enough to construct the reordered building
+(`headObjId` stayed 0). This is the **pre-existing** wasm logic slowdown (project
+memory: HUD/slowdown work), **not** a rejected mutation.
+→ **Plan impact:** Phase 3 and Phase 8 acceptance criteria must assert what's
+observable headless — mutation **persistence**, tool **round-trip**, and state
+**deltas over available frames** — NOT "the AI wins the match." Softening Phase 8's
+"win/army-advantage threshold" accordingly. Full-behavior verification needs a
+faster-logic context (addressing the slowdown is out of scope for this feature).
+
+**C2 — Worktree build requires a `.worktrees/dx8wasm` symlink (F8).**
+`build-engine.sh` passes `-DDX8WASM_DIR="$PWD/../dx8wasm"`, which from the worktree
+resolves to `.worktrees/dx8wasm`. Fixed by `ln -s /home/fla/projects/personal/dx8wasm
+.worktrees/dx8wasm` (outside the git worktree, uncommitted, persistent). **Every
+engine build in this worktree depends on this symlink.** Recreate it if lost.
+
+**C3 — `serve-game.mjs` silently drops non-error stderr.** Its `printErr` filter only
+forwards lines matching `/error|fatal|fail|warn|exception|abort/i`; the spike added
+`|SPIKE`. When the real bridge lands (WS-based, not stderr), Task 3.5 should decide
+whether to revert the `|SPIKE` filter addition.
+
+### Deviations (spike code — all TEMPORARY, deleted in Task 3.5)
+Fire-once latch `getFrame() >= 300` (robust vs multi-frame rAF catch-up);
+`findAIPlayer()` prefers a skirmish-AI with a **non-empty** build list (the brief's
+"first skirmish-AI" hit an empty-list slot → silent no-op); a Step-6 monitor block.
+
+### Review note
+The spike is throwaway code (removed in Task 3.5); its only shipping change is the
+1-line `serve-game.mjs` filter. Rather than dispatch a code-quality reviewer on
+soon-deleted code, the controller verified the de-risk **evidence** directly (quoted
+`[SPIKE]` lines + persistence monitor). Full subagent task-reviews resume for Phase 1
+(shipping code).
+
+---
+
+## Phase 1 — Control bridge: observe()
+
+_(in progress)_
