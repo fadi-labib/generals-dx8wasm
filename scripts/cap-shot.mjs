@@ -19,9 +19,16 @@ const port = 9333 + Math.floor((Date.now() % 500));
 const prof = mkdtempSync(join(tmpdir(), 'capshot-'));
 const logPath = out.replace(/\.png$/, '') + '.log';
 
+// CAPGPU=1 renders on the real GPU (AMD/ANGLE-GL) — much faster than SwiftShader and
+// exposes rendering bugs SwiftShader hides. Default is software SwiftShader (always works
+// headless, but ~5 FPS and hides GPU-only bugs).
+const gpuFlags = process.env.CAPGPU
+  ? ['--use-gl=angle', '--use-angle=gl', '--ignore-gpu-blocklist', '--enable-gpu']
+  : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+
 const chrome = spawn('google-chrome', [
   '--headless=new', '--no-sandbox', '--disable-dev-shm-usage',
-  '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+  ...gpuFlags,
   '--autoplay-policy=no-user-gesture-required',
   '--window-size=1280,800', `--remote-debugging-port=${port}`,
   `--user-data-dir=${prof}`, 'about:blank',
