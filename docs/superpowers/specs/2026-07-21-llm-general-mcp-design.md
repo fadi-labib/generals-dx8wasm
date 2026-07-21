@@ -210,3 +210,176 @@ ships a runnable headless check):
   vs sidecar).
 - Region vocabulary for the map (`north`, `center_choke`, …) — derive from map
   waypoints/areas or a small per-map table?
+
+---
+
+## Appendix A — Full MCP tool reference (the agent-facing contract)
+
+An MCP tool is exactly three things: a `name`, a `description` (natural language
+the model reads to decide *when* to call it), and an `inputSchema` (JSON Schema
+the server validates against). Each tool below lists all three plus its **result
+shape** and the **bridge op** it compiles to. Schemas use `additionalProperties:
+false` so a malformed call is rejected by the server, not the sim.
+
+Shared enum — `Region` (v1): a closed set derived per-map from waypoints/areas
+(see §10). Example set for a 2-player map:
+`["my_base","enemy_base_north","center","center_choke","east_ridge","oil_derrick_west"]`.
+
+### A.1 `get_game_state` — observe (read-only)
+
+- **description:** "Return a fog-limited snapshot of the current game: your
+  economy, structures, army, production, and only the enemy units/structures you
+  have actually scouted. Call this at the start of every decision cycle."
+- **inputSchema:** `{ "type":"object", "properties":{}, "additionalProperties":false }`
+  (no args — always reports the caller's own player).
+- **result:** the §4 observation JSON (returned as the tool result's text
+  content, one JSON object).
+- **bridge op:** `{ "op":"observe" }` → bridge serializes Player/Team/production
+  + `PartitionManager` fog → JSON.
+- **side effects:** none. Safe to call repeatedly.
+
+### A.2 `set_build_priorities` — macro: structures
+
+- **description:** "Set the ordered list of structures to build next. The
+  executor constructs them in this order as resources allow. Replaces the current
+  plan. Use to tech up, expand economy, or add production/defense."
+- **inputSchema:**
+  ```json
+  { "type":"object",
+    "properties":{
+      "order":{ "type":"array",
+        "items":{ "type":"string",
+          "enum":["power_plant","supply_center","barracks","war_factory",
+                  "airfield","defense_turret","superweapon"] },
+        "minItems":1, "maxItems":12 } },
+    "required":["order"], "additionalProperties":false }
+  ```
+- **result:** `{ "accepted":true, "applied_order":[...] }` (echoes the list the
+  bridge installed, after dropping items the faction can't build — so the agent
+  sees what actually took).
+- **bridge op:** `{ "op":"set_build_list", "order":[...] }` → mutates the
+  `BuildList` (the §8 spike gates this).
+
+### A.3 `set_team_priorities` — macro: army
+
+- **description:** "Set which unit squads to train and their relative priority
+  (higher = built first). The executor trains the highest-priority affordable
+  team, replacing losses by priority. Use to compose your army."
+- **inputSchema:**
+  ```json
+  { "type":"object",
+    "properties":{
+      "teams":{ "type":"array",
+        "items":{ "type":"object",
+          "properties":{
+            "unit":{ "type":"string",
+              "enum":["ranger","missile_defender","crusader_tank","humvee",
+                      "tomahawk","raptor_jet"] },
+            "priority":{ "type":"integer","minimum":1,"maximum":10 },
+            "count":{ "type":"integer","minimum":1,"maximum":20 } },
+          "required":["unit","priority"], "additionalProperties":false },
+        "minItems":1, "maxItems":8 } },
+    "required":["teams"], "additionalProperties":false }
+  ```
+- **result:** `{ "accepted":true, "active_teams":[...] }`.
+- **bridge op:** `{ "op":"set_team_priorities", "teams":[...] }` → adjusts
+  `TeamPrototype` priorities.
+
+### A.4 `attack` — combat
+
+- **description:** "Order offensive teams to attack a target region or a
+  specific scouted enemy object. Idle attack-role teams move out; the executor
+  handles pathing and engagement. Only attack targets you can see (scout first)."
+- **inputSchema:**
+  ```json
+  { "type":"object",
+    "properties":{
+      "target_region":{ "type":"string", "enum":["<Region>"] },
+      "commit":{ "type":"string", "enum":["all","ready_only"],
+                 "default":"ready_only" } },
+    "required":["target_region"], "additionalProperties":false }
+  ```
+- **result:** `{ "accepted":true, "teams_committed":2, "target":"enemy_base_north" }`,
+  or `{ "accepted":false, "reason":"target_region not visible" }` (fog rejection
+  is a *tool result*, not an error — the agent learns it must scout).
+- **bridge op:** `{ "op":"attack", "region":..., "commit":... }` → sets attack
+  target + releases ready teams (raw attack-move `GameMessage`s under the hood).
+
+### A.5 `scout` — intel (buys sight vs fog)
+
+- **description:** "Send a cheap unit to reveal a region you can't currently see.
+  Costs one unit and some time; results appear in the next get_game_state under
+  `enemy`. Scout before committing to an attack on an unseen area."
+- **inputSchema:**
+  ```json
+  { "type":"object",
+    "properties":{ "region":{ "type":"string", "enum":["<Region>"] } },
+    "required":["region"], "additionalProperties":false }
+  ```
+- **result:** `{ "accepted":true, "scout_dispatched":"humvee", "region":"center" }`
+  or `{ "accepted":false, "reason":"no scoutable unit available" }`.
+- **bridge op:** `{ "op":"scout", "region":... }` → raw move `GameMessage` for a
+  cheap/idle unit.
+
+### A.6 `wait` — pass time (a first-class move)
+
+- **description:** "Advance the game a short interval without issuing new orders,
+  letting production finish and battles resolve. Use deliberately when the right
+  move is to mass forces or tech up rather than act."
+- **inputSchema:**
+  ```json
+  { "type":"object",
+    "properties":{ "seconds":{ "type":"number","minimum":1,"maximum":30,
+                               "default":5 } },
+    "additionalProperties":false }
+  ```
+- **result:** `{ "accepted":true, "waited_seconds":5, "frame":5730 }`.
+- **bridge op:** none — the server simply returns after the interval; the sim was
+  running the whole time (real-time slow-mo). This is a no-op tool that exists so
+  the agent can *choose* to observe.
+
+### v2 tools (declared later, same pattern)
+
+`defend(region)`, `set_enemy_target(player)`, `fire_superweapon(region)`,
+`use_generals_power(power, region)` — each maps to the matching
+`AISkirmishPlayer` knob (`buildAIBaseDefense`, `acquireEnemy`,
+`computeSuperweaponTarget`) via one bridge op.
+
+## Appendix B — How the MCP server "learns" these APIs
+
+There is no training or discovery step — the server **declares** each tool in
+code, and the agent **reads** those declarations at connect time. Three layers:
+
+**1. Declaration (server startup).** The server registers each tool from
+Appendix A with the MCP server SDK (`@modelcontextprotocol/sdk`,
+`McpServer.registerTool(name, {description, inputSchema}, handler)`). The `name`,
+`description`, and `inputSchema` are stored in the server's tool registry. This
+is the single source of truth — schemas are authored once, in the server, in
+`tools/mcp-general/`.
+
+**2. Discovery (agent connects).** When any MCP client connects, it calls the
+MCP `tools/list` method. The server returns the registry — every tool's name,
+description, and JSON Schema. The client injects each into the model's context as
+a callable tool. **This is the entire mechanism by which the agent "learns" the
+API.** The `description` fields are the prompt-engineering surface: they are what
+make Claude scout before attacking, or use `wait` to mass — so they live with the
+server (tunable without an engine rebuild), not in the C++ bridge.
+
+**3. Invocation (agent acts).** The agent calls a tool → client sends MCP
+`tools/call {name, arguments}` → the SDK validates `arguments` against that
+tool's `inputSchema` (rejecting malformed calls before they reach the game) →
+the tool's handler translates the validated args into the one bridge op named in
+Appendix A, sends it over the WebSocket, awaits the bridge's ack/JSON, and
+returns it as the tool result.
+
+```
+handler(args) →  ws.send({op, ...args})  →  [bridge applies to sim]  →  ack/JSON
+             ←────────────────────────────────────────────── returned as tool result
+```
+
+So each tool is authored in exactly one place (the server) as {name, description,
+schema, handler→bridge-op}. The engine bridge only needs to understand the small,
+fixed set of `op` strings — it never sees the JSON Schemas or the natural-language
+descriptions. Adding a tool = one `registerTool` call + one `op` case in the
+bridge; changing how the agent is *taught* to use a tool = editing a description
+string, server-side only.
