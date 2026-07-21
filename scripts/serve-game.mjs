@@ -21,7 +21,8 @@ if (!existsSync(join(bd, 'assets.js'))) console.warn('assets.js missing - run sc
 //   MAP='Maps\Alpine Assault.map' node scripts/serve-game.mjs
 // The map must be in the cached map list (e.g. Alpine Assault, Armored Fury).
 // EXTRA passes extra engine flags (space-separated), e.g. EXTRA='-stress' to make
-// the -file skirmish a Brutal-AI + big-cash battle (headless slowdown repro).
+// the -file skirmish a Brutal-AI + big-cash battle (headless slowdown repro), or
+// EXTRA='-aidifficulty hard' to pick the skirmish AI level (easy|medium|hard).
 const extraArgs = process.env.EXTRA ? process.env.EXTRA.split(' ').filter(Boolean) : [];
 const argList = process.env.MAP ? ['-file', process.env.MAP, ...extraArgs] : extraArgs;
 const mapArg = JSON.stringify(argList);
