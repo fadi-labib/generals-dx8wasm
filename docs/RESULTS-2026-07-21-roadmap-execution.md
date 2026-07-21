@@ -34,7 +34,17 @@ black for the entire project. No regression from the broad ZH-wins change.
 The skirmish map picker (`populateMapListbox`) iterates `TheMapCache`, now 147 maps (was 55).
 No separate code needed for the retail asset set; packaging extra maps is optional/future.
 
-## ◻ D — AI difficulty (analyzed, not landed)
+## ◑ D — AI difficulty (D2 landed; D1 runtime unverified)
+
+**D2 (difficulty selection) — DONE** as a launch flag, since the skirmish setup UI isn't
+wired on web yet. `-aidifficulty easy|medium|hard` (engine `ec36c7d85`, parent `9038975`)
+drives both the AI slot skill (`SLOT_EASY/MED/BRUTAL_AI`) and the game difficulty
+(`DIFFICULTY_EASY/NORMAL/HARD`, which scales AI handicap bonuses). `-stress` still forces
+Brutal. Launcher: `EXTRA='-aidifficulty hard' MAP='...' node scripts/serve-game.mjs`.
+Verified headless: `-aidifficulty hard` → `[SKIRMISH] AI difficulty=2`, playable USA-vs-Hard-AI
+skirmish renders (HUD, base, minimap, ~24 FPS real GPU) with no regression.
+
+### Original D analysis (build-list / D1):
 
 - The AI build-list copy exists and looks correct: `AISkirmishPlayer::newMap()` duplicates the
   faction's `SkirmishBuildList` (from INI, packaged) and assigns it. Combined with
