@@ -203,13 +203,73 @@ ships a runnable headless check):
   built-in AI, proving the whole pipe. Then the real live-tab LLM run is the
   manual showcase.
 
-## 10. Open questions (resolve during planning, not blocking)
+## 10. Resolved design decisions
 
-- Exact WS message schema (`op`/`cmd` envelope) — settle in the plan.
-- Where the MCP server process lives relative to `serve-game.mjs` (same process
-  vs sidecar).
-- Region vocabulary for the map (`north`, `center_choke`, …) — derive from map
-  waypoints/areas or a small per-map table?
+Settled during brainstorming (2026-07-21):
+
+- **Region vocabulary → auto-derived from map waypoints/areas.** Generals maps
+  already define named waypoints and trigger areas; the bridge enumerates them to
+  build the per-map `Region` enum. Zero hand-authoring, works on any map. Cryptic
+  designer names are passed through as-is in v1 (an optional alias table is a v2
+  nicety). This vocabulary is shared by observations, tool enums, *and* telemetry
+  (§12), so events read in the agent's own spatial language.
+- **Decision cadence → the strategist free-runs** (sense→think→act as fast as it
+  decides), with game speed tuned so a 1–3 s loop keeps up. No server-side tick.
+- **The strategist can be a human.** A chatbox is a first-class control path (see
+  §11) — a human is also a slow strategist, so the same tool surface serves both.
+- **Showcase client → both, staged.** v1 points an existing MCP client (Claude
+  Code / Claude Desktop) at the server for the "Claude plays" demo; a custom
+  Anthropic-SDK harness (Opus 4.8) stays open for agent-vs-agent and eval work.
+- **Telemetry → file-based via OpenTelemetry** (see §12). No live overlay in v1.
+
+## 11. Control modes (who emits the tool calls)
+
+Because the human and the AI are the same *kind* of player — both slow
+strategists issuing high-level intent — control is one path with a swappable
+brain. The mode is selectable per match:
+
+| Mode | Who decides | How it works |
+|---|---|---|
+| **AI autonomous** | the model | An MCP agent free-runs the loop (the "Claude plays Zero Hour" showcase). |
+| **Human via chat** | you | A chatbox takes natural language ("mass tanks, push center"); a thin **NL→tool translator** (one LLM call) maps it to the same MCP tools. You are the strategist; no autonomous play. |
+| **Co-op** | both, human wins ties | The AI plays autonomously *and* your chat commands are accepted; a human command takes **priority** over the AI's current intent (e.g. you seize the army while it runs economy). |
+
+New component: the **NL translator** — a small module (lives with the MCP
+server / chat client, not the engine) that turns a chat line into one or more
+`tools/call` invocations against the existing surface. It adds no new engine or
+bridge capability; it's just another producer of tool calls. Co-op arbitration
+is deliberately simple in v1: a human-issued tool call supersedes the AI's
+pending intent for the affected domain (build list, army, target) until the AI's
+next cycle.
+
+## 12. Telemetry (OpenTelemetry, file-based)
+
+Instrument with the OTel SDK; export via OTLP to a **local collector configured
+with a file exporter** (no live UI in v1). The MCP server is the primary emitter
+because it already sees every tool call and result.
+
+- **Traces.** One trace per match. A span per strategist decision cycle; child
+  spans per `tools/call` carrying attributes: tool name, arguments, result,
+  fog `warning`, and (co-op) which brain issued it (`actor: "ai" | "human"`).
+- **Metrics.** The bridge samples per-player gauges each game-second: `cash`,
+  `power_surplus`, `army_value`, `unit_count`, `structure_count`, plus counters
+  for attacks launched / scouts / units lost. Tagged by `player` and `region`
+  (the §10 waypoint names).
+- **Match summary.** Root-span attributes: winner, duration, final army-value
+  delta, strategy label (prompt/model/human). This is the row you compare across
+  runs to answer "did this strategy beat that one?".
+
+Comparing strategies = diffing two match traces with standard OTel tooling — no
+bespoke telemetry schema to build or maintain.
+
+## 13. Remaining open questions (resolve during planning, not blocking)
+
+- Exact WS message schema (`op`/`cmd` envelope).
+- MCP-server process location relative to `serve-game.mjs` (same process vs
+  sidecar) — and where the NL translator + OTel exporter sit.
+- Co-op arbitration edge cases (human and AI targeting different regions in the
+  same cycle) — v1 rule is "human command wins for its domain"; refine if it
+  feels wrong in practice.
 
 ---
 
