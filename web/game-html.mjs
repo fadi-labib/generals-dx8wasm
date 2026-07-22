@@ -33,7 +33,11 @@ export function gameHtml(opts = {}) {
 
   return `<!doctype html><meta charset=utf-8><title>GeneralsX (wasm)</title>
 ${coiTag}<style>html,body{margin:0;height:100%;overflow:hidden;background:#111}
-canvas{display:block;width:100vw;height:100vh;background:#000;outline:none}
+/* touch-action:none stops mobile browsers from stealing touch for scroll/zoom/pull-to-refresh,
+   so the game canvas actually receives touch (SDL3 emulates mouse from it). No tap highlight or
+   text selection on the game surface. */
+canvas{display:block;width:100vw;height:100vh;background:#000;outline:none;
+  touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 #mpbar{position:fixed;top:6px;right:6px;z-index:10;font:12px system-ui,sans-serif;
   background:#000a;color:#fff;padding:5px 7px;border-radius:6px;display:flex;gap:6px;align-items:center}
 #mpbar.collapsed #mpwrap{display:none}
@@ -88,6 +92,10 @@ canvas{display:block;width:100vw;height:100vh;background:#000;outline:none}
   ['pointerdown','mousedown','touchstart'].forEach(function(ev){
     cv.addEventListener(ev, focusCanvas, { capture:true });
   });
+  // Stop touch-drags on the canvas from scrolling/refreshing the page (mobile). preventDefault
+  // cancels only the browser's default gesture; SDL's own touch listeners still fire, so the
+  // engine keeps receiving the input. passive:false is required to be allowed to preventDefault.
+  cv.addEventListener('touchmove', function(e){ e.preventDefault(); }, { passive:false });
   window.addEventListener('load', focusCanvas);
   var nav = { 37:1, 38:1, 39:1, 40:1, 32:1 };   // arrows + space (camera scroll / pause)
   window.addEventListener('keydown', function(e){ if (nav[e.keyCode]) e.preventDefault(); }, { capture:true });
