@@ -136,7 +136,11 @@ export function attachControlChannel(server, opts = {}) {
     return new Promise((resolve, reject) => {
       if (!socket) { reject(new Error('control channel: no browser connected')); return; }
       const id = nextId++;
-      const frame = Object.assign({}, obj, { id });
+      // id FIRST so the wire envelope serializes as {"id":..,"op":..,"args":{..}}.
+      // The engine's minimal JSON reader (ControlBridge.cpp) scans for the top-level
+      // "id"/"op" with first-match-wins; keeping them ahead of "args" means a nested
+      // key named "id"/"op" inside a Phase-3 op's args can never shadow the real ones.
+      const frame = Object.assign({ id }, obj);
       const timer = setTimeout(() => {
         pending.delete(id);
         reject(new Error(`control channel: reply timeout (id=${id}, op=${obj.op})`));
