@@ -105,7 +105,13 @@ export function attachLocalBroker(server, opts = {}) {
   const clients = new Set();            // { socket, subs:Set<topic>, send(buf) }
 
   server.on('upgrade', (req, socket) => {
-    if ((req.url || '').split('?')[0] !== path) { socket.destroy(); return; }
+    // serve-game.mjs attaches multiple 'upgrade' handlers to this same http
+    // server (this broker at /mqtt, tools/mcp-general/control-channel.mjs at
+    // /control, ...) and Node fires ALL of them for every upgrade. So a
+    // non-matching path must be left alone (not destroyed) for the other
+    // handler(s) to claim -- destroying it here would kill /control sockets
+    // too, regardless of listener order.
+    if ((req.url || '').split('?')[0] !== path) return;
     const key = req.headers['sec-websocket-key'];
     if (!key) { socket.destroy(); return; }
     // Echo the 'mqtt' subprotocol the client requests (GxMqttClient asks for it).
