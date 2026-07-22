@@ -12,7 +12,13 @@ import { gameHtml } from '../web/game-html.mjs';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 const bd = join(repo, 'build', 'wasm-engine', 'GeneralsMD');
-const port = Number(process.env.PORT || 8100);
+// PORT: starting port (default 8100). HOST: bind address (default 127.0.0.1; use 0.0.0.0 to
+// let other machines on your LAN reach it for cross-machine multiplayer). AUTO_PORT=1: if the
+// port is busy, try the next one instead of failing (handy when a stale server is lingering).
+const basePort = Number(process.env.PORT || 8100);
+const host = process.env.HOST || '127.0.0.1';
+const autoPort = /^(1|true|yes|on)$/i.test(process.env.AUTO_PORT || '');
+const displayHost = host === '0.0.0.0' ? '127.0.0.1' : host;
 const MIME = { '.js': 'text/javascript', '.wasm': 'application/wasm', '.html': 'text/html', '.data': 'application/octet-stream' };
 
 if (!existsSync(join(bd, 'GeneralsXZH.js'))) { console.error('build not found - run scripts/build-engine.sh z_generals'); process.exit(1); }
@@ -56,4 +62,32 @@ const server = createServer((q, s) => {
 });
 // Private MQTT-over-WebSocket signaling relay on this same server (ws://host/mqtt).
 attachLocalBroker(server, { path: '/mqtt', log: (m) => console.log('[broker]', m) });
-server.listen(port, '127.0.0.1', () => console.log(`GeneralsX wasm: http://127.0.0.1:${port}  (open in Chrome)`));
+
+// Listen with graceful port-in-use handling instead of a raw unhandled 'error' throw.
+// One persistent 'listening' handler prints the ACTUAL bound port (each failed attempt used
+// to leave a stale success callback that fired on the eventual bind — printing the wrong port).
+const MAX_PORT_TRIES = 20;
+server.on('listening', () => {
+  console.log(`GeneralsX wasm: http://${displayHost}:${server.address().port}  (open in Chrome)`);
+});
+function tryListen(p, triesLeft) {
+  server.once('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      if (autoPort && triesLeft > 0) {
+        console.warn(`port ${p} is in use — trying ${p + 1}…`);
+        tryListen(p + 1, triesLeft - 1);
+      } else {
+        console.error(`\nPort ${p} is already in use (a server may still be running).`);
+        console.error(`  • free it:        fuser -k ${p}/tcp     (or: kill the old node process)`);
+        console.error(`  • use another:    PORT=${p + 1} node scripts/serve-game.mjs`);
+        console.error(`  • auto-pick one:  AUTO_PORT=1 node scripts/serve-game.mjs\n`);
+        process.exit(1);
+      }
+    } else {
+      console.error('server error:', err.message);
+      process.exit(1);
+    }
+  });
+  server.listen(p, host);
+}
+tryListen(basePort, MAX_PORT_TRIES);
