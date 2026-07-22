@@ -1,0 +1,14 @@
+{
+  "name": "mcp-general",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "description": "MCP server exposing the LLM General (GeneralsX wasm) control tools over the /control WebSocket.",
+  "bin": {
+    "mcp-general": "./mcp-server.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0"
+  }
+}
