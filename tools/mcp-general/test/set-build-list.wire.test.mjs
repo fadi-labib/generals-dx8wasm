@@ -147,6 +147,31 @@ try {
 
   console.log('ok — set_build_list round-tripped over the /control WS and reordered the build list');
   console.log(JSON.stringify(result));
+
+  // 4) Coverage, not silence: an order full of items that match nothing in the
+  //    build list must NOT be reported as a silent success. Retry the same way
+  //    as step 2 (the render-loop tick() answers on its own cadence).
+  const noMatchDeadline = Date.now() + SEND_MS;
+  let noMatchResult;
+  let noMatchErr;
+  while (Date.now() < noMatchDeadline && !noMatchResult) {
+    try {
+      noMatchResult = await control.send({ op: 'set_build_list', args: { order: ['nonexistent_thing_xyz'] } });
+    } catch (e) {
+      noMatchErr = e;
+      await sleep(2000);
+    }
+  }
+  assert.ok(noMatchResult, `set_build_list (no-match) never came back over the wire within ${SEND_MS}ms ` +
+    `(last error: ${noMatchErr && noMatchErr.message}). last console:\n${consoleLines.slice(-15).join('\n')}`);
+  assert.ok(noMatchResult && typeof noMatchResult === 'object', 'no-match reply result is not an object');
+  assert.equal(noMatchResult.accepted, false,
+    `set_build_list with an all-unmatched order must be accepted:false, got: ${JSON.stringify(noMatchResult)}`);
+  assert.ok(typeof noMatchResult.reason === 'string' && noMatchResult.reason.length > 0,
+    `accepted:false reply is missing a reason: ${JSON.stringify(noMatchResult)}`);
+
+  console.log('ok — set_build_list with an all-unmatched order returned accepted:false with a reason');
+  console.log(JSON.stringify(noMatchResult));
 } catch (e) {
   failure = e;
 } finally {
