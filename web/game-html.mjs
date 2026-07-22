@@ -145,15 +145,24 @@ ${brokerTag}<script src="${mpPrefix}lobby.js"></script>
     gxLobby.onStatus=function(t){ stat.textContent=t; };
     // Turn the ⚔ MP button green + show the peer count once browsers are linked.
     gxLobby.onPeers=function(n){ stat.textContent='peers '+n; bar.classList.toggle('peers', n>0); };
+    // Stamp the room into the address bar so the current URL is a shareable invite link.
+    function shareable(k){ try{ history.replaceState(null,'',location.pathname+'?room='+k); }catch(e){} }
     document.getElementById('mphost').onclick=function(){
-      var k=gxNormalizeRoomKey(key.value)||gxGenRoomKey(); key.value=k;
-      stat.textContent='hosting '+k+'…'; gxLobby.host(k).catch(function(e){stat.textContent=''+e;});
+      var k=gxNormalizeRoomKey(key.value)||gxGenRoomKey(); key.value=k; shareable(k);
+      stat.textContent='hosting '+k+' — share this page URL'; gxLobby.host(k).catch(function(e){stat.textContent=''+e;});
     };
     document.getElementById('mpjoin').onclick=function(){
       var k=gxNormalizeRoomKey(key.value);
       if(!k){ stat.textContent='enter a XXXX-XXXX key'; return; }
-      stat.textContent='joining '+k+'…'; gxLobby.join(k).catch(function(e){stat.textContent=''+e;});
+      shareable(k); stat.textContent='joining '+k+'…'; gxLobby.join(k).catch(function(e){stat.textContent=''+e;});
     };
+    // Shareable invite: opening the game with ?room=XXXX-XXXX pre-fills the key and opens the
+    // MP bar, so a shared link is one click ('Join') from entering the host's room.
+    try {
+      var rp = new URLSearchParams(location.search).get('room');
+      var rk = rp && gxNormalizeRoomKey(rp);
+      if (rk) { key.value = rk; bar.classList.remove('collapsed'); stat.textContent = 'click Join to enter '+rk; }
+    } catch(e){}
   }
   ready();
 })();
