@@ -52,10 +52,20 @@ same paths the bundle would have used. Nothing is uploaded; the data never leave
 
 ## Multiplayer on a static host
 
-The in-game room-code multiplayer (ROOM-KEY / Host / Join) needs a signaling relay. The dev
-server runs its own private MQTT-over-WebSocket relay; a static host has none, so signaling
-falls back to the public MQTT brokers configured in `web-mp/signaling.js`. For a controlled
-deployment, run `web-mp/local-broker.mjs` as a small standalone service and point the page at it.
+The in-game room-code multiplayer (ROOM-KEY / Host / Join) needs a signaling relay for the
+initial handshake (once WebRTC connects, the match is peer-to-peer). The dev server runs its
+own private relay; a static host has none, so signaling **falls back to the public MQTT
+brokers** in `web-mp/signaling.js` — fine for playing with friends, but shared/rate-limited.
+
+For a controlled, reliable, private deployment, run your **own** broker:
+```
+PORT=8300 HOST=0.0.0.0 node web-mp/broker-server.mjs      # ws://…:8300/mqtt
+node web-mp/broker-test.mjs                                # round-trip self-test -> PASS
+```
+Front it with TLS (`wss://`, browsers require it from an https page) and point the game at it
+by prepending its URL in the page: `gxNetConfig.mqttBrokers.unshift('wss://broker.example.com/mqtt')`.
+NAT traversal (STUN/TURN) is already configured in `signaling.js`; swap in your own TURN there
+for reliability at scale.
 
 ## Status
 
