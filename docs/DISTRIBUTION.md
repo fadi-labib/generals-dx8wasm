@@ -1,0 +1,65 @@
+# Distributing GeneralsX wasm (hosting + bring-your-own-assets)
+
+How to deploy the browser build so other people can play. Two independent concerns: **hosting
+the engine** (small, ours to share) and **the game data** (2.1GB, retail, NOT ours to
+redistribute). Sub-project F of the web roadmap.
+
+## Build a static site
+
+```
+scripts/build-engine.sh z_generals     # engine -> build/wasm-engine-rel (deploy that build)
+scripts/pack-assets.sh                  # (bundled-assets mode only) -> assets.{js,data}
+node scripts/build-static.mjs           # -> dist/GeneralsMD/   (bundled assets)
+BYO=1 node scripts/build-static.mjs     # -> dist/GeneralsMD/   (no data; players supply their own)
+```
+
+Test locally on a plain static server (no special headers needed — see COI note):
+
+```
+cd dist && python3 -m http.server 8200      # open http://127.0.0.1:8200/GeneralsMD/
+```
+
+## Cross-origin isolation (why it works on any host)
+
+The engine uses `SharedArrayBuffer` + pthreads, which the browser only enables when the page
+is **cross-origin isolated** (`COOP: same-origin` + `COEP: require-corp`). Many free static
+hosts can't set response headers, which would break the game. `web/coi-serviceworker.js`
+(bundled into `dist/` by `build-static.mjs`) injects those headers **client-side**, so the
+build is `crossOriginIsolated` on GitHub Pages, itch.io, object storage, etc. — verified by
+booting from a header-less `python -m http.server`.
+
+If your host *can* set headers, sending real COOP/COEP is slightly better (avoids the service
+worker's one-time reload) but not required.
+
+## Game data: two options
+
+**A. Bundled assets** (default `build-static.mjs`). `assets.{js,data}` (~2.1GB) are served
+alongside the engine. Fine for a private deployment of *your own* copy. `assets.data` is served
+`immutable` so repeat visits don't re-download it. Do **not** publicly redistribute retail data.
+
+**B. Bring-your-own-assets** (`BYO=1`, licensing-safe for public hosting). The site ships **no
+game data**. On first run the player is asked to select their installed *Command & Conquer
+Generals: Zero Hour* folder; `web/byo-assets.js` reads the needed `.big` archives (+ loose
+`Data\Scripts`) via the File System Access API, stores them in **OPFS** (origin-private,
+persistent), and on every later load mounts them into the engine's in-memory filesystem at the
+same paths the bundle would have used. Nothing is uploaded; the data never leaves the machine.
+
+- Requires a Chromium browser (File System Access API + OPFS). ~2.1GB of OPFS quota (desktop).
+- The folder must contain the Zero Hour archives (`INIZH.big`, `MapsZH.big`, …); the base
+  Generals archives (`maps.big`, `W3D.big`, …) are found in a `ZH_Generals/` or `Generals/`
+  subfolder if present. Both are needed (ZH is an expansion over base — see
+  `docs/ARCHIVE-PRECEDENCE-wasm.md`).
+
+## Multiplayer on a static host
+
+The in-game room-code multiplayer (ROOM-KEY / Host / Join) needs a signaling relay. The dev
+server runs its own private MQTT-over-WebSocket relay; a static host has none, so signaling
+falls back to the public MQTT brokers configured in `web-mp/signaling.js`. For a controlled
+deployment, run `web-mp/local-broker.mjs` as a small standalone service and point the page at it.
+
+## Status
+
+- Static hosting via COI service worker — **done & verified** (parent `796850e`).
+- BYO-assets loader — **done, opt-in** (parent `b9d7d1f`); first-run UI + isolation verified
+  headless; the folder-pick → OPFS → boot path needs a real game folder to verify end to end.
+- Remaining F polish: smaller "lite" download profile, touch controls.
