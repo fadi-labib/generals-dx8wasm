@@ -26,16 +26,27 @@ import {
   CallToolRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import { pathToFileURL } from 'node:url';
+import { trace, context } from '@opentelemetry/api';
 import { TOOLS } from './tools.mjs';
 
 // Build an MCP server whose tools forward to the given control channel.
 // `control` must expose `send({op, args}) => Promise<result>` (the Task-2.2
-// Node control channel, or a mock in tests).
-export function createMcpServer({ control }) {
+// Node control channel, or a mock in tests). Optional `tracer` (Phase 7) records
+// one OpenTelemetry span per tools/call, child of a per-match root span.
+export function createMcpServer({ control, tracer } = {}) {
   const server = new Server(
     { name: 'mcp-general', version: '0.1.0' },
     { capabilities: { tools: {} } },
   );
+
+  // A single root span represents the match; each tools/call is a child of it
+  // (spec §12). Created lazily on the first tool call, when telemetry is on.
+  let matchSpan = null;
+  const childCtx = () => {
+    if (!tracer) return undefined;
+    if (!matchSpan) matchSpan = tracer.startSpan('match');
+    return trace.setSpan(context.active(), matchSpan);
+  };
 
   // tools/list — the discovery mechanism (spec Appendix B): return every tool's
   // name, description, and JSON Schema. This is the entire way the agent
@@ -48,15 +59,12 @@ export function createMcpServer({ control }) {
     })),
   }));
 
-  // tools/call — validate the name, forward one op, return the bridge reply.
-  server.setRequestHandler(CallToolRequestSchema, async (req) => {
-    const { name } = req.params;
-    const args = req.params.arguments ?? {};
+  // The bare forwarding logic: validate the name, run one op, return the reply.
+  async function dispatch(name, args) {
     const tool = TOOLS.find((t) => t.name === name);
     if (!tool) {
       return { isError: true, content: [{ type: 'text', text: `unknown tool: ${name}` }] };
     }
-
     let result;
     try {
       if (tool.name === 'wait') {
@@ -78,10 +86,36 @@ export function createMcpServer({ control }) {
         content: [{ type: 'text', text: `control channel error: ${e && e.message ? e.message : e}` }],
       };
     }
-
     // The observation / apply reply is one JSON object; return it as the tool
     // result's text content (spec A.1: "returned as the tool result's text").
     return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+  }
+
+  // tools/call — wrap dispatch() in a span (attributes per spec §12) when a
+  // tracer is present; otherwise call it directly.
+  server.setRequestHandler(CallToolRequestSchema, async (req) => {
+    const { name } = req.params;
+    const args = req.params.arguments ?? {};
+    if (!tracer) return dispatch(name, args);
+
+    const span = tracer.startSpan(`tool.call ${name}`, undefined, childCtx());
+    span.setAttribute('tool.name', name);
+    span.setAttribute('actor', 'agent'); // co-op-ready: distinguishes callers in v2
+    try {
+      const res = await dispatch(name, args);
+      span.setAttribute('tool.result', res.isError ? 'error' : 'ok');
+      const text = res && !res.isError ? res.content?.[0]?.text : undefined;
+      if (text) {
+        try {
+          const parsed = JSON.parse(text);
+          if (typeof parsed.accepted === 'boolean') span.setAttribute('tool.accepted', parsed.accepted);
+          if (parsed.warning) span.setAttribute('warning', String(parsed.warning)); // fog annotation
+        } catch { /* result wasn't JSON; skip enrichment */ }
+      }
+      return res;
+    } finally {
+      span.end();
+    }
   });
 
   return server;
@@ -100,7 +134,16 @@ async function main() {
   const serveGame = new URL('../../scripts/serve-game.mjs', import.meta.url);
   const { control } = await import(serveGame.href);
 
-  const server = createMcpServer({ control });
+  // File-based OpenTelemetry (spec §12): one span per tool call → $OTEL_FILE
+  // (default ./mcp-general.otel.ndjson). Set OTEL_DISABLE=1 to turn it off.
+  let tracer;
+  if (!process.env.OTEL_DISABLE) {
+    const { initTelemetry } = await import(new URL('./telemetry.mjs', import.meta.url).href);
+    ({ tracer } = initTelemetry({ filePath: process.env.OTEL_FILE }));
+    console.error(`[mcp-general] telemetry -> ${process.env.OTEL_FILE || 'mcp-general.otel.ndjson'}`);
+  }
+
+  const server = createMcpServer({ control, tracer });
   await server.connect(new StdioServerTransport());
   console.error('[mcp-general] MCP server connected over stdio; game control channel ready');
 }
