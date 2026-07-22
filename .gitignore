@@ -3,3 +3,4 @@ build/
 
 # local git worktrees (isolated workspaces)
 .worktrees/
+dist/

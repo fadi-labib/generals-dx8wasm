@@ -87,6 +87,14 @@ async function cdp() {
     }
   }
 
+  // Report cross-origin isolation (pthreads/SharedArrayBuffer gate) — useful for the static
+  // COI-service-worker test where no COOP/COEP headers come from the host.
+  try {
+    const coi = await send('Runtime.evaluate',
+      { expression: 'self.crossOriginIsolated', returnByValue: true }, sessionId);
+    logs.push('[crossOriginIsolated] ' + coi.result.value);
+  } catch {}
+
   const { data } = await send('Page.captureScreenshot', { format: 'png' }, sessionId);
   writeFileSync(out, Buffer.from(data, 'base64'));
   writeFileSync(logPath, logs.join('\n'));

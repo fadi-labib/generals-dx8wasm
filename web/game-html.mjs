@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Single source of truth for the GeneralsX wasm game page, shared by the dev server
+// (scripts/serve-game.mjs) and the static-host export (scripts/build-static.mjs).
+//
+// Options:
+//   arguments        - engine argv array (e.g. ['-file','Maps\\...','-aidifficulty','hard'])
+//   mpPrefix         - URL prefix for the MP bridge scripts ('/mp/' on the dev server where
+//                      they're served from web-mp/, 'mp/' for a static export that copies them)
+//   localBroker      - true: prepend this origin's own ws://…/mqtt relay to the signaling
+//                      broker list (dev server). false: use only the public fallback brokers
+//                      (a static host has no relay of its own).
+//   coiServiceWorker - true: register coi-serviceworker.js first, so pthreads/SharedArrayBuffer
+//                      work on static hosts that can't send COOP/COEP headers.
+export function gameHtml(opts = {}) {
+  const {
+    arguments: argList = [],
+    mpPrefix = '/mp/',
+    localBroker = true,
+    coiServiceWorker = false,
+  } = opts;
+  const mapArg = JSON.stringify(argList);
+
+  const coiTag = coiServiceWorker ? '<script src="coi-serviceworker.js"></script>\n' : '';
+  const brokerTag = localBroker
+    ? `<script>try{window.gxNetConfig.mqttBrokers.unshift(location.origin.replace(/^http/,'ws')+'/mqtt');}catch(e){}</script>\n`
+    : '';
+
+  return `<!doctype html><meta charset=utf-8><title>GeneralsX (wasm)</title>
+${coiTag}<style>html,body{margin:0;height:100%;overflow:hidden;background:#111}
+canvas{display:block;width:100vw;height:100vh;background:#000;outline:none}
+#mpbar{position:fixed;top:6px;right:6px;z-index:10;font:12px system-ui,sans-serif;
+  background:#000a;color:#fff;padding:6px 8px;border-radius:5px;display:flex;gap:5px;align-items:center}
+#mpbar input{width:88px;text-transform:uppercase;font:12px monospace}
+#mpbar button{font:12px system-ui;cursor:pointer}
+#mpstat{opacity:.85;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}</style>
+<canvas id=canvas tabindex=0></canvas>
+<!-- Multiplayer room rendezvous overlay: establishes the WebRTC mesh + window.gxNet
+     BEFORE you enter the game's in-game LAN lobby, which then runs unchanged over it
+     (WebUDP.cpp answers Bind/Write/Read from gxNet). Host generates a key if blank. -->
+<div id=mpbar>
+  <input id=mpkey placeholder="ROOM-KEY" maxlength=9 autocomplete=off spellcheck=false>
+  <button id=mphost>Host</button><button id=mpjoin>Join</button>
+  <span id=mpstat>MP: idle</span>
+</div>
+<script>
+// Browser autoplay policy starts every WebAudio context suspended until a user gesture.
+// The engine (OpenAL over Web Audio) creates its context during boot, before any click,
+// so it stays muted. Track every AudioContext the engine makes and resume them on the
+// first interaction — backend-agnostic and harmless if the runtime already auto-resumes.
+(function(){
+  var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+  var ctxs = [];
+  function Wrapped(){ var c = Reflect.construct(AC, arguments); ctxs.push(c); return c; }
+  Wrapped.prototype = AC.prototype;
+  window.AudioContext = window.webkitAudioContext = Wrapped;
+  function resume(){ ctxs.forEach(function(c){ if (c.state === 'suspended') c.resume().catch(function(){}); }); }
+  ['pointerdown','keydown','touchstart','click'].forEach(function(ev){
+    window.addEventListener(ev, resume, { capture:true });
+  });
+})();
+// Browser input capture for the game canvas. (1) Suppress the context menu so a
+// RIGHT-click reaches SDL as SDL_BUTTON_RIGHT -> GWM_RIGHT_DOWN: this is the engine's
+// default radar-recenter gesture (LeftHUDInput) and every RTS right-click command;
+// without it the browser menu eats the event and the camera never jumps. (2) Keep
+// keyboard focus on the canvas and stop the browser from consuming the camera-scroll
+// navigation keys (arrows) so LookAtTranslator receives them. preventDefault only
+// (never stopPropagation) so SDL's own window listeners still get every event.
+(function(){
+  var cv = document.getElementById('canvas'); if (!cv) return;
+  cv.addEventListener('contextmenu', function(e){ e.preventDefault(); }, { capture:true });
+  cv.setAttribute('tabindex','0');
+  function focusCanvas(){ try { cv.focus(); } catch(e){} }
+  ['pointerdown','mousedown','touchstart'].forEach(function(ev){
+    cv.addEventListener(ev, focusCanvas, { capture:true });
+  });
+  window.addEventListener('load', focusCanvas);
+  var nav = { 37:1, 38:1, 39:1, 40:1, 32:1 };   // arrows + space (camera scroll / pause)
+  window.addEventListener('keydown', function(e){ if (nav[e.keyCode]) e.preventDefault(); }, { capture:true });
+})();
+// Aspect-preserving canvas fit. The engine renders at an internal resolution that becomes
+// the canvas BACKING store (canvas.width/height). Display it at its true backing aspect,
+// centered, letting the dark page show through as pillarbox bars; this also keeps
+// Emscripten's client->backing mouse scaling exact. The engine changes the backing size at
+// runtime with no DOM event, so poll it in addition to the resize listener.
+(function(){
+  var cv = document.getElementById('canvas'); if (!cv) return;
+  function fit(){
+    var bw = cv.width || 4, bh = cv.height || 3;
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var s = Math.min(vw / bw, vh / bh);
+    var w = Math.max(1, Math.round(bw * s)), h = Math.max(1, Math.round(bh * s));
+    cv.style.position = 'absolute';
+    cv.style.width = w + 'px'; cv.style.height = h + 'px';
+    cv.style.left = Math.round((vw - w) / 2) + 'px';
+    cv.style.top  = Math.round((vh - h) / 2) + 'px';
+  }
+  window.addEventListener('resize', fit);
+  var lw = 0, lh = 0;
+  setInterval(function(){ if (cv.width !== lw || cv.height !== lh) { lw = cv.width; lh = cv.height; fit(); } }, 250);
+  fit();
+})();
+// The engine fprintf's thousands of debug lines/sec to stderr. Routing every one to
+// console.error makes DevTools capture a stack per line and hang the game the moment
+// F12 opens. Keep only real errors/warnings on the console; drop the routine spam.
+var Module={canvas:document.getElementById('canvas'), arguments:${mapArg},
+  print:function(t){},
+  printErr:function(t){ if(/error|fatal|fail|warn|exception|abort/i.test(t)) console.error(t); }};
+</script>
+<!-- MP transport bridge: define window.gxNet on the main thread before the engine,
+     so WebUDP.cpp's MAIN_THREAD_EM_ASM(gxNet.bind/send/recv) resolve during LAN play. -->
+<script src="${mpPrefix}netbridge.js"></script>
+<script src="${mpPrefix}signaling.js"></script>
+${brokerTag}<script src="${mpPrefix}lobby.js"></script>
+<script>
+(function(){
+  var stat=document.getElementById('mpstat'), key=document.getElementById('mpkey');
+  function ready(){
+    if(!window.gxLobby||!window.gxGenRoomKey){ return setTimeout(ready,150); }
+    gxLobby.onStatus=function(t){ stat.textContent='MP: '+t; };
+    gxLobby.onPeers=function(n){ stat.textContent='MP: peers '+n; };
+    document.getElementById('mphost').onclick=function(){
+      var k=gxNormalizeRoomKey(key.value)||gxGenRoomKey(); key.value=k;
+      stat.textContent='MP: hosting '+k+'…'; gxLobby.host(k).catch(function(e){stat.textContent='MP: '+e;});
+    };
+    document.getElementById('mpjoin').onclick=function(){
+      var k=gxNormalizeRoomKey(key.value);
+      if(!k){ stat.textContent='MP: enter a XXXX-XXXX key'; return; }
+      stat.textContent='MP: joining '+k+'…'; gxLobby.join(k).catch(function(e){stat.textContent='MP: '+e;});
+    };
+  }
+  ready();
+})();
+</script>
+<script src="assets.js"></script>
+<script src="GeneralsXZH.js"></script>`;
+}
