@@ -23,30 +23,41 @@ if (!existsSync(join(bd, 'GeneralsXZH.js'))) {
   console.error('build not found - run scripts/build-engine.sh z_generals first'); process.exit(1);
 }
 
+// BYO=1 emits a bring-your-own-assets build: it ships NO game data (licensing-safe) and the
+// player supplies their own install once via a first-run folder picker (web/byo-assets.js,
+// stored in OPFS). Default: bundle the packed assets (assets.js + assets.data) as usual.
+const byo = !!process.env.BYO;
+
 rmSync(join(repo, 'dist'), { recursive: true, force: true });
 mkdirSync(join(out, 'mp'), { recursive: true });
 
 // Static page: MP scripts under a copied mp/ dir, public-broker fallback, COI service worker.
 writeFileSync(join(out, 'index.html'),
-  gameHtml({ arguments: [], mpPrefix: 'mp/', localBroker: false, coiServiceWorker: true }));
+  gameHtml({ arguments: [], mpPrefix: 'mp/', localBroker: false, coiServiceWorker: true, byoAssets: byo }));
 
 copyFileSync(join(repo, 'web', 'coi-serviceworker.js'), join(out, 'coi-serviceworker.js'));
 for (const f of ['netbridge.js', 'signaling.js', 'lobby.js'])
   copyFileSync(join(repo, 'web-mp', f), join(out, 'mp', f));
 
-// Engine outputs: copy the small ones.
-for (const f of ['GeneralsXZH.js', 'GeneralsXZH.wasm', 'assets.js'])
+// Engine outputs (always).
+for (const f of ['GeneralsXZH.js', 'GeneralsXZH.wasm'])
   copyFileSync(join(bd, f), join(out, f));
 
-// Asset bundle: symlink the multi-GB data (copying it would double disk use). A real
-// deploy uploads the actual file; the symlink is for local static-server testing.
-const dataSrc = join(bd, 'assets.data');
-if (existsSync(dataSrc)) {
-  const gb = (statSync(dataSrc).size / 1e9).toFixed(2);
-  symlinkSync(dataSrc, join(out, 'assets.data'));
-  console.log(`symlinked assets.data (${gb} GB) — replace with the real file for deployment`);
+if (byo) {
+  copyFileSync(join(repo, 'web', 'byo-assets.js'), join(out, 'byo-assets.js'));
+  console.log('BYO build — no game data shipped; players import their own Zero Hour folder on first run.');
 } else {
-  console.warn('assets.data missing - run scripts/pack-assets.sh (page will not boot without it)');
+  copyFileSync(join(bd, 'assets.js'), join(out, 'assets.js'));
+  // Asset bundle: symlink the multi-GB data (copying it would double disk use). A real
+  // deploy uploads the actual file; the symlink is for local static-server testing.
+  const dataSrc = join(bd, 'assets.data');
+  if (existsSync(dataSrc)) {
+    const gb = (statSync(dataSrc).size / 1e9).toFixed(2);
+    symlinkSync(dataSrc, join(out, 'assets.data'));
+    console.log(`symlinked assets.data (${gb} GB) — replace with the real file for deployment`);
+  } else {
+    console.warn('assets.data missing - run scripts/pack-assets.sh (page will not boot without it)');
+  }
 }
 
 console.log(`static site written to ${out}`);

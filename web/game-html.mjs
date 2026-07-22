@@ -17,10 +17,16 @@ export function gameHtml(opts = {}) {
     mpPrefix = '/mp/',
     localBroker = true,
     coiServiceWorker = false,
+    byoAssets = false,
   } = opts;
   const mapArg = JSON.stringify(argList);
 
   const coiTag = coiServiceWorker ? '<script src="coi-serviceworker.js"></script>\n' : '';
+  // Assets come from either the emscripten preload bundle (assets.js) or, for public/static
+  // deployment where we can't ship the retail data, the bring-your-own loader (byo-assets.js).
+  const engineTags = byoAssets
+    ? '<script src="byo-assets.js"></script>\n<script src="GeneralsXZH.js"></script>'
+    : '<script src="assets.js"></script>\n<script src="GeneralsXZH.js"></script>';
   const brokerTag = localBroker
     ? `<script>try{window.gxNetConfig.mqttBrokers.unshift(location.origin.replace(/^http/,'ws')+'/mqtt');}catch(e){}</script>\n`
     : '';
@@ -131,6 +137,5 @@ ${brokerTag}<script src="${mpPrefix}lobby.js"></script>
   ready();
 })();
 </script>
-<script src="assets.js"></script>
-<script src="GeneralsXZH.js"></script>`;
+${engineTags}`;
 }
