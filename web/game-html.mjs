@@ -35,18 +35,27 @@ export function gameHtml(opts = {}) {
 ${coiTag}<style>html,body{margin:0;height:100%;overflow:hidden;background:#111}
 canvas{display:block;width:100vw;height:100vh;background:#000;outline:none}
 #mpbar{position:fixed;top:6px;right:6px;z-index:10;font:12px system-ui,sans-serif;
-  background:#000a;color:#fff;padding:6px 8px;border-radius:5px;display:flex;gap:5px;align-items:center}
-#mpbar input{width:88px;text-transform:uppercase;font:12px monospace}
+  background:#000a;color:#fff;padding:5px 7px;border-radius:6px;display:flex;gap:6px;align-items:center}
+#mpbar.collapsed #mpwrap{display:none}
+#mptoggle{font:12px system-ui;cursor:pointer;background:none;border:0;color:#fff;opacity:.65;padding:0}
+#mpbar:hover #mptoggle,#mpbar.peers #mptoggle{opacity:1}
+#mpbar.peers #mptoggle{color:#5d8}
+#mpwrap{display:flex;gap:5px;align-items:center}
+#mpkey{width:88px;text-transform:uppercase;font:12px monospace}
 #mpbar button{font:12px system-ui;cursor:pointer}
-#mpstat{opacity:.85;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}</style>
+#mpstat{opacity:.85;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}</style>
 <canvas id=canvas tabindex=0></canvas>
 <!-- Multiplayer room rendezvous overlay: establishes the WebRTC mesh + window.gxNet
      BEFORE you enter the game's in-game LAN lobby, which then runs unchanged over it
-     (WebUDP.cpp answers Bind/Write/Read from gxNet). Host generates a key if blank. -->
-<div id=mpbar>
-  <input id=mpkey placeholder="ROOM-KEY" maxlength=9 autocomplete=off spellcheck=false>
-  <button id=mphost>Host</button><button id=mpjoin>Join</button>
-  <span id=mpstat>MP: idle</span>
+     (WebUDP.cpp answers Bind/Write/Read from gxNet). Host generates a key if blank.
+     Collapsed by default to a small ⚔ MP button so it doesn't clutter the game. -->
+<div id=mpbar class=collapsed>
+  <button id=mptoggle title="Multiplayer (host/join by room key)">MP &#9662;</button>
+  <span id=mpwrap>
+    <input id=mpkey placeholder="ROOM-KEY" maxlength=9 autocomplete=off spellcheck=false>
+    <button id=mphost>Host</button><button id=mpjoin>Join</button>
+    <span id=mpstat>idle</span>
+  </span>
 </div>
 <script>
 // Browser autoplay policy starts every WebAudio context suspended until a user gesture.
@@ -120,18 +129,22 @@ ${brokerTag}<script src="${mpPrefix}lobby.js"></script>
 <script>
 (function(){
   var stat=document.getElementById('mpstat'), key=document.getElementById('mpkey');
+  var bar=document.getElementById('mpbar');
+  // Collapsed by default; the ⚔ MP button expands the host/join controls on demand.
+  document.getElementById('mptoggle').onclick=function(){ bar.classList.toggle('collapsed'); };
   function ready(){
     if(!window.gxLobby||!window.gxGenRoomKey){ return setTimeout(ready,150); }
-    gxLobby.onStatus=function(t){ stat.textContent='MP: '+t; };
-    gxLobby.onPeers=function(n){ stat.textContent='MP: peers '+n; };
+    gxLobby.onStatus=function(t){ stat.textContent=t; };
+    // Turn the ⚔ MP button green + show the peer count once browsers are linked.
+    gxLobby.onPeers=function(n){ stat.textContent='peers '+n; bar.classList.toggle('peers', n>0); };
     document.getElementById('mphost').onclick=function(){
       var k=gxNormalizeRoomKey(key.value)||gxGenRoomKey(); key.value=k;
-      stat.textContent='MP: hosting '+k+'…'; gxLobby.host(k).catch(function(e){stat.textContent='MP: '+e;});
+      stat.textContent='hosting '+k+'…'; gxLobby.host(k).catch(function(e){stat.textContent=''+e;});
     };
     document.getElementById('mpjoin').onclick=function(){
       var k=gxNormalizeRoomKey(key.value);
-      if(!k){ stat.textContent='MP: enter a XXXX-XXXX key'; return; }
-      stat.textContent='MP: joining '+k+'…'; gxLobby.join(k).catch(function(e){stat.textContent='MP: '+e;});
+      if(!k){ stat.textContent='enter a XXXX-XXXX key'; return; }
+      stat.textContent='joining '+k+'…'; gxLobby.join(k).catch(function(e){stat.textContent=''+e;});
     };
   }
   ready();
