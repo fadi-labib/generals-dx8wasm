@@ -193,6 +193,57 @@ are stubs — `speed` gets wired in Phase 4 (slow-mo); `under_attack` computatio
 
 ---
 
-## Phase 2 — WS transport
+## Phase 2 — WS transport — ✅ COMPLETE
+
+End-to-end control channel: Node `control.send({op,args})` → browser `gxControl` →
+wasm `ControlBridge::tick()` (render-loop, MAIN_THREAD_EM_ASM poll/deliver) →
+`observe`/`apply` → reply. `observe` round-trips returning a valid §4 observation.
+
+- **2.1** browser `gxControl` singleton + wire envelope `{id,op,args}`/`{id,result}`
+  (par `334b2ef`, controller review Approved). Minor: `poll()` drops oversized
+  requests (v1-harmless, 8192 buf).
+- **2.2** Node `attachControlChannel` (RFC6455 helpers copied from `local-broker`,
+  id-matched `send()` + 10s timeout) (par `04150b7`). **Review caught an IMPORTANT
+  integration bug:** the MQTT broker's `upgrade` handler `destroy()`ed non-`/mqtt`
+  sockets, killing `/control` — fixed (`6201c8b`) so it ignores foreign paths, with
+  a coexistence test.
+- **2.3** engine `tick()` drains the WS + answers `observe` (sub `121e24785`, par
+  `efd4f8b`, review Approved; consolidated the tick call to the render loop, removed
+  a double-tick hazard). **Review caught an IMPORTANT latent parser bug** (envelope
+  emitted `args` before `id`; a nested `id`/`op` could shadow the top-level) — fixed
+  by emitting id-first (`bfe3d01`).
+
+## Phase 3 — apply() write-ops — ✅ COMPLETE
+
+All four v1 write-ops implemented in `ControlBridge::apply()` with a depth/scope-aware
+hand-rolled JSON reader; each round-trips over the WS with a headless wire test.
+
+- **3.1 `set_build_priorities`** (sub `12da0538b`+`b0c0d0218`, par `36e2495`+`74754ab`,
+  review Approved). Reorders the `Player`'s `BuildListInfo` on a `duplicate()`
+  (memory-safety verified vs real source: deep copy, only prior head freed).
+  `applied_order` read back from the mutated list. **Important fixed:** `matched==0`
+  now returns `accepted:false` (was silent success).
+- **3.2 `set_team_priorities`** (sub `4d84eba41`, par `d93107b`, review Approved).
+  Matches unit→`TeamTemplateInfo::m_unitsInfo[]`, mutates `mutable m_productionPriority`;
+  `hasProductionTeams()` selector; coverage on empty + no-match.
+- **3.3 `attack`** (sub `cdd263d38`+`2db298a0a`, par `b10391f`+`f0ffe4b`, review
+  Approved). **Fog WARNS, never blocks** (verified: shroud check runs after issuance,
+  only appends `warning`). Issues per-unit `aiAttackMoveToPosition(...)`;
+  weapon-bearing combat units only. **Important fixed:** `CMD_FROM_AI`→`CMD_FROM_PLAYER`
+  (human-mirror: map-clip + forbid-gate).
+- **3.4 `scout`** (sub `843e239`, par `26e15b7`, controller review Approved). Moves
+  one mobile unit via `aiMoveToPosition(..., CMD_FROM_PLAYER)`. See **C4** below.
+- **3.5** Phase-0 spike removed (sub `cd7a89dec`, par `b33f0c0`); build + observe GREEN.
+
+### New concern
+**C4 — scout/attack must command the OBSERVER's own units (Phase 4, load-bearing).**
+Fog is per-player, so a scout only clears the bridge player's fog if it moves the bridge
+player's OWN unit. With `m_bridgePlayerIndex` still -1 (unset until Phase 4), the
+fallback ("first player owning a mobile unit") picked a neutral civilian (`CarLuxury02`)
+— functionally useless. Phase 4 must bind `m_bridgePlayerIndex` to the bridge-controlled
+AI slot AND likely drop the cross-player fallback for attack/scout. Not a 3.4 defect
+(mirrors the accepted 3.1/3.2 fallback); a tracked dependency.
+
+## Phase 4 — slow-mo + bridge-player bootstrap
 
 _(in progress)_
