@@ -46,8 +46,7 @@ strings to `attack` / `scout`.
 - **Scout before you commit.** Don't throw your army into fog you could have
   revealed for the cost of one unit.
 - **Mass, then strike.** Prefer `wait` to accumulate a real force over dribbling
-  units into the enemy. `attack` with `commit:"all"` for a decisive push,
-  `"ready_only"` (default) for sustained pressure.
+  units into the enemy, then `attack` with your massed army for a decisive push.
 - **Adapt.** Re-read `get_game_state` after every engagement; rebuild toward
   what beat you.
 

@@ -244,6 +244,27 @@ fallback ("first player owning a mobile unit") picked a neutral civilian (`CarLu
 AI slot AND likely drop the cross-player fallback for attack/scout. Not a 3.4 defect
 (mirrors the accepted 3.1/3.2 fallback); a tracked dependency.
 
-## Phase 4 — slow-mo + bridge-player bootstrap
+## Phase 4 — slow-mo + bridge-player bootstrap — ✅ COMPLETE
+- **4.1** opt-in `-slowmo` via `FramePacer` logic-timescale (sub `9845a8d66`, par `7d3d09b`), default OFF.
+- **4.2** bound `m_bridgePlayerIndex` to the knob-having China skirmish AI; `observe()` + all 4 ops **authoritative** on it (fixes **C4** — attack committed the bridge player's own 10 units). (sub `c7eaa3672`, par `300b089`)
+- **4.3** flipped the idle human slot to a fighting `AISkirmishPlayer`; deterministic faction-side binding (`m_wasmBridgeSide`) so the bridge steers China (idx 3) not the opponent (idx 2). **Match topology: bridge China AI (LLM-steered) vs America AI (autonomous).** (sub `77216afa5`, par `b12cbe6`)
 
-_(in progress)_
+## Phase 5–8 — MCP server, modes, telemetry, E2E — ✅ (rogue-lane, verified via final review)
+Committed outside the per-task loop by an autonomous agent during the session-limit window; **all verified in the final whole-branch review** (MERGE-READY):
+- **5.1–5.4** `tools/mcp-general/`: `package.json` + `@modelcontextprotocol/sdk` (`720ff29`); `tools.mjs` — 6 v1 tools, Appendix-A schemas (`d23e1c1`); `mcp-server.mjs` forwards `{op,args}` to `control.send`, `wait` handled client-side (`10a311b`); `tools/list` conformance (`419989b`).
+- **6.1** AI-autonomous mode — `AGENT.md` MCP-client config + `prompts/general-system.md` (`b690764`).
+- **6.2 core** human-via-chat NL translator (`nl-translator.mjs`, injectable Anthropic client, shared dispatch, mock-tested) (`5b2b904`).
+- **7** file-based OpenTelemetry — `telemetry.mjs` (NDJSON file exporter, span per tool call) + `otel-collector.yaml` (`fb6fa0c`).
+- **8.1** scripted-agent E2E — full MCP→`/control`→game round-trip, headless GREEN (`932112b`).
+
+## Final whole-branch review — ✅ MERGE-READY
+No blocking issues. Verified end-to-end: all 6 tool→op mappings match the engine dispatch; all schema arg names match what the engine parses (`target_region`/`region`/`order`/`teams`); R1 (`enemy.players[]`) handled; hygiene clean (SPDX ×22, correct author, zero AI co-author, no secrets, no live-key in the server path, clean stdio). The full chain lines up: MCP `tools/call` → `control.send` → id-first WS envelope → `gxControl` → `ControlBridge::tick()` → `observe`/`apply` → reply.
+
+## v1 status — what works / what's deferred
+**Works (demo-ready):** an MCP client (Claude) connects, discovers the 6 tools, `observe`s the fog-limited state, and drives production (`set_build_priorities`/`set_team_priorities`) + movement (`attack` fog-warns-not-blocks / `scout`) over the wire against a fighting AI opponent; every call traced to a file (OTel); optional slow-mo; scripted E2E green.
+
+**Deferred (documented, non-blocking for v1):**
+- **6.2 chat UI** (`web-mp/chat.js` + `/chat` endpoint) — needs a live `ANTHROPIC_API_KEY` + running game to verify; left as designed wiring (translator core done + mock-tested).
+- **R2 semantic map** (`my_base`/`enemy_bases`/curated region enum) — v2; v1 exposes raw `map.regions` (~250 names incl. noise) and the tool descriptions/prompt point the agent there.
+
+**Minor follow-ups (from reviews):** scout may pick a civilian mobile unit; telemetry NDJSON writes to the MCP client's cwd (opt-out `OTEL_DISABLE`); enum-mapped unit path untested (only substring fallback); the `attack` `commit` field is parsed but not acted on (prompt no longer coaches it).
