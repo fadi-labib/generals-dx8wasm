@@ -67,22 +67,31 @@
     if (onProgress) onProgress(file.size);
   }
 
-  async function ingestFromFolder(dirHandle, status) {
+  async function ingestFromFolder(dirHandle, status, progress) {
     var assetDir = await getAssetDir(true);
     var wanted = [];
     ZH_BIGS.concat(BASE_BIGS).forEach(function (n) { if (wanted.indexOf(n) < 0) wanted.push(n); });
 
-    var done = 0;
+    // Pre-pass: locate the archives and total their size for a real progress bar.
+    // getFile() is metadata-only (no bytes read), so this is fast.
+    var files = [], total = 0;
     for (var i = 0; i < wanted.length; i++) {
-      var name = wanted[i];
-      status('Reading ' + name + ' (' + (i + 1) + '/' + wanted.length + ')…');
-      var fh = await findFile(dirHandle, name);
-      if (!fh) { console.warn('[byo] not found (skipping):', name); continue; }
+      status('Scanning ' + wanted[i] + ' (' + (i + 1) + '/' + wanted.length + ')…');
+      var fh = await findFile(dirHandle, wanted[i]);
+      if (!fh) { console.warn('[byo] not found (skipping):', wanted[i]); continue; }
       var file = await fh.getFile();
-      await writeToOPFS(assetDir, name, file);
-      done++;
+      files.push({ name: wanted[i], file: file }); total += file.size;
     }
-    if (done === 0) throw new Error('No .big archives found — pick your "Command & Conquer Generals Zero Hour" folder.');
+    if (files.length === 0) throw new Error('No .big archives found — pick your "Command & Conquer Generals Zero Hour" folder.');
+
+    // Write pass with cumulative byte progress.
+    var GB = 1073741824, written = 0;
+    for (var j = 0; j < files.length; j++) {
+      status('Importing ' + files[j].name + ' (' + (j + 1) + '/' + files.length + ')…');
+      await writeToOPFS(assetDir, files[j].name, files[j].file);
+      written += files[j].file.size;
+      if (progress) progress(written / total, (written / GB).toFixed(2) + ' / ' + (total / GB).toFixed(2) + ' GB');
+    }
 
     // Loose Data\Scripts (skirmish AI scripts) — best-effort.
     try {
@@ -135,17 +144,25 @@
       '<code>MapsZH.big</code>, …). It is stored privately in your browser and reused next time.</p>' +
       '<button id="gxpick" style="margin-top:14px;padding:10px 18px;font:15px system-ui;cursor:pointer;' +
       'border-radius:8px;border:1px solid #3a6;background:#1c6;color:#032">Select game folder</button>' +
-      '<p id="gxstat" style="margin-top:14px;min-height:1.4em;opacity:.9"></p>';
+      '<div id="gxbar" style="width:340px;max-width:80vw;height:8px;background:#1a2233;border-radius:4px;' +
+      'margin-top:16px;overflow:hidden;display:none"><div id="gxfill" style="height:100%;width:0;' +
+      'background:#1c6;transition:width .2s"></div></div>' +
+      '<p id="gxstat" style="margin-top:10px;min-height:1.4em;opacity:.9"></p>';
     document.body.appendChild(ov);
-    var stat = ov.querySelector('#gxstat');
+    var stat = ov.querySelector('#gxstat'), bar = ov.querySelector('#gxbar'), fill = ov.querySelector('#gxfill');
     var setStat = function (t) { stat.textContent = t; };
+    var setProgress = function (frac, text) {
+      bar.style.display = 'block';
+      fill.style.width = Math.max(0, Math.min(100, frac * 100)) + '%';
+      if (text) stat.textContent = 'Importing ' + text + ' — do not close this tab';
+    };
     ov.querySelector('#gxpick').onclick = async function () {
       if (!window.showDirectoryPicker) { setStat('This browser lacks the File System Access API — use desktop Chrome/Edge.'); return; }
       try {
         var dir = await window.showDirectoryPicker({ id: 'gx-zh', mode: 'read' });
         setStat('Importing… (first time only; this can take a minute)');
-        await ingestFromFolder(dir, setStat);
-        setStat('Done — starting…');
+        await ingestFromFolder(dir, setStat, setProgress);
+        fill.style.width = '100%'; setStat('Done — starting…');
         onPick();
       } catch (e) { setStat('' + (e && e.message ? e.message : e)); }
     };
