@@ -1,6 +1,10 @@
 # Video / Bink cinematics on wasm
 
-**Status: working and verified.** The EA logo and the Zero Hour sizzle reel decode
+> **2026-07-26 — deprioritized.** Cinematics are not a priority ("videos not important for now").
+> The decode+render pipeline below was verified **headless** (`web-runtime/video-test.mjs`); it has
+> not been re-confirmed in a live browser tab since. Kept for reference; no active work planned.
+
+**Status: working and verified (headless).** The EA logo and the Zero Hour sizzle reel decode
 and render in the browser (full colour, multi-scene, letterboxed) before the shell
 menu. Verified headless via
 [`../web-runtime/video-test.mjs`](../../dx8wasm/web-runtime/video-test.mjs) — see

@@ -27,7 +27,7 @@ cannot verify them (no audio out, can't sit through movies, can't activate SDL m
 
 | Item | Where | How to verify | Risk |
 |---|---|---|---|
-| ⏸️ **Bink/FFmpeg cinematics** | `FFmpegVideoPlayer.cpp` (real) + headless Bink harness; `BinkVideoPlayerStub.cpp` = Linux path | Load a mission/intro, does the movie play? | Parked — **user: "videos not important for now"** |
+| ⏸️ **Bink/FFmpeg cinematics** | `FFmpegVideoPlayer.cpp` (real); decode+render **verified headless** via `web-runtime/video-test.mjs` | Confirm in a live tab (headless already passed) | Parked — **user: "videos not important for now"** |
 | ⚠️ **Options menu** | engine shell menus | Open Options from main menu, change a setting, does it apply/persist? | Unknown |
 | ⚠️ **Campaign / single-player missions** | `-file` skirmish is the ONLY tested path; intro/movie flow deliberately skipped | Try to start a campaign mission | High — likely broken |
 | ⚠️ **Save / load games** | no OPFS persistence wired for saves | Save mid-skirmish, reload page, load it | High — likely missing |

@@ -1,27 +1,39 @@
 # Status
 
-## Current state (2026-07-20) — the full game runs in the browser 🎮
+## Current state (2026-07-26) — playable, deployable, multiplayer 🎮
 
 The GeneralsX Zero Hour engine builds under Emscripten against the dx8wasm D3D8
-backend and runs a real, playable build. Verified working:
+backend and runs a real, playable build.
 
-- **Boots to the shell menu** (D3D8→WebGL2, ~25–30 FPS headless SwiftShader).
-- **Skirmish** with working AI opponents (loose `.scb` scripts bundled).
-- **Multiplayer** — a full 2-player WebRTC LAN match, clock-synced lockstep.
-  See **[MULTIPLAYER.md](MULTIPLAYER.md)**.
-- **Audio** — OpenAL + minimal Emscripten FFmpeg (SFX, music, speech).
-- **Video** — Bink cinematics decode + render (EA logo, sizzle reel).
-  See **[VIDEO.md](VIDEO.md)**.
-- Render fixes shipped: texture filtering/mipmaps, radar camera recenter,
-  aspect-fit/resize, HUD/terrain seam, particle/smoke artifacts.
+**Confirmed working (verified live or headless):**
+- **Boots to the shell menu** with the correct ZH backdrop (D3D8→WebGL2).
+- **Skirmish** with working AI opponents; `-aidifficulty easy|medium|hard`.
+- **147 maps** in the picker (map-cache/archive-precedence fix).
+- **Multiplayer** — a full 2-player WebRTC LAN match, clock-synced lockstep,
+  room-code invite links, self-hosted signaling broker. See **[MULTIPLAYER.md](MULTIPLAYER.md)**.
+- **Audio** — ✅ user-confirmed live (OpenAL + minimal Emscripten FFmpeg).
+- **Authentic cursors** (`.ico`/`.cur` decoder) and **smooth fonts** (bilinear).
+- Render fixes: transparency/16-bit, infantry lighting, widescreen, camera-on-start,
+  HUD/terrain seam, texture filtering/mipmaps, radar recenter, particle/smoke.
+- **Distribution** — static-host build (COI service worker supplies COOP/COEP) and
+  **BYO-assets** (import your own install into OPFS; ships no game data). See **[DISTRIBUTION.md](DISTRIBUTION.md)**.
 
-Run it: `node scripts/serve-game.mjs` → open the printed URL (needs the retail
-`.big` data bundled via `scripts/pack-assets.sh`; the data is never committed).
+**Not confirmed / parked (see [OPEN-ITEMS.md](OPEN-ITEMS.md) for the full backlog):**
+- **Video / Bink cinematics** — decode+render was **verified headless** (`web-runtime/video-test.mjs`)
+  but is **deprioritized** ("videos not important for now") and not re-confirmed in a live tab this
+  session. See **[VIDEO.md](VIDEO.md)**.
+- **Campaign / single-player, save/load, Options menu** — untested; skirmish is the
+  only exercised path.
+- **MP >2 players, reconnect-under-loss** — only 2p verified.
+- **Replays, real mobile/touch controls** — not built.
 
-Latest session: **[RESULTS-2026-07-20-multiplayer-and-video.md](RESULTS-2026-07-20-multiplayer-and-video.md)**.
-Known remaining polish: BYO-assets client loader (assets are a server bundle today);
-self-hosted TURN; the `.scb` exe-CRC stays skipped on wasm (early-init MEMFS-proxy
-limitation — see the RESULTS doc).
+Run it: `scripts/build-engine.sh z_generals` then `node scripts/serve-game.mjs` →
+open the printed URL (needs the retail `.big` data bundled once via
+`scripts/pack-assets.sh`; the data is never committed).
+
+Latest overview: **[SESSION-SUMMARY-2026-07-web-port.md](SESSION-SUMMARY-2026-07-web-port.md)**.
+Standing caveat: the `.scb` exe-CRC stays skipped on wasm (early-init MEMFS-proxy
+limitation — see [RESULTS-hud-and-slowdown.md](RESULTS-hud-and-slowdown.md)).
 
 ---
 
