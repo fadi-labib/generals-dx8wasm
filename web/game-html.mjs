@@ -27,9 +27,14 @@ export function gameHtml(opts = {}) {
   // cursors.js is a small separate preload bundle (Data/Cursors/*.ani, ~232KB) built by
   // pack-assets; loading it before the engine puts the cursor art in the FS for the wasm
   // .cur decoder. Harmless if absent (the engine falls back to system cursors).
+  // user-data.js mounts IDBFS at /gxuser before the engine boots, so saved games, replays and
+  // options.ini survive a reload. It must precede the engine script (it registers Module.preRun)
+  // and, in the BYO path, byo-assets.js too -- both push onto preRun and both must be present
+  // before the runtime consumes the list.
+  const userDataTag = '<script src="user-data.js"></script>\n';
   const engineTags = byoAssets
-    ? '<script src="byo-assets.js"></script>\n<script src="GeneralsXZH.js"></script>'
-    : '<script src="cursors.js"></script>\n<script src="assets.js"></script>\n<script src="GeneralsXZH.js"></script>';
+    ? userDataTag + '<script src="byo-assets.js"></script>\n<script src="GeneralsXZH.js"></script>'
+    : userDataTag + '<script src="cursors.js"></script>\n<script src="assets.js"></script>\n<script src="GeneralsXZH.js"></script>';
   const brokerTag = localBroker
     ? `<script>try{window.gxNetConfig.mqttBrokers.unshift(location.origin.replace(/^http/,'ws')+'/mqtt');}catch(e){}</script>\n`
     : '';

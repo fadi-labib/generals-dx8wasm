@@ -50,6 +50,16 @@ const server = createServer((q, s) => {
     s.writeHead(200, { 'Content-Type': 'text/javascript', 'Content-Length': mst.size });
     createReadStream(mf).pipe(s); return;
   }
+  // Page-side scripts that live in the repo (web/) rather than the engine build output.
+  // user-data.js must be reachable here or the IDBFS mount never happens and saves/replays
+  // silently fall back to RAM-only MEMFS.
+  if (p === '/user-data.js') {
+    const uf = join(repo, 'web', 'user-data.js');
+    let ust; try { ust = statSync(uf); } catch { s.writeHead(404).end(); return; }
+    s.setHeader('Cache-Control', 'no-store');
+    s.writeHead(200, { 'Content-Type': 'text/javascript', 'Content-Length': ust.size });
+    createReadStream(uf).pipe(s); return;
+  }
   const f = join(bd, p);
   let st; try { st = statSync(f); } catch { s.writeHead(404).end(); return; }
   const ext = f.slice(f.lastIndexOf('.'));

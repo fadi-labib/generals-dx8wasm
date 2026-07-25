@@ -5,11 +5,12 @@
 // works even on hosts that can't set response headers. The private MQTT relay isn't
 // available on a static host, so multiplayer signaling falls back to the public brokers.
 //
-//   node scripts/build-static.mjs            -> dist/GeneralsMD/
-//   npx serve dist  (or any static server)   -> open /GeneralsMD/
+//   node scripts/build-static.mjs               -> dist/GeneralsMD/ (assets.data SYMLINKED — local testing only)
+//   COPY_ASSETS=1 node scripts/build-static.mjs -> dist/ deployable as-is (copies the multi-GB bundle)
+//   BYO=1 node scripts/build-static.mjs         -> ships no game data; players import their own install
+//   npx serve dist  (or any static server)      -> open /GeneralsMD/
 //
-// The 2.1GB asset bundle is SYMLINKED, not copied. For a real deployment, either upload the
-// asset bundle too, or (preferred, licensing-safe) wire the BYO-assets OPFS flow (F slice 2).
+// BYO=1 is the preferred deployment: licensing-safe and it removes the multi-GB download.
 import { writeFileSync, mkdirSync, copyFileSync, existsSync, symlinkSync, rmSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,6 +37,9 @@ writeFileSync(join(out, 'index.html'),
   gameHtml({ arguments: [], mpPrefix: 'mp/', localBroker: false, coiServiceWorker: true, byoAssets: byo }));
 
 copyFileSync(join(repo, 'web', 'coi-serviceworker.js'), join(out, 'coi-serviceworker.js'));
+// Persistent user data (saves, replays, options) — IDBFS mount at /gxuser. Needed in both the
+// bundled and BYO builds; without it the engine writes to RAM and loses everything on reload.
+copyFileSync(join(repo, 'web', 'user-data.js'), join(out, 'user-data.js'));
 for (const f of ['netbridge.js', 'signaling.js', 'lobby.js'])
   copyFileSync(join(repo, 'web-mp', f), join(out, 'mp', f));
 
@@ -51,13 +55,23 @@ if (byo) {
   // Mouse-cursor bundle (small; the page loads cursors.js alongside assets.js).
   for (const f of ['cursors.js', 'cursors.data'])
     if (existsSync(join(bd, f))) copyFileSync(join(bd, f), join(out, f));
-  // Asset bundle: symlink the multi-GB data (copying it would double disk use). A real
-  // deploy uploads the actual file; the symlink is for local static-server testing.
+  // Asset bundle: by default SYMLINK the multi-GB data, because copying it doubles disk use
+  // and the common case is testing dist/ locally. A symlinked dist/ is NOT deployable — most
+  // upload tools (rsync without -L, `gh-pages`, object-storage CLIs) either skip the link or
+  // upload a few bytes of path text, and the site then 404s on boot with no obvious cause.
+  // COPY_ASSETS=1 materialises the real file so dist/ can be uploaded as-is.
   const dataSrc = join(bd, 'assets.data');
   if (existsSync(dataSrc)) {
     const gb = (statSync(dataSrc).size / 1e9).toFixed(2);
-    symlinkSync(dataSrc, join(out, 'assets.data'));
-    console.log(`symlinked assets.data (${gb} GB) — replace with the real file for deployment`);
+    if (process.env.COPY_ASSETS) {
+      console.log(`copying assets.data (${gb} GB) — this takes a while…`);
+      copyFileSync(dataSrc, join(out, 'assets.data'));
+      console.log('assets.data copied — dist/ is deployable as-is');
+    } else {
+      symlinkSync(dataSrc, join(out, 'assets.data'));
+      console.warn(`\n  !  assets.data is a SYMLINK (${gb} GB target). dist/ is for LOCAL TESTING ONLY.`);
+      console.warn('  !  To deploy: re-run with COPY_ASSETS=1, or use the licensing-safe BYO build (BYO=1).\n');
+    }
   } else {
     console.warn('assets.data missing - run scripts/pack-assets.sh (page will not boot without it)');
   }
