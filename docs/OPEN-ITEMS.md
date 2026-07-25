@@ -1,6 +1,7 @@
 # Open items & backlog — Generals Zero Hour web port
 
-Living inventory of everything **not done, not tested, or parked** as of 2026-07-26. Ordered by
+Living inventory of everything **not done, not tested, or parked** as of 2026-07-26 (updated
+after the persistence + MP-hardening session). Ordered by
 tier (unknown → missing → loose ends → known-rough). Each item lists where it lives and how to
 verify. Update this file as items close; it is the single source of truth for "what's left."
 
@@ -11,6 +12,24 @@ verify. Update this file as items close; it is the single source of truth for "w
 
 ## 0. Recently resolved (context — remove once stale)
 
+- ✅ **Persistent user data** — saved games, replays, `options.ini` and user maps now survive a
+  reload. Root cause of *three* separate-looking backlog items: `getSaveDirectory()`,
+  `getReplayDir()` and `UserPreferences` all derive from `getPath_UserData()`, which on wasm fell
+  into the Linux XDG branch and landed in **MEMFS — RAM**. The engine was recording replays and
+  writing saves correctly the whole time, into a filesystem that evaporates on reload. Fixed with
+  an **IDBFS mount at `/gxuser`** (`web/user-data.js`) plus a flush at save/replay close.
+  Verified by `web-runtime/user-data-test.mjs` (write → flush → reload → read back).
+- ✅ **`Module.FS` was never exported** — found by the test above. Any page-side `Module.FS` call
+  aborted with `'FS' was not exported`, which had also been silently breaking the **BYO-assets
+  importer** (whose entire job is `FS.writeFile`). Fixed with `-sEXPORTED_RUNTIME_METHODS=FS`.
+- ✅ **Phantom peers in multiplayer** — a player who closed their tab was never removed from the
+  mesh, which stalls a lockstep match for everyone still playing. Invisible at 2 players, which is
+  why "only 2p verified" hid it. Cause: an ICE-`disconnected` connection leaves its DataChannel
+  `readyState === 'open'`, so the recovery check `_waitOpen` saw a stale `_open === true` and
+  declared a dead peer recovered — after keepalive had already been stopped. Fixed with
+  `GxRtcPeer.verifyAlive()` (real keepalive round-trip + restart liveness checking).
+- ✅ **Menu dead ends hidden** — Online (GameSpy, dead since 2014) and WorldBuilder (`.exe` spawn)
+  are hidden and their handlers swallow clicks. LAN ("Network") is untouched.
 - ✅ **Audio** — confirmed working live (user, 2026-07-25). Active backend = **OpenAL + FFmpeg
   built-from-source** (`SDL3GameEngine::createAudioManager`, `SAGE_USE_OPENAL`; commit `bc71f769f`).
   The `MiniAudioManager.cpp:337` "FFmpeg decode deferred" comment is a **dormant unused backend** —
@@ -28,19 +47,14 @@ cannot verify them (no audio out, can't sit through movies, can't activate SDL m
 | Item | Where | How to verify | Risk |
 |---|---|---|---|
 | ⏸️ **Bink/FFmpeg cinematics** | `FFmpegVideoPlayer.cpp` (real); decode+render **verified headless** via `web-runtime/video-test.mjs` | Confirm in a live tab (headless already passed) | Parked — **user: "videos not important for now"** |
-| ⚠️ **Options menu** | engine shell menus | Open Options from main menu, change a setting, does it apply/persist? | Unknown |
-| ⚠️ **Campaign / single-player missions** | `-file` skirmish is the ONLY tested path; intro/movie flow deliberately skipped | Try to start a campaign mission | High — likely broken |
-| ⚠️ **Save / load games** | no OPFS persistence wired for saves | Save mid-skirmish, reload page, load it | High — likely missing |
+| ⚠️ **Options menu** | engine shell menus; `options.ini` now persists via `/gxuser` | Open Options, change a setting, reload — does it stick? | Low — storage is fixed, only the UI is unverified |
+| ⚠️ **Campaign / single-player missions** | `-file` skirmish is the ONLY tested path; intro/movie flow deliberately skipped | Try to start a campaign mission | High — still the biggest unknown |
+| ⚠️ **Save / load UI** | storage fixed (`/gxuser` IDBFS, flush on save); the menus themselves are unexercised | Save mid-skirmish, reload the page, load it back | Low-medium — writes persist, the UI path is untested |
+| ⚠️ **Replay menu UI** | recording + persistence verified; `ReplayMenu.cpp` never driven on wasm | Play a match, open Replay from the menu, play it back | Low-medium — same shape as save/load |
 
 ---
 
 ## 2. Genuinely missing — not built ❌
-
-### Replays (task #24)
-- ❌ Record skirmish input stream → OPFS; play it back locally.
-- Engine already has replay plumbing (`TheGameLogic` replay path, `.rep` files); the work is wiring
-  it to browser storage (OPFS) + a UI to pick/play. Deterministic lockstep makes this feasible.
-- Verify: play a game, save the replay, reload, watch it back identically.
 
 ### Mobile / touch controls (part of task #26)
 - 🔧 Groundwork only: `touch-action:none` on the canvas, event plumbing.
@@ -48,32 +62,32 @@ cannot verify them (no audio out, can't sit through movies, can't activate SDL m
   no long-press = right-click. Not playable on a phone/tablet yet.
 - Verify: load on a real touch device, try to select + command units.
 
-### Menu dead-ends (task #21, "hide campaign/dead routes")
-- ❌ **WorldBuilder** button still launches a Windows `.exe` (nothing on wasm).
-- ❌ **Online** button still routes to dead GameSpy/GameRanger.
-- Fix: hide/disable both in the shell menu so players stop hitting nowhere. Needs a **live menu
-  click-sweep** to verify (headless can't activate the buttons).
-
 ---
 
 ## 3. Multiplayer loose ends 🔧
 
-- ⚠️ **>2 players** — mesh + reconnect code supports N, but only a **2-player** match is verified
-  end-to-end (headless, clock-synced lockstep). 3–4 player untested.
-- ⚠️ **Reconnect under real packet loss** — code path exists, never exercised live.
+- ✅ **4-player transport verified** — `web-runtime/mp-mesh-n.mjs` (26/26): full-mesh formation,
+  broadcast fan-out from every peer, every ordered joiner↔joiner unicast pair, and drop/rejoin.
+  This is what surfaced the phantom-peer bug in §0.
+- ⚠️ **A real 3–4 player in-game match** — the *transport* is proven; driving four instances
+  through the lobby GUI into a live match is not. The lobby above it is stock retail code, so this
+  is lower-risk than it was, but it is still unexercised.
+- ⚠️ **Reconnect under real packet loss** — clean drop/rejoin is covered; lossy links are not
+  (the ICE-restart path only runs when a connection actually degrades).
 - 🔧 **Static-host MP uses the *public* broker** — the private on-origin signaling broker
   (`web-mp/broker-server.mjs`) only works when you self-host the page; `build-static.mjs` falls back
   to public brokers (a dependency you don't control). See `DISTRIBUTION.md`.
-- Verify: host a 3–4 player room across tabs/machines; drop a peer and confirm rejoin.
 
 ---
 
 ## 4. Distribution loose ends 🔧 (task #26)
 
-- 🔧 **Static build symlinks the 2.1 GB `assets.data`** (`scripts/build-static.mjs:59`) — a real
-  deploy must upload the actual file, or use the BYO flow instead.
+- ✅ **Static build no longer looks deployable when it isn't** — the default `assets.data` symlink
+  now warns loudly, and `COPY_ASSETS=1` materialises the real file. Most upload paths silently
+  skip a symlink or upload a few bytes of path text, and the site then 404s on boot.
 - ⚠️ **BYO-assets not run end-to-end** — the first-run folder picker → OPFS → mount flow is built
-  (`web/byo-assets.js`) but hasn't been exercised with a real Zero Hour install from scratch.
+  (`web/byo-assets.js`). Note it could **never have worked** before this session: it depends on
+  `Module.FS`, which was not exported (see §0). Worth re-testing now that the export exists.
 - Verify: `BYO=1 node scripts/build-static.mjs`, serve, import your real folder, confirm it boots.
 
 ---
@@ -90,12 +104,22 @@ cannot verify them (no audio out, can't sit through movies, can't activate SDL m
 
 | Task | State | Covered above |
 |---|---|---|
-| #21 B: Hide dead-end menus + verify Options | pending | §2 menu dead-ends, §1 Options |
-| #24 Replays | pending | §2 Replays |
-| #26 F: Distribution | pending | §4 + §2 touch |
-| #27 Scope campaign + save/load | pending | §1 campaign, §1 save/load |
-| #28 MP hardening 3-4p + reconnect | pending | §3 |
+| #21 B: Hide dead-end menus + verify Options | done (menus) | §0; Options UI still §1 |
+| #24 Replays | done (storage) | §0; Replay menu UI still §1 |
+| #26 F: Distribution | partial | §4 static build done; BYO + touch open |
+| #27 Scope campaign + save/load | partial | save/load storage done (§0); campaign still §1 |
+| #28 MP hardening 3-4p + reconnect | done (transport) | §3; live 4p match still open |
 | #20/#22/#23/#25 (A/C/D/E) | done | — |
+
+## Test harnesses
+
+| Harness | Proves |
+|---|---|
+| `web-runtime/user-data-test.mjs` | saves/replays/options survive a reload (write → flush → reload → read) |
+| `web-runtime/mp-mesh-n.mjs` | N-player mesh, broadcast, joiner↔joiner unicast, drop/rejoin |
+| `web-runtime/mp-2p.mjs` | 2-player match through the real lobby GUI |
+| `web-runtime/video-test.mjs` | Bink decode + render (parked feature) |
+| `scripts/cap-shot.mjs` | real-GPU screenshot + console capture |
 
 ## Related docs
 - `SESSION-SUMMARY-2026-07-web-port.md` — overview of both sessions

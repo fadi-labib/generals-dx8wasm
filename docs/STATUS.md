@@ -12,6 +12,11 @@ backend and runs a real, playable build.
 - **Multiplayer** — a full 2-player WebRTC LAN match, clock-synced lockstep,
   room-code invite links, self-hosted signaling broker. See **[MULTIPLAYER.md](MULTIPLAYER.md)**.
 - **Audio** — ✅ user-confirmed live (OpenAL + minimal Emscripten FFmpeg).
+- **Persistent player data** — saved games, replays and `options.ini` survive a reload
+  (IDBFS mount at `/gxuser`; `web-runtime/user-data-test.mjs`). Before this they were
+  written into MEMFS and lost on every reload.
+- **4-player multiplayer transport** — full mesh, broadcast, joiner↔joiner unicast and
+  drop/rejoin all verified (`web-runtime/mp-mesh-n.mjs`, 26/26).
 - **Authentic cursors** (`.ico`/`.cur` decoder) and **smooth fonts** (bilinear).
 - Render fixes: transparency/16-bit, infantry lighting, widescreen, camera-on-start,
   HUD/terrain seam, texture filtering/mipmaps, radar recenter, particle/smoke.
@@ -22,10 +27,12 @@ backend and runs a real, playable build.
 - **Video / Bink cinematics** — decode+render was **verified headless** (`web-runtime/video-test.mjs`)
   but is **deprioritized** ("videos not important for now") and not re-confirmed in a live tab this
   session. See **[VIDEO.md](VIDEO.md)**.
-- **Campaign / single-player, save/load, Options menu** — untested; skirmish is the
-  only exercised path.
-- **MP >2 players, reconnect-under-loss** — only 2p verified.
-- **Replays, real mobile/touch controls** — not built.
+- **Campaign / single-player** — untested; skirmish is the only exercised path.
+- **Save/load, Replay and Options *menus*** — the storage under them is fixed and verified,
+  but the menus themselves have never been driven (headless cannot activate SDL buttons).
+- **A live 3–4 player match** — the transport is proven; four instances through the lobby
+  GUI into a real match is not.
+- **Real mobile/touch controls** — not built (groundwork only).
 
 Run it: `scripts/build-engine.sh z_generals` then `node scripts/serve-game.mjs` →
 open the printed URL (needs the retail `.big` data bundled once via
