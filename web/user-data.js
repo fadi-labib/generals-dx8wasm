@@ -30,6 +30,10 @@
   // syncfs is async and cannot overlap; coalesce concurrent requests into one trailing run.
   function flush(reason) {
     if (!Module.FS || !mounted) return;
+    // Never race the initial IndexedDB -> MEMFS load: two syncfs calls in flight make
+    // emscripten warn, and a write-back that overlaps the read-in can push an empty MEMFS
+    // over the stored data. 'pending' means that load has not finished.
+    if (window.gxUserDataState === 'pending') { pendingFlush = true; return; }
     if (flushing) { pendingFlush = true; return; }
     flushing = true;
     try {

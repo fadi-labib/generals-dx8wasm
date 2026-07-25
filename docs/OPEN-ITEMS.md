@@ -48,9 +48,30 @@ cannot verify them (no audio out, can't sit through movies, can't activate SDL m
 |---|---|---|---|
 | ⏸️ **Bink/FFmpeg cinematics** | `FFmpegVideoPlayer.cpp` (real); decode+render **verified headless** via `web-runtime/video-test.mjs` | Confirm in a live tab (headless already passed) | Parked — **user: "videos not important for now"** |
 | ⚠️ **Options menu** | engine shell menus; `options.ini` now persists via `/gxuser` | Open Options, change a setting, reload — does it stick? | Low — storage is fixed, only the UI is unverified |
-| ⚠️ **Campaign / single-player missions** | `-file` skirmish is the ONLY tested path; intro/movie flow deliberately skipped | Try to start a campaign mission | High — still the biggest unknown |
+| 🔧 **Campaign / single-player missions** | now launchable: `MAP='maps\USA01\USA01.map' EXTRA='-campaign'` | see the note below | Medium — loads and runs, world not drawn |
 | ⚠️ **Save / load UI** | storage fixed (`/gxuser` IDBFS, flush on save); the menus themselves are unexercised | Save mid-skirmish, reload the page, load it back | Low-medium — writes persist, the UI path is untested |
 | ⚠️ **Replay menu UI** | recording + persistence verified; `ReplayMenu.cpp` never driven on wasm | Play a match, open Replay from the menu, play it back | Low-medium — same shape as save/load |
+
+### Campaign: where it actually stands (task #27)
+
+Campaign used to be unreachable for testing — it lives behind shell menu buttons, and
+synthetic clicks register hover without activating SDL buttons. The `-campaign` flag now
+starts a mission directly:
+
+```bash
+MAP='maps\USA01\USA01.map' EXTRA='-campaign' PORT=8144 node scripts/serve-game.mjs
+CAPGPU=1 node scripts/cap-shot.mjs http://127.0.0.1:8144/ /tmp/campaign.png 160000
+```
+
+**Result on USA01:** the mission **loads and runs** — the USA command bar renders with the
+correct faction insignia, the mission clock advances, steady 60 FPS, console shows
+`[CAMPAIGN] single-player mission, difficulty=1`. **But the 3D world is black.**
+
+That is a useful narrowing: asset loading, map parsing and `GameLogic` startup all work. The
+remaining suspects are (a) the camera never being positioned — campaign maps set it from the
+map's initial camera or a script rather than from a skirmish start position, or (b) the map's
+script-spawned objects never being created. Next step is to instrument object count and camera
+position at mission start and see which of the two it is.
 
 ---
 
@@ -85,10 +106,12 @@ cannot verify them (no audio out, can't sit through movies, can't activate SDL m
 - ✅ **Static build no longer looks deployable when it isn't** — the default `assets.data` symlink
   now warns loudly, and `COPY_ASSETS=1` materialises the real file. Most upload paths silently
   skip a symlink or upload a few bytes of path text, and the site then 404s on boot.
-- ⚠️ **BYO-assets not run end-to-end** — the first-run folder picker → OPFS → mount flow is built
-  (`web/byo-assets.js`). Note it could **never have worked** before this session: it depends on
-  `Module.FS`, which was not exported (see §0). Worth re-testing now that the export exists.
-- Verify: `BYO=1 node scripts/build-static.mjs`, serve, import your real folder, confirm it boots.
+- ✅ **BYO OPFS → engine-FS mount verified** (`web-runtime/byo-mount-test.mjs`) — the half that
+  runs on *every* launch, including nested paths. It could **never have worked** before this
+  session: it is built entirely on `Module.FS`, which was not exported (see §0).
+- ⚠️ **The folder picker itself is still manual** — it needs a real user gesture and a real
+  install, so it cannot be automated. Verify: `BYO=1 node scripts/build-static.mjs`, serve,
+  import your Zero Hour folder, confirm it boots.
 
 ---
 
@@ -117,6 +140,7 @@ cannot verify them (no audio out, can't sit through movies, can't activate SDL m
 |---|---|
 | `web-runtime/user-data-test.mjs` | saves/replays/options survive a reload (write → flush → reload → read) |
 | `web-runtime/mp-mesh-n.mjs` | N-player mesh, broadcast, joiner↔joiner unicast, drop/rejoin |
+| `web-runtime/byo-mount-test.mjs` | BYO stored install mounts from OPFS into the engine FS |
 | `web-runtime/mp-2p.mjs` | 2-player match through the real lobby GUI |
 | `web-runtime/video-test.mjs` | Bink decode + render (parked feature) |
 | `scripts/cap-shot.mjs` | real-GPU screenshot + console capture |
