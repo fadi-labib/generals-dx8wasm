@@ -101,10 +101,12 @@ genuine **deferred-feature** stubs (like the cursor one) are:
 | Feature | Location | Status |
 |---|---|---|
 | **Cursor `.ico` decode** | `SDL3Mouse.cpp` | ✅ Fixed (decoder + art) |
-| **Audio / FFmpeg decode** | `MiniAudioManager.cpp:338` ("FFmpeg decode deferred"), `GameEngine.cpp:630` ("audio stubbed, no music yet"), `WWAudio.h` MilesStub | ⚠️ Comments say deferred, but prior sessions report audio was made to work via OpenAL+FFmpeg — **likely stale; verify "does sound play?"** |
-| **Bink video** | `OpenALAudioManager.cpp:594` returns `nullptr` "deferred to Phase 3" | ⚠️ Same — Bink cinematics were verified working elsewhere; **verify** |
+| **Audio** | active backend = **OpenAL + FFmpeg-from-source** (`SDL3GameEngine::createAudioManager`, `SAGE_USE_OPENAL`; `bc71f769f`) | ✅ **Confirmed working live** (user 2026-07-25). The `MiniAudioManager.cpp:337` "FFmpeg decode deferred" comment is a **dormant unused backend**, not the active path — the earlier "audio stub" flag was a false alarm from grepping the wrong backend. |
+| **Bink / FFmpeg video** | `FFmpegVideoPlayer.cpp` (real) + headless verify harness; `BinkVideoPlayerStub.cpp` is the Linux path | ⏸️ **Deprioritized** (user: "videos not important for now"). Likely works; parked. |
 
-Everything else the grep surfaced is noise: Windows debug-symbol flags (`SYMOPT_DEFERRED_LOADS`),
+**Lesson:** a "deferred" comment in an *uncompiled* code path is noise. The audit must check *which
+backend the build actually compiles* (`SAGE_USE_OPENAL` vs `SAGE_USE_MINIAUDIO`) before trusting a
+grep hit. Everything else the grep surfaced is genuine noise: Windows debug-symbol flags (`SYMOPT_DEFERRED_LOADS`),
 the engine's own "deferred rendering" architecture, and the `CompatLib` registry/COM/GDI/VFW shims
 (Linux/macOS Win32 compatibility, not wasm features).
 

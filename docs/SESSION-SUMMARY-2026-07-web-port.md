@@ -119,12 +119,15 @@ Delivered by A: the skirmish picker reads `TheMapCache`, now 147 maps.
 
 ## Open / next
 
-- **Verify the audio + Bink-video stubs** — comments say "deferred," but earlier work reportedly
-  made them work; confirm sound/cinematics actually play (see the stub audit in
-  `CURSORS-AND-FONTS-wasm.md §3`). If real, fix next.
+- **Audio: ✅ confirmed working** (user-verified live 2026-07-25) — OpenAL + FFmpeg-from-source. The
+  "deferred" comment chased during the audit was a dormant unused MiniAudio backend, not the active
+  path. **Videos: ⏸️ deprioritized** (user: not important for now).
+- **Genuinely missing / untested:** replays; campaign/single-player (skirmish is the only tested
+  path); save-load; Options menu; MP >2-player + reconnect-under-loss; real mobile/touch controls.
 - **Menu dead-ends** (WorldBuilder → `.exe`, Online → dead GameSpy) — hide them (needs a live menu
   sweep to verify).
-- **Options menu**, replays, MP >2-player live test, touch feel on a device.
+- **Distribution loose ends:** static build symlinks the 2.1 GB assets (needs real upload); BYO not
+  yet run end-to-end with a real folder.
 
 ## Document index
 
