@@ -80,3 +80,14 @@ fi
 
 python3 "$FP" "$OUT/assets.data" "${ARGS[@]}" --js-output="$OUT/assets.js" --export-name=Module
 echo "packed -> $OUT/assets.{data,js}"
+
+# Mouse cursors (loose Data/Cursors/*.ani) as a SMALL separate bundle, so the wasm .cur
+# decoder (SDL3Mouse) has the real cursor art without bloating/rebuilding the multi-GB main
+# bundle. The page loads cursors.js alongside assets.js. ~232KB; skipped if the dir is absent.
+if [ -d "$DATA/Data/Cursors" ]; then
+  python3 "$FP" "$OUT/cursors.data" --preload "$DATA/Data/Cursors@/Data/Cursors" \
+    --js-output="$OUT/cursors.js" --export-name=Module
+  echo "packed -> $OUT/cursors.{data,js} (mouse cursors)"
+else
+  echo "warn: no $DATA/Data/Cursors (mouse cursors will fall back to system cursors)"
+fi

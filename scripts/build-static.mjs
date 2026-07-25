@@ -48,6 +48,9 @@ if (byo) {
   console.log('BYO build — no game data shipped; players import their own Zero Hour folder on first run.');
 } else {
   copyFileSync(join(bd, 'assets.js'), join(out, 'assets.js'));
+  // Mouse-cursor bundle (small; the page loads cursors.js alongside assets.js).
+  for (const f of ['cursors.js', 'cursors.data'])
+    if (existsSync(join(bd, f))) copyFileSync(join(bd, f), join(out, f));
   // Asset bundle: symlink the multi-GB data (copying it would double disk use). A real
   // deploy uploads the actual file; the symlink is for local static-server testing.
   const dataSrc = join(bd, 'assets.data');

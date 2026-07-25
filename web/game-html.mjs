@@ -24,9 +24,12 @@ export function gameHtml(opts = {}) {
   const coiTag = coiServiceWorker ? '<script src="coi-serviceworker.js"></script>\n' : '';
   // Assets come from either the emscripten preload bundle (assets.js) or, for public/static
   // deployment where we can't ship the retail data, the bring-your-own loader (byo-assets.js).
+  // cursors.js is a small separate preload bundle (Data/Cursors/*.ani, ~232KB) built by
+  // pack-assets; loading it before the engine puts the cursor art in the FS for the wasm
+  // .cur decoder. Harmless if absent (the engine falls back to system cursors).
   const engineTags = byoAssets
     ? '<script src="byo-assets.js"></script>\n<script src="GeneralsXZH.js"></script>'
-    : '<script src="assets.js"></script>\n<script src="GeneralsXZH.js"></script>';
+    : '<script src="cursors.js"></script>\n<script src="assets.js"></script>\n<script src="GeneralsXZH.js"></script>';
   const brokerTag = localBroker
     ? `<script>try{window.gxNetConfig.mqttBrokers.unshift(location.origin.replace(/^http/,'ws')+'/mqtt');}catch(e){}</script>\n`
     : '';
