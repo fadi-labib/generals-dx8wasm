@@ -30,6 +30,13 @@ if (!existsSync(join(bd, 'assets.js'))) console.warn('assets.js missing - run sc
 // EXTRA passes extra engine flags (space-separated), e.g. EXTRA='-stress' to make
 // the -file skirmish a Brutal-AI + big-cash battle (headless slowdown repro), or
 // EXTRA='-aidifficulty hard' to pick the skirmish AI level (easy|medium|hard).
+//
+// EXTRA='-campaign' runs the map as a single-player MISSION (its own scripts, objectives
+// and scripted opponents) instead of the synthetic 2-player skirmish:
+//   MAP='maps\USA01.map' EXTRA='-campaign' node scripts/serve-game.mjs
+// Either the short (maps\USA01.map) or long (maps\USA01\USA01.map) path works. If a map
+// fails to resolve the game still starts, with a working HUD over an empty black world —
+// the console prints a "[MAP] no objects in the world" error when that happens.
 const extraArgs = process.env.EXTRA ? process.env.EXTRA.split(' ').filter(Boolean) : [];
 const argList = process.env.MAP ? ['-file', process.env.MAP, ...extraArgs] : extraArgs;
 

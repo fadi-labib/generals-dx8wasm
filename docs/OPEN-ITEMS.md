@@ -48,30 +48,38 @@ cannot verify them (no audio out, can't sit through movies, can't activate SDL m
 |---|---|---|---|
 | ⏸️ **Bink/FFmpeg cinematics** | `FFmpegVideoPlayer.cpp` (real); decode+render **verified headless** via `web-runtime/video-test.mjs` | Confirm in a live tab (headless already passed) | Parked — **user: "videos not important for now"** |
 | ⚠️ **Options menu** | engine shell menus; `options.ini` now persists via `/gxuser` | Open Options, change a setting, reload — does it stick? | Low — storage is fixed, only the UI is unverified |
-| 🔧 **Campaign / single-player missions** | now launchable: `MAP='maps\USA01\USA01.map' EXTRA='-campaign'` | see the note below | Medium — loads and runs, world not drawn |
+| ✅ **Campaign / single-player missions** | `-campaign` flag; USA01 verified end-to-end | see the note below | Resolved — was a doubled map path, not campaign |
 | ⚠️ **Save / load UI** | storage fixed (`/gxuser` IDBFS, flush on save); the menus themselves are unexercised | Save mid-skirmish, reload the page, load it back | Low-medium — writes persist, the UI path is untested |
 | ⚠️ **Replay menu UI** | recording + persistence verified; `ReplayMenu.cpp` never driven on wasm | Play a match, open Replay from the menu, play it back | Low-medium — same shape as save/load |
 
-### Campaign: where it actually stands (task #27)
+### Campaign: ✅ works (task #27)
 
 Campaign used to be unreachable for testing — it lives behind shell menu buttons, and
-synthetic clicks register hover without activating SDL buttons. The `-campaign` flag now
-starts a mission directly:
+synthetic clicks register hover without activating SDL buttons. The `-campaign` flag starts a
+mission directly:
 
 ```bash
-MAP='maps\USA01\USA01.map' EXTRA='-campaign' PORT=8144 node scripts/serve-game.mjs
+MAP='maps\USA01.map' EXTRA='-campaign' PORT=8144 node scripts/serve-game.mjs
 CAPGPU=1 node scripts/cap-shot.mjs http://127.0.0.1:8144/ /tmp/campaign.png 160000
 ```
 
-**Result on USA01:** the mission **loads and runs** — the USA command bar renders with the
-correct faction insignia, the mission clock advances, steady 60 FPS, console shows
-`[CAMPAIGN] single-player mission, difficulty=1`. **But the 3D world is black.**
+**USA01 runs correctly**: 1036 objects, 9 players, camera on the armour column, populated
+radar, full HUD, `$11800`.
 
-That is a useful narrowing: asset loading, map parsing and `GameLogic` startup all work. The
-remaining suspects are (a) the camera never being positioned — campaign maps set it from the
-map's initial camera or a script rather than from a skirmish start position, or (b) the map's
-script-spawned objects never being created. Next step is to instrument object count and camera
-position at mission start and see which of the two it is.
+**It was never a campaign bug.** The first attempt showed a black world with a working HUD and
+a running clock. A probe gave `objects=0`, camera at the map-origin default, and
+`map="maps\USA01\USA01\USA01.map" exists=0` — a **doubled path**.
+`ConvertShortMapPathToLongMapPath` expands the short form `<dir>\<Name>.map` into the on-disk
+`<dir>\<Name>\<Name>.map`, but did it unconditionally, so an already-long path got the
+convention applied twice. `DEBUG_CRASH` compiles out of a release build, so there was no error
+— just a black screen that looked exactly like a rendering or camera fault.
+
+Two lessons worth keeping:
+- The **differential test** is what cracked it: loading the same map through the *plain
+  skirmish* path failed identically, which ruled out the campaign branch in one capture.
+- A silent black screen with a live HUD and advancing clock now means **"the map did not
+  load"**, and the engine says so (`[MAP] no objects in the world`). The expansion is also
+  idempotent now, so both path forms work.
 
 ---
 

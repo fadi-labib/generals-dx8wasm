@@ -17,6 +17,8 @@ backend and runs a real, playable build.
   written into MEMFS and lost on every reload.
 - **4-player multiplayer transport** — full mesh, broadcast, joiner↔joiner unicast and
   drop/rejoin all verified (`web-runtime/mp-mesh-n.mjs`, 26/26).
+- **Campaign missions** — `MAP='maps\USA01.map' EXTRA='-campaign'` runs a real single-player
+  mission with its own scripts and objectives.
 - **Authentic cursors** (`.ico`/`.cur` decoder) and **smooth fonts** (bilinear).
 - Render fixes: transparency/16-bit, infantry lighting, widescreen, camera-on-start,
   HUD/terrain seam, texture filtering/mipmaps, radar recenter, particle/smoke.
@@ -27,7 +29,9 @@ backend and runs a real, playable build.
 - **Video / Bink cinematics** — decode+render was **verified headless** (`web-runtime/video-test.mjs`)
   but is **deprioritized** ("videos not important for now") and not re-confirmed in a live tab this
   session. See **[VIDEO.md](VIDEO.md)**.
-- **Campaign / single-player** — untested; skirmish is the only exercised path.
+- **Campaign *from the menu*** — the missions themselves work (USA01 verified end-to-end via
+  `-campaign`: 1036 objects, 9 players, correct camera and HUD). What is unverified is
+  starting one by clicking through the shell menus, and mission-to-mission progression.
 - **Save/load, Replay and Options *menus*** — the storage under them is fixed and verified,
   but the menus themselves have never been driven (headless cannot activate SDL buttons).
 - **A live 3–4 player match** — the transport is proven; four instances through the lobby
