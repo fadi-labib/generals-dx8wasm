@@ -389,6 +389,7 @@ class GxRtcPeer {
           } else {                                // pong → RTT sample
             this._kaMisses = 0;
             this._kaAwait = 0;
+            if (this._kaVerify) this._kaVerify();  // a round-trip proves the link is alive
             const rtt = (performance.now() % 8388608) - ts;
             const sample = rtt >= 0 ? rtt : rtt + 8388608;
             this.rttMs = this.rttMs < 0 ? sample : this.rttMs * 0.7 + sample * 0.3;
@@ -431,6 +432,30 @@ class GxRtcPeer {
   _stopKeepalive() {
     if (this._kaTimer) { clearInterval(this._kaTimer); this._kaTimer = null; }
     this._kaAwait = 0;
+  }
+
+  // Prove the link still carries traffic, by round-tripping a keepalive.
+  //
+  // After _reportDead the channel's own flags are no longer evidence: an RTCPeerConnection
+  // that goes to 'disconnected' leaves its DataChannel readyState === 'open', so `_open`
+  // stays true for a peer whose browser tab has already closed. Anything that trusts `_open`
+  // to decide "did it recover?" will always answer yes and keep a phantom peer forever --
+  // fatal under lockstep, where the sim waits on every peer it believes is present.
+  //
+  // This also restarts keepalive, which _reportDead stopped; otherwise a peer that really
+  // did recover would never be liveness-checked again.
+  verifyAlive(timeoutMs) {
+    return new Promise((resolve) => {
+      if (!this.dc || this.dc.readyState !== 'open') return resolve(false);
+      let done = false;
+      const finish = (v) => { if (done) return; done = true; this._kaVerify = null; resolve(v); };
+      this._kaVerify = () => finish(true);
+      this._kaMisses = 0;
+      this._startKeepalive();                      // resume liveness checking
+      this._kaAwait = performance.now() % 8388608; // and probe immediately
+      this._sendKA(0, this._kaAwait);
+      setTimeout(() => finish(false), timeoutMs);
+    });
   }
 
   _reportDead(why) {

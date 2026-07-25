@@ -229,9 +229,13 @@ class GxLobby {
     this._status('Link to ' + gxVipToString(vip) + ' lost — recovering…');
 
     // Phase 1: ICE restart on the same connection (survives IP/network change).
+    // Verify with a keepalive round-trip, NOT _waitOpen: the channel we are trying to revive
+    // still reports readyState 'open' (ICE 'disconnected' does not close DataChannels), so
+    // _waitOpen would return true instantly for a peer whose tab has already closed and we
+    // would keep it in the mesh forever. See GxRtcPeer.verifyAlive.
     let recovered = false;
     if (initiator && await entry.peer.restartIce()) {
-      recovered = await this._waitOpen(entry.peer, GX_REDIAL_AFTER_MS);
+      recovered = await entry.peer.verifyAlive(GX_REDIAL_AFTER_MS);
     }
 
     // Phase 2: full re-dial via signaling with the same vip.

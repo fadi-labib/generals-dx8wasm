@@ -72,8 +72,10 @@ class GxNet {
     const frame = this._frame(this.myVip, srcPort, dstIP, dstPort, payload);
 
     if (dstIP === GX_BROADCAST) {
-      // Deliver to every peer we hold a channel to. The host reaches all
-      // joiners directly; a joiner reaches only the host, which re-fans below.
+      // Deliver to every peer we hold a channel to. In the steady state that is everyone:
+      // lobby.js _onMeet introduces joiners to each other, so the room converges on a full
+      // mesh. The host re-fan in _onFrame is the fallback that covers the window before a
+      // direct joiner<->joiner channel is open (and any pair that never manages to dial).
       for (const peer of this.peers.values()) peer.send(frame);
       return;
     }
