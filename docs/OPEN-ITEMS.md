@@ -241,6 +241,32 @@ Neither easy route is clearly open, so this needs investigation before implement
 
 ---
 
+## 4b. Asset size — the 2 GB (see [ASSET-SIZE.md](ASSET-SIZE.md))
+
+The packed bundle is ~2.0 GB and dominates memory use (and download, when not using BYO).
+**It is not made of features — it is made of uncompressed encodings**, so stripping campaign or
+videos saves essentially nothing.
+
+| | MB | |
+|---|---|---|
+| `.wav` | 817.9 | raw PCM ← biggest lever |
+| `.dds` | 417.8 | already compressed |
+| `.w3d` | 356.7 | models |
+| `.tga` | 253.3 | uncompressed ← second lever |
+| `.mp3` | 183.1 | already compressed |
+
+- ❌ **WAV → MP3** (~−720 MB) and **TGA → DDS** (~−200 MB): 2.1 GB → ~1.2 GB, using formats the
+  engine already decodes. Not implemented. Needs a repacker plus a decision on filename handling
+  (`.ini`/`.w3d` reference names, so either keep names and swap payloads — FFmpeg content-sniffs —
+  or add an extension fallback in the loaders).
+- **Cheap experiment first:** transcode one audio archive keeping filenames, boot a skirmish,
+  listen. Decides whether the 720 MB is available before any tooling gets written.
+- Measured dead ends: gzip on the WAV data is **1.12×**; compiling features out is bounded at
+  ~100–300 KB gzipped (save/load is not removable at all — `Xfer` is in 270 files and multiplayer
+  shares it).
+
+---
+
 ## 5. Known-rough — works, but not polished
 
 - **Late-game slowdown** — per-frame logic scales with unit count (~2 ms → ~6 ms in the `-stress`
