@@ -86,24 +86,33 @@ Two lessons worth keeping:
 ## 2. Genuinely missing — not built ❌
 
 ### Mobile / touch controls (part of task #26)
-- ✅ **Built** — `web/touch-controls.js`. The engine consumes only mouse events
-  (`SDL3Mouse.cpp` ignores finger events), so the gesture layer translates:
+- ✅ **Built** — `web/touch-controls.js`, a port of the device-tuned iOS/Android translator
+  (`Generals-Android` fork: `SDL3GameEngine.cpp` + `docs/port/TOUCH_CONTROLS.md`). The engine
+  consumes only mouse events (`SDL3Mouse.cpp` ignores finger events), so the layer translates.
+  **Note the stock scheme is LEFT-button-centric** — left selects *and* commands, right
+  deselects — not the modern right-click-to-order convention:
 
   | Gesture | Sends | Does |
   |---|---|---|
-  | tap | left click | select, press HUD buttons |
-  | drag | held left button | box select |
-  | hold ~450ms | **right click** | move / attack (the primary order) |
-  | pinch | wheel | zoom |
-  | two-finger drag | arrow keys | scroll the map |
+  | tap | hover, then left click | select / command / press a button |
+  | drag | left drag from the press point | selection box |
+  | hold 600ms | right click | deselect |
+  | two-finger drag | right-button drag | camera scroll (engine's native RMB scroll) |
+  | pinch | wheel ticks (1 per 3% separation) | zoom |
 
-- Gesture→event mapping verified by `web-runtime/touch-test.mjs` (21/21, real multi-touch
-  through CDP), including that a long press emits **no** stray left click — that would
-  deselect the units just ordered.
-- ⚠️ **Needs a real device to judge feel**: is 450ms the right hold, is pinch too sensitive,
-  is arrow-key scrolling smooth enough? `?touchdebug=1` shows an overlay naming each
-  recognised gesture, which makes reporting back easy. `?touch=1` forces it on for DevTools
-  emulation; `?touch=0` disables it.
+  Pan and pinch are mode-locked (mutually exclusive per gesture) — running both at once is
+  unusable, because panning fingers never hold their separation and pinching fingers never
+  hold their centroid.
+
+- Gesture→event mapping verified by `web-runtime/touch-test.mjs` (27/27, real multi-touch
+  through CDP): the mode lock, a cancelled touch emitting no click, and that a long press
+  emits **no** stray left click — which in this scheme would issue an unintended order.
+- ⚠️ **Needs a real device to judge feel.** The tunables came from Android/iOS hardware, but
+  a browser adds its own latency and the canvas is letterboxed, so they may need adjusting:
+  `LONG_PRESS_MS` (600), `PINCH_STEP_RATIO` (0.03), `PAN_GAIN` (1.0), `EDGE_SCROLL_FRAC`
+  (0.015), `GESTURE_THRESHOLD` (12 CSS px ≈ 3 mm). `?touchdebug=1` shows an overlay naming
+  each recognised gesture, which makes reporting back easy. `?touch=1` forces it on for
+  DevTools emulation; `?touch=0` disables it.
 - Also unaddressed: on-screen command buttons for actions that need a keyboard on desktop.
 
 ---
