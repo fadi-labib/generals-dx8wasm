@@ -31,7 +31,10 @@ export function gameHtml(opts = {}) {
   // options.ini survive a reload. It must precede the engine script (it registers Module.preRun)
   // and, in the BYO path, byo-assets.js too -- both push onto preRun and both must be present
   // before the runtime consumes the list.
-  const userDataTag = '<script src="user-data.js"></script>\n';
+  // touch-controls.js must also precede the engine: it claims touch events in the capture
+  // phase, which only beats SDL's own touch handling if it registers first. It no-ops on
+  // non-touch devices.
+  const userDataTag = '<script src="user-data.js"></script>\n<script src="touch-controls.js"></script>\n';
   const engineTags = byoAssets
     ? userDataTag + '<script src="byo-assets.js"></script>\n<script src="GeneralsXZH.js"></script>'
     : userDataTag + '<script src="cursors.js"></script>\n<script src="assets.js"></script>\n<script src="GeneralsXZH.js"></script>';

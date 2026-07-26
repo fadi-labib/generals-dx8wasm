@@ -40,6 +40,8 @@ copyFileSync(join(repo, 'web', 'coi-serviceworker.js'), join(out, 'coi-servicewo
 // Persistent user data (saves, replays, options) — IDBFS mount at /gxuser. Needed in both the
 // bundled and BYO builds; without it the engine writes to RAM and loses everything on reload.
 copyFileSync(join(repo, 'web', 'user-data.js'), join(out, 'user-data.js'));
+// Touch controls (tap/hold/pinch/2-finger scroll). No-ops on non-touch devices.
+copyFileSync(join(repo, 'web', 'touch-controls.js'), join(out, 'touch-controls.js'));
 for (const f of ['netbridge.js', 'signaling.js', 'lobby.js'])
   copyFileSync(join(repo, 'web-mp', f), join(out, 'mp', f));
 

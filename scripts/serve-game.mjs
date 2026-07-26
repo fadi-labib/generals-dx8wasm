@@ -60,8 +60,8 @@ const server = createServer((q, s) => {
   // Page-side scripts that live in the repo (web/) rather than the engine build output.
   // user-data.js must be reachable here or the IDBFS mount never happens and saves/replays
   // silently fall back to RAM-only MEMFS.
-  if (p === '/user-data.js') {
-    const uf = join(repo, 'web', 'user-data.js');
+  if (p === '/user-data.js' || p === '/touch-controls.js') {
+    const uf = join(repo, 'web', p.slice(1));
     let ust; try { ust = statSync(uf); } catch { s.writeHead(404).end(); return; }
     s.setHeader('Cache-Control', 'no-store');
     s.writeHead(200, { 'Content-Type': 'text/javascript', 'Content-Length': ust.size });
