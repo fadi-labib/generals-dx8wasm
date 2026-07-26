@@ -1,31 +1,30 @@
 // Touch controls for the wasm build.
 //
-// The engine's input device (SDL3Mouse.cpp) consumes ONLY mouse events -- motion, button
-// down/up, wheel. It ignores SDL finger events entirely. On a touch device that leaves the
-// game with whatever SDL's touch->mouse emulation produces: taps and drags work, but there is
-// no right-click (every move/attack order in an RTS), no zoom, and no way to scroll the map
-// without dragging a selection box across it.
+// This is a port of the iOS/Android gesture translator from the Generals-Android fork
+// (SDL3GameEngine.cpp, GX_TOUCH_UI; design doc docs/port/TOUCH_CONTROLS.md). That version was
+// tuned on real hardware over many iterations, and nearly every rule below exists because a
+// specific thing broke on a device. Do not "simplify" them without reading that doc.
 //
-// So this file owns touch and translates gestures into the mouse/wheel/key events the engine
-// already understands. No engine change is needed.
+// The engine understands exactly one input device: a mouse. Its 2003 GUI, unit selection,
+// order issuing and camera all consume left/right buttons, motion and a wheel — and on wasm
+// SDL3Mouse.cpp only handles SDL_EVENT_MOUSE_*, ignoring finger events entirely. So this file
+// owns touch and synthesizes mouse input. No engine change is needed.
 //
-//   1 finger tap            -> left click            (select, press HUD buttons)
-//   1 finger drag           -> left drag             (box select)
-//   1 finger hold ~450ms    -> RIGHT click           (move / attack / the primary order)
-//   2 finger pinch          -> wheel                 (zoom)
-//   2 finger drag           -> arrow keys            (scroll the map)
+// Gestures match the game's stock scheme, which is LEFT-button-centric (left selects AND
+// commands; right deselects) — NOT the modern right-click-to-order convention:
 //
-// Ownership matters. SDL's own touch->mouse emulation would fire alongside these synthetic
-// events and double every input -- and worse, a long-press would produce BOTH a right click
-// and a stray left click, which in Generals deselects whatever you just ordered. This script
-// loads before the engine, so a capture-phase listener on `window` runs before any listener
-// SDL attaches; stopImmediatePropagation() there prevents both SDL's touch handling and the
-// browser's compatibility mouse events.
+//   1-finger tap                 hover, then left click   select / command / press a button
+//   1-finger drag                left drag from the press point   selection box, scroll bars
+//   1-finger hold 600ms          right click              deselect
+//   2-finger drag                right-button drag        camera scroll (engine's native RMB scroll)
+//   2-finger pinch               wheel ticks              camera zoom
+//
+// Pan and pinch are mutually exclusive per gesture (see the mode lock below).
 //
 // Query parameters:
 //   ?touch=1        force on  (desktop testing via DevTools device emulation)
 //   ?touch=0        force off
-//   ?touchdebug=1   show a small overlay naming each recognised gesture
+//   ?touchdebug=1   overlay naming each recognised gesture
 (function () {
   var params;
   try { params = new URLSearchParams(location.search); } catch (e) { params = null; }
@@ -36,17 +35,25 @@
 
   var DEBUG = !!(params && params.get('touchdebug'));
 
-  // --- tuning ---------------------------------------------------------------------------
-  var LONG_PRESS_MS = 450;   // hold this long without moving -> right click
-  var MOVE_SLOP_PX = 12;     // finger jitter tolerated before a hold becomes a drag
-  var PINCH_SLOP_PX = 8;     // pinch distance change before zooming starts
-  var PAN_STEP_PX = 24;      // centroid travel per arrow-key scroll pulse
-  var WHEEL_PER_PX = 2.0;    // wheel delta per pixel of pinch
+  // --- tuning (see the Android doc's "Tunables" table) ------------------------------------
+  var LONG_PRESS_MS = 600;    // stationary hold before the right click fires
+  var SECOND_FINGER_GRACE_MS = 60;
+  var PINCH_STEP_RATIO = 0.03; // fractional finger-distance change per wheel tick
+  var PAN_GAIN = 1.0;          // 1.0 = camera tracks the fingers 1:1
+  var EDGE_MARGIN_FRAC = 0.10;
+  var EDGE_MARGIN_BOTTOM_FRAC = 0.18;  // higher: fingers never reach under the control bar
+  var EDGE_SCROLL_FRAC = 0.015;        // per-move edge push, fraction of window width
+  var WHEEL_TICK = 120;                // one notch, as a real wheel reports
+
+  // The native ports convert a 3 mm physical threshold via display DPI, because a fixed 8 px
+  // is ~0.7 mm on a high-density tablet and fingertip jitter turns taps into drag-boxes. The
+  // web gives us this for free: a CSS pixel is defined against a ~96 dpi reference, so it is
+  // already an approximately physical unit regardless of device pixel ratio. 3 mm ~= 11.3 CSS px.
+  var GESTURE_THRESHOLD = 12;
 
   var canvas = document.getElementById('canvas');
   if (!canvas) return;
 
-  // --- debug overlay --------------------------------------------------------------------
   var hud = null;
   if (DEBUG) {
     hud = document.createElement('div');
@@ -57,22 +64,20 @@
   }
   function say(t) { if (hud) hud.textContent = t; }
 
-  // --- synthetic input ------------------------------------------------------------------
-  // clientX/clientY are what a real mouse would report, so emscripten's own canvas-rect
-  // scaling handles the letterboxed//scaled canvas exactly as it does for a mouse.
+  // --- synthetic input --------------------------------------------------------------------
+  // clientX/clientY are what a real mouse reports, so emscripten's own canvas-rect scaling
+  // maps them into the game's internal resolution exactly as it does for a mouse.
   function mouse(type, x, y, button) {
     canvas.dispatchEvent(new MouseEvent(type, {
       bubbles: true, cancelable: true, view: window,
       clientX: x, clientY: y, screenX: x, screenY: y,
-      button: button,
-      buttons: type === 'mouseup' ? 0 : (button === 2 ? 2 : 1),
+      button: button, buttons: type === 'mouseup' ? 0 : (button === 2 ? 2 : 1),
     }));
   }
   function move(x, y, buttons) {
     canvas.dispatchEvent(new MouseEvent('mousemove', {
       bubbles: true, cancelable: true, view: window,
-      clientX: x, clientY: y, screenX: x, screenY: y,
-      button: 0, buttons: buttons || 0,
+      clientX: x, clientY: y, screenX: x, screenY: y, button: 0, buttons: buttons || 0,
     }));
   }
   function wheel(dy, x, y) {
@@ -81,177 +86,255 @@
       clientX: x, clientY: y, deltaY: dy, deltaMode: 0,
     }));
   }
-  var KEYS = {
-    ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40,
-  };
-  function key(type, name) {
-    var k = KEYS[name];
-    var ev = new KeyboardEvent(type, {
-      bubbles: true, cancelable: true, view: window,
-      key: name, code: name, keyCode: k, which: k,
-    });
-    // Some builds read keyCode/which, which the constructor does not always populate.
-    try {
-      Object.defineProperty(ev, 'keyCode', { get: function () { return k; } });
-      Object.defineProperty(ev, 'which', { get: function () { return k; } });
-    } catch (e) { /* already correct */ }
-    (document.activeElement === canvas ? canvas : document).dispatchEvent(ev);
-    window.dispatchEvent(ev);
-  }
-
-  var heldKeys = {};
-  function holdKey(name, want) {
-    if (want && !heldKeys[name]) { heldKeys[name] = 1; key('keydown', name); }
-    else if (!want && heldKeys[name]) { delete heldKeys[name]; key('keyup', name); }
-  }
-  function releaseKeys() { for (var n in heldKeys) { delete heldKeys[n]; key('keyup', n); } }
-
-  // Long-press produces a right click; never let the browser menu appear over the game.
   canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
-  // --- gesture state --------------------------------------------------------------------
-  var G_NONE = 0, G_PENDING = 1, G_DRAG = 2, G_DONE = 3, G_TWO = 4;
-  var g = G_NONE;
-  var startX = 0, startY = 0, lastX = 0, lastY = 0, startTime = 0;
+  var now = (window.performance && performance.now)
+    ? function () { return performance.now(); }
+    : function () { return Date.now(); };
+
+  // --- state machine (mirrors TouchState::Phase in SDL3GameEngine.cpp) ---------------------
+  var IDLE = 0, PENDING = 1, DRAGGING = 2, LONGPRESSED = 3,
+      TWO_PENDING = 4, PAN = 5, PINCH = 6;
+  var phase = IDLE;
+
+  var downX = 0, downY = 0, lastX = 0, lastY = 0, downTime = 0;
+  var thresholdCrossed = false, thresholdTime = 0;
   var holdTimer = null;
-  var pinchDist = 0, panAnchorX = 0, panAnchorY = 0;
+  var pinchDist = 0, twoDist0 = 0, twoCx0 = 0, twoCy0 = 0;
+  var panAnchorX = 0, panAnchorY = 0, panLastX = 0, panLastY = 0;
 
   function clearHold() { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } }
 
-  function dist(t0, t1) {
-    var dx = t0.clientX - t1.clientX, dy = t0.clientY - t1.clientY;
+  function dist(a, b) {
+    var dx = a.clientX - b.clientX, dy = a.clientY - b.clientY;
     return Math.sqrt(dx * dx + dy * dy);
   }
-  function centroid(ts) {
-    return { x: (ts[0].clientX + ts[1].clientX) / 2, y: (ts[0].clientY + ts[1].clientY) / 2 };
+  function cx(ts) { return (ts[0].clientX + ts[1].clientX) / 2; }
+  function cy(ts) { return (ts[0].clientY + ts[1].clientY) / 2; }
+
+  function commitDragAnchor() {
+    // Anchor the press at the ORIGINAL finger-down point, not the current one, so a selection
+    // box starts where the finger landed — exactly like press-then-move with a mouse.
+    mouse('mousedown', downX, downY, 0);
+    phase = DRAGGING;
+    say('drag (selection box)');
+  }
+
+  function endPan() {
+    if (phase === PAN) mouse('mouseup', panLastX, panLastY, 2);
   }
 
   function onStart(e) {
     var ts = e.touches;
+
     if (ts.length >= 2) {
-      // A second finger cancels whatever the first was doing. If a left-drag had begun, end
-      // it first or the engine is left holding a selection box open.
+      // Second finger. If a drag had already committed, close its box first.
       clearHold();
-      if (g === G_DRAG) mouse('mouseup', lastX, lastY, 0);
-      g = G_TWO;
-      pinchDist = dist(ts[0], ts[1]);
-      var c = centroid(ts);
-      panAnchorX = c.x; panAnchorY = c.y;
-      say('2 fingers: pinch = zoom, drag = scroll');
+      if (phase === DRAGGING) mouse('mouseup', lastX, lastY, 0);
+      phase = TWO_PENDING;
+      thresholdCrossed = false;
+      twoDist0 = pinchDist = dist(ts[0], ts[1]);
+      twoCx0 = panLastX = cx(ts); twoCy0 = panLastY = cy(ts);
+      say('two fingers: drag = scroll, pinch = zoom');
       return;
     }
+
     var t = ts[0];
-    startX = lastX = t.clientX; startY = lastY = t.clientY;
-    startTime = (window.performance && performance.now) ? performance.now() : Date.now();
-    g = G_PENDING;
-    say('tap / hold…');
+    downX = lastX = t.clientX; downY = lastY = t.clientY;
+    downTime = now();
+    thresholdCrossed = false;
+    phase = PENDING;
+
+    // Hover BEFORE click, and deliberately not in the same instant. The 2003 GUI has
+    // hover-driven widgets (the Generals Challenge general-select buttons ignore a click
+    // unless a prior mouse-enter set WIN_STATE_HILITED). A real mouse always hovers first; a
+    // synthetic tap that teleports and clicks in one tick never fires mouse-enter. Sending
+    // motion now and the click at finger-up gives the engine the real tap duration
+    // (80-300ms = several frames) to process the hover. No button is sent yet: the gesture
+    // could still become a drag, a long press, or the first finger of a two-finger pan, and a
+    // premature click is a REAL click to the game (it drops rally points and issues orders).
+    move(downX, downY, 0);
+    say('touch…');
+
     clearHold();
     holdTimer = setTimeout(function () {
       holdTimer = null;
-      if (g !== G_PENDING) return;
-      g = G_DONE;                       // consume: touchend must not also emit a left click
-      move(startX, startY, 0);          // put the cursor there first, as a real mouse would
-      mouse('mousedown', startX, startY, 2);
-      mouse('mouseup', startX, startY, 2);
-      say('RIGHT click (order)');
+      if (phase !== PENDING) return;
+      phase = LONGPRESSED;               // swallow the rest of this touch
+      mouse('mousedown', downX, downY, 2);
+      mouse('mouseup', downX, downY, 2);
+      say('RIGHT click (deselect)');
     }, LONG_PRESS_MS);
   }
 
   function onMove(e) {
     var ts = e.touches;
-    if (g === G_TWO && ts.length >= 2) {
+
+    if (ts.length >= 2 && (phase === TWO_PENDING || phase === PAN || phase === PINCH)) {
       var d = dist(ts[0], ts[1]);
-      var c = centroid(ts);
-      var dd = d - pinchDist;
-      if (Math.abs(dd) > PINCH_SLOP_PX) {
-        // Fingers apart = zoom in, which is a negative wheel delta.
-        wheel(-dd * WHEEL_PER_PX, c.x, c.y);
-        pinchDist = d;
-        say('pinch zoom');
+      var ccx = cx(ts), ccy = cy(ts);
+
+      if (phase === TWO_PENDING) {
+        // Mode lock. Running pan and pinch together is unusable: panning fingers never hold
+        // their separation (spurious zoom) and pinching fingers never hold their centroid
+        // (camera drift). Measure both from the second finger's landing and lock to whichever
+        // crosses the threshold first; the loser is ignored until a finger lifts.
+        var movedC = Math.hypot(ccx - twoCx0, ccy - twoCy0);
+        var movedD = Math.abs(d - twoDist0);
+        if (movedC < GESTURE_THRESHOLD && movedD < GESTURE_THRESHOLD) return;
+        if (movedC >= movedD) {
+          phase = PAN;
+          panAnchorX = panLastX = ccx; panAnchorY = panLastY = ccy;
+          mouse('mousedown', ccx, ccy, 2);   // engine's native RMB camera scroll
+          say('scroll');
+        } else {
+          phase = PINCH;
+          pinchDist = d;
+          say('zoom');
+        }
+        return;
       }
-      // Scroll from centroid travel. Arrow keys rather than edge-of-screen mouse position:
-      // the engine's edge scroll would run away as soon as a finger neared a border.
-      var px = c.x - panAnchorX, py = c.y - panAnchorY;
-      if (Math.abs(px) > PAN_STEP_PX || Math.abs(py) > PAN_STEP_PX) {
-        // Drag content with the fingers: pulling right shows what is to the LEFT.
-        holdKey('ArrowLeft', px > PAN_STEP_PX);
-        holdKey('ArrowRight', px < -PAN_STEP_PX);
-        holdKey('ArrowUp', py > PAN_STEP_PX);
-        holdKey('ArrowDown', py < -PAN_STEP_PX);
-        say('scroll');
-      } else {
-        releaseKeys();
+
+      if (phase === PINCH) {
+        // Proportional, not linear: a 3% change in finger separation is one wheel notch, so
+        // zoom feels the same whether the fingers start close together or far apart.
+        while (pinchDist > 0 && Math.abs(d - pinchDist) / pinchDist >= PINCH_STEP_RATIO) {
+          var apart = d > pinchDist;
+          wheel(apart ? -WHEEL_TICK : WHEEL_TICK, ccx, ccy);
+          pinchDist *= apart ? (1 + PINCH_STEP_RATIO) : (1 - PINCH_STEP_RATIO);
+        }
+        return;
       }
+
+      // PAN. The engine's RMB scroll is a velocity joystick: speed grows with the cursor's
+      // distance from where the button went down, integrated every frame. Feeding it the full
+      // finger displacement therefore pins it at max speed and it keeps scrolling while the
+      // fingers merely stay displaced. Feed only THIS event's delta instead, so the camera
+      // tracks the fingers 1:1 and stops when they stop.
+      var dx = (ccx - panLastX) * PAN_GAIN, dy = (ccy - panLastY) * PAN_GAIN;
+      panLastX = ccx; panLastY = ccy;
+
+      // Edge hold. A pure 1:1 drag can only move the camera as far as a finger can travel, so
+      // it stops dead at the screen edge and you cannot cross a map wider than one swipe.
+      // While the centroid sits near an edge, add a steady push in that direction so the
+      // joystick keeps scrolling. A normal drag never reaches these bands.
+      var w = window.innerWidth, h = window.innerHeight;
+      var push = w * EDGE_SCROLL_FRAC;
+      if (ccx < w * EDGE_MARGIN_FRAC) dx -= push;
+      else if (ccx > w * (1 - EDGE_MARGIN_FRAC)) dx += push;
+      if (ccy < h * EDGE_MARGIN_FRAC) dy -= push;
+      else if (ccy > h * (1 - EDGE_MARGIN_BOTTOM_FRAC)) dy += push;
+
+      move(panAnchorX + dx, panAnchorY + dy, 2);
       return;
     }
-    if (ts.length !== 1) return;
+
+    if (ts.length !== 1 || phase === LONGPRESSED) return;
     var t = ts[0];
     lastX = t.clientX; lastY = t.clientY;
-    if (g === G_PENDING) {
-      if (Math.abs(lastX - startX) > MOVE_SLOP_PX || Math.abs(lastY - startY) > MOVE_SLOP_PX) {
-        clearHold();
-        g = G_DRAG;
-        move(startX, startY, 0);
-        mouse('mousedown', startX, startY, 0);
-        say('drag (box select)');
-      }
+
+    if (phase === PENDING) {
+      if (Math.abs(lastX - downX) < GESTURE_THRESHOLD &&
+          Math.abs(lastY - downY) < GESTURE_THRESHOLD) return;
+      clearHold();
+      // Two fingers rarely land in the same event: finger 1's own motion can cross the drag
+      // threshold a few ms before finger 2 arrives, committing a real left click (deselecting
+      // a unit, dropping a rally point) right before the gesture turns out to be a two-finger
+      // pan. Defer the commit briefly so a same-gesture second finger can redirect us into
+      // the two-finger path, which never sends a click.
+      if (!thresholdCrossed) { thresholdCrossed = true; thresholdTime = now(); return; }
+      if (now() - thresholdTime < SECOND_FINGER_GRACE_MS) return;
+      commitDragAnchor();
+      move(lastX, lastY, 1);
       return;
     }
-    if (g === G_DRAG) move(lastX, lastY, 1);
+    if (phase === DRAGGING) move(lastX, lastY, 1);
   }
 
-  function onEnd(e) {
+  function onEnd(e, cancelled) {
     if (e.touches.length > 0) {
-      // Lifting one of two fingers: stop scrolling, and do not let the remaining finger
-      // continue the old gesture -- treat the rest of the touch as consumed.
-      releaseKeys();
-      g = e.touches.length >= 2 ? G_TWO : G_DONE;
+      // One of two fingers lifted. Close any pan and consume the rest of the touch rather
+      // than letting the survivor continue as a new single-finger gesture.
+      endPan();
+      phase = e.touches.length >= 2 ? TWO_PENDING : LONGPRESSED;
+      if (phase === TWO_PENDING && e.touches.length >= 2) {
+        twoDist0 = pinchDist = dist(e.touches[0], e.touches[1]);
+        twoCx0 = panLastX = cx(e.touches); twoCy0 = panLastY = cy(e.touches);
+      }
       return;
     }
+
     clearHold();
-    releaseKeys();
-    if (g === G_PENDING) {
-      // Decide on elapsed time, not solely on whether the hold timer fired. Browsers throttle
-      // setTimeout in backgrounded or hidden pages, and a long press that silently degrades
-      // into a left click is the worst possible failure here: in Generals a left click on
-      // terrain deselects, so the player's order would both fail AND drop their selection.
-      // The timer still exists for immediate feedback when it does fire; this is the net.
-      var now = (window.performance && performance.now) ? performance.now() : Date.now();
-      if (now - startTime >= LONG_PRESS_MS) {
-        move(startX, startY, 0);
-        mouse('mousedown', startX, startY, 2);
-        mouse('mouseup', startX, startY, 2);
-        say('RIGHT click (order, on release)');
+    endPan();
+
+    if (cancelled) {
+      // An incoming call, the notification shade or palm rejection cancels a touch. Dropping
+      // it silently matters: committing the deferred click here would ghost-click at the
+      // cancel point — a phantom order or rally point the player never gave.
+      if (phase === DRAGGING) mouse('mouseup', lastX, lastY, 0);
+      phase = IDLE;
+      say('cancelled');
+      return;
+    }
+
+    if (phase === PENDING) {
+      // Decide long-press on elapsed time here too, not only from the hold timer. Browsers
+      // throttle setTimeout in hidden or backgrounded pages, and a long press that silently
+      // degrades into a left click is the worst failure available: left click is the ORDER
+      // button in this game, so instead of deselecting, the player would command their units
+      // somewhere they never intended.
+      if (now() - downTime >= LONG_PRESS_MS) {
+        mouse('mousedown', downX, downY, 2);
+        mouse('mouseup', downX, downY, 2);
+        say('RIGHT click (deselect, on release)');
       } else {
-        move(startX, startY, 0);
-        mouse('mousedown', startX, startY, 0);
-        mouse('mouseup', startX, startY, 0);
-        say('tap (select)');
+        // The hover motion already went out at finger-down; just commit the click. Two taps
+        // in quick succession are two click pairs, which is exactly what a real mouse sends,
+        // so the engine's own double-click detection works unaided.
+        mouse('mousedown', downX, downY, 0);
+        mouse('mouseup', downX, downY, 0);
+        say('tap (select / command)');
       }
-    } else if (g === G_DRAG) {
+    } else if (phase === DRAGGING) {
       mouse('mouseup', lastX, lastY, 0);
       say('drag end');
     }
-    g = G_NONE;
+    phase = IDLE;
   }
 
   // Capture phase on `window` runs before anything SDL attaches to the canvas (this script
-  // loads first), so stopImmediatePropagation keeps SDL's touch->mouse emulation and the
-  // browser's compatibility mouse events from doubling every gesture.
-  function intercept(handler) {
+  // loads first), so stopImmediatePropagation keeps SDL's own touch->mouse synthesis and the
+  // browser's compatibility mouse events from doubling every gesture. The native ports need
+  // SDL_HINT_TOUCH_MOUSE_EVENTS=0 for the same reason; this is the web equivalent.
+  function intercept(handler, cancelled) {
     return function (e) {
       if (e.target !== canvas && !canvas.contains(e.target)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      try { handler(e); } catch (err) { console.error('[touch]', err); }
+      try { handler(e, cancelled); } catch (err) { console.error('[touch]', err); }
     };
   }
   var opts = { capture: true, passive: false };
   window.addEventListener('touchstart', intercept(onStart), opts);
   window.addEventListener('touchmove', intercept(onMove), opts);
-  window.addEventListener('touchend', intercept(onEnd), opts);
-  window.addEventListener('touchcancel', intercept(onEnd), opts);
+  window.addEventListener('touchend', intercept(onEnd, false), opts);
+  window.addEventListener('touchcancel', intercept(onEnd, true), opts);
 
-  console.log('[touch] touch controls active — tap=select, hold=right click, ' +
+  // The first-tap trap. The main menu boots hidden and waits for the mouse to move ~20px
+  // before playing its reveal transition — a desktop assumption, since a touch device has no
+  // idle mouse motion. On the native ports the first tap's hover woke the menu and its click
+  // landed mid-transition on still-hidden buttons, so the player's entire first tap was spent
+  // waking the UI. On the web we can simply supply the idle motion ourselves: nudge the
+  // cursor around the middle of the screen until the player touches anything. Harmless
+  // (centre-screen motion neither hovers a button nor triggers edge scroll) and it costs no tap.
+  var wakeTicks = 0;
+  var wake = setInterval(function () {
+    if (phase !== IDLE || ++wakeTicks > 30) { clearInterval(wake); return; }
+    var mx = window.innerWidth / 2, my = window.innerHeight / 2;
+    move(mx + (wakeTicks % 2 ? 30 : -30), my, 0);
+  }, 1000);
+  window.addEventListener('touchstart', function () { clearInterval(wake); }, { once: true });
+
+  console.log('[touch] touch controls active — tap=select/command, hold=right click, ' +
     'pinch=zoom, 2-finger drag=scroll. Disable with ?touch=0');
 })();
