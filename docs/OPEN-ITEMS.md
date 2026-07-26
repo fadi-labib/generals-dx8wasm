@@ -105,6 +105,42 @@ Two lessons worth keeping:
 
 ---
 
+## 1c. Mobile viability: blocked by the fixed wasm heap ⚠️
+
+Touch controls are built and gesture-verified, but the build **almost certainly cannot start on
+a phone at all**, for a reason unrelated to input:
+
+```
+-sINITIAL_MEMORY=3758096384   # 3.5 GB, FIXED, non-growable
+assets.data                    2.0 GB
+```
+
+Emscripten preloads the asset bundle into **MEMFS — which is RAM** — so the heap must be larger
+than the packed assets. No phone browser hands out 3.5 GB; iOS Safari caps far below it.
+
+**The heap cannot simply be grown or shrunk.** With pthreads + WebGL2, growable shared memory is
+exposed as a *resizable* `ArrayBuffer`, and WebGL rejects typed-array views of those (it breaks
+`glUniformMatrix4fv` and friends), so `ALLOW_MEMORY_GROWTH` is not available. It has to be a
+fixed size that exceeds the preload.
+
+So mobile is not blocked by the constant — it is blocked by **assets being copied into RAM
+wholesale**. BYO does not help: it copies OPFS → MEMFS too. Making mobile viable needs either
+
+1. **on-demand reads from OPFS** instead of a full copy into MEMFS (the real fix), or
+2. a **much smaller archive subset** for a mobile bundle.
+
+`GX_HEAP_MB` (cmake option, default 3584) exists so this can be measured rather than guessed:
+
+```bash
+emcmake cmake -S engine/GeneralsX -B build/wasm-engine-mobile \
+  -DCMAKE_BUILD_TYPE=Release -DGX_HEAP_MB=1024 ...
+```
+
+⚠️ **Not yet confirmed on a device** — this is a strong inference from the heap figure, not a
+measured failure. Trying it on a phone will settle it immediately.
+
+---
+
 ## 2. Genuinely missing — not built ❌
 
 ### Mobile / touch controls (part of task #26)
