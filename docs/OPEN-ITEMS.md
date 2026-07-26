@@ -155,7 +155,25 @@ Two lessons worth keeping:
 
 ---
 
-## 4. Distribution loose ends 🔧 (task #26)
+## 4. Distribution (task #26)
+
+- ✅ **Release engine builds** — every deployment before this shipped a **Debug** wasm, because
+  `build-engine.sh` hardcoded `-DCMAKE_BUILD_TYPE=Debug` and nothing said so. With BYO-assets
+  removing the game data, the engine *is* the download:
+
+  | | wasm | gzipped | FPS |
+  |---|---|---|---|
+  | Debug | 74.6 MB | 23.51 MB | 24–35 |
+  | **Release** | **8.6 MB** | **3.14 MB** | **60** |
+
+  ```bash
+  BUILD_TYPE=Release scripts/build-engine.sh z_generals
+  GX_BUILD_DIR=build/wasm-engine-release BYO=1 node scripts/build-static.mjs
+  ```
+  Debug remains the default and keeps `build/wasm-engine`, so every harness is unaffected.
+  Release is capture-verified (menu + full skirmish, 60 FPS, no console errors) — it has broken
+  here before (`.scb` stall `f09509f9c`; `wasm-opt` on `-O3`+DWARF `ae0fe4505`).
+  `build-static.mjs` now warns when packaging a >20 MB wasm.
 
 - ✅ **Static build no longer looks deployable when it isn't** — the default `assets.data` symlink
   now warns loudly, and `COPY_ASSETS=1` materialises the real file. Most upload paths silently

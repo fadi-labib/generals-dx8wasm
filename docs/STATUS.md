@@ -22,6 +22,8 @@ backend and runs a real, playable build.
 - **Authentic cursors** (`.ico`/`.cur` decoder) and **smooth fonts** (bilinear).
 - Render fixes: transparency/16-bit, infantry lighting, widescreen, camera-on-start,
   HUD/terrain seam, texture filtering/mipmaps, radar recenter, particle/smoke.
+- **Release engine** — 8.6 MB wasm / **3.1 MB gzipped** at 60 FPS (`BUILD_TYPE=Release`).
+  The Debug default is 74.6 MB / 23.5 MB gzipped at 24–35 FPS; ship Release.
 - **Distribution** — static-host build (COI service worker supplies COOP/COEP) and
   **BYO-assets** (import your own install into OPFS; ships no game data). See **[DISTRIBUTION.md](DISTRIBUTION.md)**.
 
