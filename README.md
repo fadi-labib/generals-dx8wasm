@@ -1,35 +1,375 @@
-# generals-dx8wasm
+# Command & Conquer Generals: Zero Hour — in the browser
 
-Integration project: **C&C Generals: Zero Hour in the browser via the clean-room
-[dx8wasm](../dx8wasm) SDK.** Baseline GeneralsX; the macOS/iOS/Android (DXVK) and
-WebAssembly (in-tree `d3d8webgl`) ports are behavioral references only
-(clean-room — study, never extract).
+The full retail game running in a browser tab: WebAssembly engine, WebGL2 renderer, real audio,
+LAN multiplayer over WebRTC.
 
-**Start here: [`PLAN.md`](PLAN.md)** — the grounded, phased plan.
+The game is [GeneralsX](https://github.com/fbraz3/GeneralsX) (a cross-platform port of the
+source EA released in 2025) compiled to WebAssembly, with its DirectX 8 calls translated to
+WebGL2 by the clean-room [**dx8wasm**](../dx8wasm) SDK. Everything web-specific sits behind
+`#ifdef __EMSCRIPTEN__`, so desktop builds are untouched.
 
-The one-paragraph version: Generals routes all D3D8 through one seam
-(`DX8Wrapper` → `Direct3DCreate8`); every platform swaps a backend there (Windows
-= real D3D8, others = DXVK, existing WASM = in-tree `d3d8webgl`). This project
-swaps in **dx8wasm** instead. The bulk of the work is *expanding dx8wasm* to
-Generals' full D3D8 surface (a complete COM ABI + 76 render states / 30 texture
-stage states / 26 texture ops / ~13 FVFs / surfaces), driven by dx8wasm's
-coverage layer; the non-graphics port (entry, loop, assets, input, audio) is
-reused from the existing ports.
+**No game data is included.** You supply your own retail Zero Hour install — see
+[Assets](#assets-bring-your-own).
 
-## Quickstart
+---
+
+## Contents
+
+- [What works](#what-works)
+- [Prerequisites](#prerequisites)
+- [Quick start](#quick-start)
+- [Assets: bring your own](#assets-bring-your-own)
+- [Build variants](#build-variants)
+- [Runtime flags](#runtime-flags)
+- [Environment variables](#environment-variables)
+- [URL parameters](#url-parameters)
+- [Multiplayer](#multiplayer)
+- [Publishing a build](#publishing-a-build)
+- [Testing](#testing)
+- [Troubleshooting](#troubleshooting)
+- [Further reading](#further-reading)
+
+---
+
+## What works
+
+Verified either in a live tab or by a real-GPU headless capture:
+
+- **Boots to the shell menu** with the correct Zero Hour backdrop
+- **Skirmish** against AI opponents — 147 maps, all factions, selectable difficulty
+- **Campaign missions** — single-player, with their own scripts and objectives
+- **Multiplayer** — LAN over WebRTC, room-code invite links, 4-player transport verified
+- **Audio** — music, SFX, unit voices (OpenAL + FFmpeg)
+- **Saved games, replays and settings persist** across reloads (IndexedDB)
+- **Authentic mouse cursors** and smooth text
+- **Touch controls** — tap, hold-for-right-click, pinch-zoom, two-finger scroll
+
+Gaps and unverified areas are tracked in [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md). The short
+version: cinematics are deprioritised, phones are blocked by heap size (see
+[Troubleshooting](#troubleshooting)), and several menus have never been clicked through by a
+human.
+
+---
+
+## Prerequisites
+
+| | |
+|---|---|
+| **Emscripten SDK** | activated; the scripts `source ~/emsdk/emsdk_env.sh` themselves if `emcc` isn't on `PATH` |
+| **CMake + Ninja** | |
+| **Node.js** | 20+ (dev server and test harnesses) |
+| **Chrome or Edge** | required — `SharedArrayBuffer` for threads, and the folder picker for browser-side asset import |
+| **dx8wasm SDK** | checked out as a sibling directory, or point `-DDX8WASM_DIR=` at it |
+| **Your Zero Hour install** | the `.big` archives — see below |
+
+Budget ~12 GB of disk for build trees and packed assets.
+
+---
+
+## Quick start
+
 ```bash
-node scripts/serve.mjs        # build + serve the bring-up harness at http://127.0.0.1:8090
-node scripts/serve.mjs --shot out.png   # headless screenshot
+# 1. build the engine (Release — see Build variants for why this matters)
+BUILD_TYPE=Release scripts/build-engine.sh z_generals
+
+# 2. pack your game data once (~2 GB, a few minutes)
+GENERALS_DATA=/path/to/GeneralsZH IN_GAME=1 scripts/pack-assets.sh
+
+# 3. run it
+GX_BUILD_DIR=build/wasm-engine-release node scripts/serve-game.mjs
 ```
-Requires the [dx8wasm](../dx8wasm) SDK checked out as a sibling (override with
-`-DDX8WASM_DIR=`), and an activated Emscripten SDK.
 
-Status: **the full game runs in the browser** — boots to the shell menu, plays
-skirmish vs. AI, runs a 2-player WebRTC **multiplayer** LAN match, with audio and
-**Bink video** cinematics. Run `node scripts/serve-game.mjs` (needs the retail `.big`
-data bundled via `scripts/pack-assets.sh`; never committed).
+Open the printed URL (`http://127.0.0.1:8100`) in Chrome. The first load streams the whole asset
+bundle and takes a while; later loads are cached.
 
-See [`docs/STATUS.md`](docs/STATUS.md) for the current state,
-[`docs/MULTIPLAYER.md`](docs/MULTIPLAYER.md) and [`docs/VIDEO.md`](docs/VIDEO.md) for
-those subsystems, and [`PLAN.md`](PLAN.md) for the overall plan. The original
-bring-up harness (dx8wasm proven in isolation) is preserved in `bringup/`.
+---
+
+## Assets: bring your own
+
+The game data is EA's, so none of it ships here. Two ways to supply it, for different purposes.
+
+### Option A — pack it into the build (local development)
+
+Bakes the data into a bundle the page loads directly. Best while working on the engine.
+
+```bash
+GENERALS_DATA=/path/to/GeneralsZH IN_GAME=1 scripts/pack-assets.sh
+```
+
+`GENERALS_DATA` points at the folder containing `INIZH.big`, `MapsZH.big`, … (default
+`~/GeneralsX/GeneralsZH`). Zero Hour installs *over* Generals, so base-game archives are picked
+up from a `ZH_Generals/` or `Generals/` subfolder if present.
+
+Control what goes in:
+
+| Variable | Default | Effect |
+|---|---|---|
+| `IN_GAME=1` | off | Everything needed to load and play a map — models, terrain, textures, maps. **Required to actually play**; without it you only reach the menu |
+| `SPEECH=0` | on | Skip the EVA announcer and unit voices. Saves ~500 MB, but the game gets noticeably quieter |
+| `FULL_ART=1` | off | Add the base-game texture archive (~318 MB). Implied by `IN_GAME=1` |
+| `SCRIPTS=0` | on | Skip loose `Data/Scripts` — the skirmish AI needs these, so leave it on |
+| `MOVIES=1` | off | Bundle the `.bik` cinematics (~282 MB full, ~42 MB curated) |
+| `MOVIES_DIR=…` | data root | Point at a folder holding only the movies you want |
+
+The bundle lands in `build/wasm-engine/GeneralsMD/assets.{js,data}` and is shared by every build
+tree — no need to re-pack when switching between Debug and Release.
+
+### Option B — import in the browser (for publishing)
+
+The player picks their own install folder on first run; it's stored privately in the browser
+(OPFS) and reused afterwards. **Nothing is uploaded.** The site ships no game data, which is both
+the licensing-safe option and the one that removes the multi-GB download.
+
+```bash
+SKIRMISH_ONLY=1 GX_BUILD_DIR=build/wasm-engine-release BYO=1 node scripts/build-static.mjs
+cd dist && python3 -m http.server 8200
+# open http://127.0.0.1:8200/GeneralsMD/ and select your Zero Hour folder
+```
+
+Chrome or Edge only — the File System Access API this relies on is absent in Firefox and Safari.
+The page detects that and says so rather than failing silently.
+
+---
+
+## Build variants
+
+### Debug vs Release
+
+**Always ship Release.** The difference isn't subtle:
+
+| | wasm | gzipped | frame rate |
+|---|---|---|---|
+| Debug *(default)* | 74.6 MB | 23.5 MB | 24–35 FPS |
+| **Release** | **8.6 MB** | **3.1 MB** | **60 FPS** |
+
+```bash
+BUILD_TYPE=Release scripts/build-engine.sh z_generals    # -> build/wasm-engine-release
+scripts/build-engine.sh z_generals                       # -> build/wasm-engine  (Debug)
+```
+
+Both trees coexist, so switching costs nothing. `build-static.mjs` warns if you try to package a
+Debug engine.
+
+### Skirmish-only
+
+A lean variant where skirmish *is* the game: nothing a player can click leads somewhere
+unfinished, and it needs none of the cinematic reel.
+
+```bash
+# locally
+GX_BUILD_DIR=build/wasm-engine-release EXTRA='-skirmishonly' node scripts/serve-game.mjs
+
+# baked into a published build
+SKIRMISH_ONLY=1 GX_BUILD_DIR=build/wasm-engine-release BYO=1 node scripts/build-static.mjs
+```
+
+| | |
+|---|---|
+| **Kept** | Skirmish, Multiplayer, Options, Credits, Exit |
+| **Hidden** | Campaign, Generals Challenge, Load Game, Replays, WorldBuilder, Online (GameSpy) |
+| **Forced off** | Intro logo, sizzle reel, mission cinematics |
+
+Multiplayer stays because in this game multiplayer *is* skirmish — same maps, same options menu,
+human opponents instead of AI. To drop it too, hide `buttonMultiPlayer` alongside the rest in
+`MainMenuInit` / `MainMenuUpdate`.
+
+This is purely a runtime flag: nothing is removed from the binary, and without the flag the
+build behaves exactly as before.
+
+### Heap size
+
+```bash
+emcmake cmake -S engine/GeneralsX -B build/wasm-engine-mobile \
+  -DCMAKE_BUILD_TYPE=Release -DGX_HEAP_MB=1024 -DDX8WASM_DIR="$PWD/../dx8wasm" \
+  -DRTS_BUILD_ZEROHOUR=ON -DRTS_BUILD_GENERALS=OFF
+```
+
+Default 3584 MB. It must stay a **fixed** size — with threads plus WebGL2 a growable heap becomes
+a resizable `ArrayBuffer`, and WebGL refuses typed-array views of those. It must also exceed the
+preloaded assets, since those live in memory. That's what blocks phones; see
+[`docs/ASSET-SIZE.md`](docs/ASSET-SIZE.md).
+
+---
+
+## Runtime flags
+
+These go to the engine, not the scripts. Locally pass them with `EXTRA='…'`; a published build
+bakes them into the page.
+
+| Flag | Effect |
+|---|---|
+| `-file <map>` | Boot straight into a map, skipping the menu. Short or long path both work: `Maps\Alpine Assault.map`, `maps\USA01\USA01.map` |
+| `-campaign` | With `-file`, run the map as a single-player **mission** — its own scripts, objectives and scripted opponents — instead of a synthetic skirmish |
+| `-aidifficulty easy\|medium\|hard` | AI skill and game difficulty for a `-file` skirmish; also sets mission difficulty under `-campaign` |
+| `-skirmishonly` | The lean variant above |
+| `-stress` | Brutal AI plus huge starting cash — a deterministic repro for performance work |
+| `-xres N` / `-yres N` | Force an internal render resolution |
+
+```bash
+# hard skirmish on a specific map
+MAP='Maps\Alpine Assault.map' EXTRA='-aidifficulty hard' \
+  GX_BUILD_DIR=build/wasm-engine-release node scripts/serve-game.mjs
+
+# the first USA campaign mission
+MAP='maps\USA01.map' EXTRA='-campaign' \
+  GX_BUILD_DIR=build/wasm-engine-release node scripts/serve-game.mjs
+```
+
+If a map fails to resolve the game still starts — a working HUD over an empty black world. The
+console prints `[MAP] no objects in the world`, so it doesn't look like a rendering bug.
+
+---
+
+## Environment variables
+
+**`scripts/build-engine.sh`**
+
+| | Default | |
+|---|---|---|
+| `BUILD_TYPE` | `Debug` | `Release` builds into `build/wasm-engine-release` |
+
+**`scripts/serve-game.mjs`**
+
+| | Default | |
+|---|---|---|
+| `GX_BUILD_DIR` | `build/wasm-engine` | Which build tree to serve. Asset bundles fall back to the default tree if the selected one lacks them |
+| `MAP` | – | Boot into this map (passes `-file`) |
+| `EXTRA` | – | Extra engine flags, space-separated |
+| `PORT` | `8100` | |
+| `HOST` | `127.0.0.1` | `0.0.0.0` lets other machines on your LAN connect for multiplayer |
+| `AUTO_PORT=1` | off | If the port is busy, try the next one |
+
+**`scripts/pack-assets.sh`** — `GENERALS_DATA`, `IN_GAME`, `SPEECH`, `FULL_ART`, `SCRIPTS`,
+`MOVIES`, `MOVIES_DIR`; see [Assets](#option-a--pack-it-into-the-build-local-development).
+
+**`scripts/build-static.mjs`**
+
+| | Default | |
+|---|---|---|
+| `BYO=1` | off | Ship no game data; players import their own install |
+| `SKIRMISH_ONLY=1` | off | Bake `-skirmishonly` into the page |
+| `COPY_ASSETS=1` | off | Copy the real asset bundle instead of symlinking it — **required for a deployable `dist/`** |
+| `GX_BUILD_DIR` | `build/wasm-engine` | Which build tree to package |
+
+---
+
+## URL parameters
+
+Appended to the game's URL — handy for testing without rebuilding.
+
+| | |
+|---|---|
+| `?room=XXXX-XXXX` | Pre-fill a multiplayer room code and open the MP bar; a shared link is one click from joining |
+| `?touch=1` / `?touch=0` | Force touch controls on or off (they enable themselves only on touch devices) |
+| `?touchdebug=1` | Overlay naming each recognised gesture — use this when reporting touch problems |
+
+---
+
+## Multiplayer
+
+LAN play carried over WebRTC. One player hosts and shares a room code — or just the URL, which
+contains it — and the others join.
+
+- **Same machine, several tabs** — works out of the box; the dev server runs its own signaling
+  relay.
+- **Across machines** — start with `HOST=0.0.0.0` and have others open `http://<your-ip>:8100`.
+- **Over the internet** — works through public STUN/TURN relays. A published static build falls
+  back to public signaling brokers, which are third-party services outside your control.
+
+Details in [`docs/MULTIPLAYER.md`](docs/MULTIPLAYER.md).
+
+---
+
+## Publishing a build
+
+```bash
+BUILD_TYPE=Release scripts/build-engine.sh z_generals
+SKIRMISH_ONLY=1 GX_BUILD_DIR=build/wasm-engine-release BYO=1 node scripts/build-static.mjs
+# upload dist/ to any static host
+```
+
+`dist/` is self-contained and needs no server code: a bundled service worker supplies the
+COOP/COEP headers threads require, so it works on hosts that can't set headers — GitHub Pages,
+object storage, itch.io.
+
+With `BYO=1` the entire download is the ~3.1 MB engine. **Don't** publish a non-BYO build with the
+default symlinked `assets.data`: most upload tools skip the symlink and the site 404s on boot. Use
+`COPY_ASSETS=1` if you genuinely mean to ship the data.
+
+More in [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md).
+
+---
+
+## Testing
+
+Headless harnesses live in the SDK repo under `../dx8wasm/web-runtime/`:
+
+| | Proves |
+|---|---|
+| `user-data-test.mjs` | Saves, replays and settings survive a reload |
+| `mp-mesh-n.mjs` | N-player mesh, broadcast, peer-to-peer routing, drop and rejoin |
+| `mp-2p.mjs` | A 2-player match through the real lobby |
+| `byo-mount-test.mjs` | A stored install mounts from browser storage into the engine |
+| `touch-test.mjs` | Touch gestures produce the right mouse/wheel/key events |
+| `glloss-test.mjs` | WebGL context loss is detected and surfaced, not silently black |
+
+Real-GPU screenshots:
+
+```bash
+CAPGPU=1 node scripts/cap-shot.mjs http://127.0.0.1:8100/ /tmp/shot.png 120000
+```
+
+Use `CAPGPU=1` — software rendering hides a whole class of rendering bugs.
+
+**One structural limit:** synthetic clicks register as *hover* but do not activate the engine's
+buttons, so menus can't be driven headlessly. Anything behind a menu click needs a human.
+
+---
+
+## Troubleshooting
+
+**Black screen, but the HUD draws and the clock runs.** The map didn't load. Look for
+`[MAP] no objects in the world` in the console and check the map path.
+
+**No sound.** Browsers keep audio muted until you interact with the page — click once. If it's
+still silent you probably packed without the audio archives: use `IN_GAME=1` and don't set
+`SPEECH=0`.
+
+**"Graphics context lost" overlay.** The browser revoked the WebGL context, usually after the tab
+sat in the background. The engine can't rebuild its graphics resources, so reload — saves and
+replays are kept.
+
+**It won't start on a phone.** Expected, and not an input problem. The build requests a fixed
+3.5 GB heap because the asset bundle is loaded into memory, and no mobile browser grants that.
+The engine itself runs fine at 1 GB; the blocker is asset delivery. See
+[`docs/ASSET-SIZE.md`](docs/ASSET-SIZE.md).
+
+**Port already in use.** `AUTO_PORT=1`, or `fuser -k 8100/tcp`.
+
+**A rebuild seems not to apply.** The dev server sends `no-store` for `.js`/`.wasm` so this
+shouldn't happen — check you're serving the tree you actually built (`GX_BUILD_DIR`).
+
+**Firefox or Safari.** Only Chrome and Edge are tested, and the browser asset import needs the
+File System Access API, which neither has.
+
+---
+
+## Further reading
+
+| | |
+|---|---|
+| [`docs/STATUS.md`](docs/STATUS.md) | What works right now |
+| [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md) | Everything not done, not tested, or parked |
+| [`docs/ASSET-SIZE.md`](docs/ASSET-SIZE.md) | Where the 2 GB goes, and how to shrink it |
+| [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) | Hosting, bring-your-own-assets, the skirmish-only build |
+| [`docs/MULTIPLAYER.md`](docs/MULTIPLAYER.md) | The WebRTC transport and lobby |
+| [`AGENTS.md`](AGENTS.md) | Repo layout and conventions, for contributors |
+| [`PLAN.md`](PLAN.md) | The original phased plan |
+
+The original bring-up harness — dx8wasm proven in isolation, before the game tree was wired in —
+is preserved in `bringup/` (`node scripts/serve.mjs`).
+
+## Licence
+
+GPL-3.0-only, following the GeneralsX source release. **Game data is not covered:** the `.big`
+archives and `.bik` movies are EA's proprietary content. Never redistribute them.
