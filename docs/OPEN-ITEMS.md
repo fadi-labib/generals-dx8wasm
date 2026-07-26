@@ -86,10 +86,25 @@ Two lessons worth keeping:
 ## 2. Genuinely missing — not built ❌
 
 ### Mobile / touch controls (part of task #26)
-- 🔧 Groundwork only: `touch-action:none` on the canvas, event plumbing.
-- ❌ No real touch scheme: no pinch-zoom, no touch-drag box-select, no on-screen command buttons,
-  no long-press = right-click. Not playable on a phone/tablet yet.
-- Verify: load on a real touch device, try to select + command units.
+- ✅ **Built** — `web/touch-controls.js`. The engine consumes only mouse events
+  (`SDL3Mouse.cpp` ignores finger events), so the gesture layer translates:
+
+  | Gesture | Sends | Does |
+  |---|---|---|
+  | tap | left click | select, press HUD buttons |
+  | drag | held left button | box select |
+  | hold ~450ms | **right click** | move / attack (the primary order) |
+  | pinch | wheel | zoom |
+  | two-finger drag | arrow keys | scroll the map |
+
+- Gesture→event mapping verified by `web-runtime/touch-test.mjs` (21/21, real multi-touch
+  through CDP), including that a long press emits **no** stray left click — that would
+  deselect the units just ordered.
+- ⚠️ **Needs a real device to judge feel**: is 450ms the right hold, is pinch too sensitive,
+  is arrow-key scrolling smooth enough? `?touchdebug=1` shows an overlay naming each
+  recognised gesture, which makes reporting back easy. `?touch=1` forces it on for DevTools
+  emulation; `?touch=0` disables it.
+- Also unaddressed: on-screen command buttons for actions that need a keyboard on desktop.
 
 ---
 
@@ -149,6 +164,7 @@ Two lessons worth keeping:
 | `web-runtime/user-data-test.mjs` | saves/replays/options survive a reload (write → flush → reload → read) |
 | `web-runtime/mp-mesh-n.mjs` | N-player mesh, broadcast, joiner↔joiner unicast, drop/rejoin |
 | `web-runtime/byo-mount-test.mjs` | BYO stored install mounts from OPFS into the engine FS |
+| `web-runtime/touch-test.mjs` | touch gestures map to the right mouse/wheel/key events |
 | `web-runtime/mp-2p.mjs` | 2-player match through the real lobby GUI |
 | `web-runtime/video-test.mjs` | Bink decode + render (parked feature) |
 | `scripts/cap-shot.mjs` | real-GPU screenshot + console capture |

@@ -36,7 +36,8 @@ backend and runs a real, playable build.
   but the menus themselves have never been driven (headless cannot activate SDL buttons).
 - **A live 3–4 player match** — the transport is proven; four instances through the lobby
   GUI into a real match is not.
-- **Real mobile/touch controls** — not built (groundwork only).
+- **Touch controls** — built and gesture-verified (tap / hold=right-click / pinch / two-finger
+  scroll), but never used on an actual phone, so the tuning is unvalidated.
 
 Run it: `scripts/build-engine.sh z_generals` then `node scripts/serve-game.mjs` →
 open the printed URL (needs the retail `.big` data bundled once via
