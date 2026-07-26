@@ -136,8 +136,26 @@ emcmake cmake -S engine/GeneralsX -B build/wasm-engine-mobile \
   -DCMAKE_BUILD_TYPE=Release -DGX_HEAP_MB=1024 ...
 ```
 
-⚠️ **Not yet confirmed on a device** — this is a strong inference from the heap figure, not a
-measured failure. Trying it on a phone will settle it immediately.
+**Measured (2026-07-26):** a Release build at `GX_HEAP_MB=1024` compiles to the same 8.57 MB
+wasm, requests exactly 1 GiB of fixed shared memory, and **boots successfully** — heap allocated,
+`preRun` run, BYO assets mounted (`DIST=… byo-mount-test.mjs`, 3/3). So the engine itself is fine
+at 1 GB. The blocker is confined to **asset delivery**, nothing else.
+
+### Why the obvious fix is not obvious
+
+Neither easy route is clearly open, so this needs investigation before implementation:
+
+- **Custom OPFS-backed FS backend** (reads go straight to disk, no RAM copy) — OPFS *synchronous*
+  access handles exist only on workers, but under `PROXY_TO_PTHREAD` the engine's FS operations
+  are proxied to the **main thread** (the same queue behind the `.scb` early-init hang). Sync OPFS
+  handles are unavailable there. ⚠️ Reasoned from the proxy model, not yet tested.
+- **`FS.createLazyFile`** (sync XHR range requests, fetch-on-read) — plausible for the
+  HTTP-hosted bundle since the engine runs on a worker, but it does not help the BYO path at all,
+  and fetched chunks still accumulate in RAM.
+- **Smaller mobile archive subset** — no architecture risk, just a smaller game. The pragmatic
+  first step: measure how small the archive set can get and still boot a skirmish.
+
+⚠️ Still not confirmed on a real device; the 1 GB result above only shows the engine starts.
 
 ---
 
