@@ -17,7 +17,12 @@ import { fileURLToPath } from 'node:url';
 import { gameHtml } from '../web/game-html.mjs';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
-const bd = join(repo, 'build', 'wasm-engine', 'GeneralsMD');
+// GX_BUILD_DIR selects the build tree. A real deployment wants a RELEASE tree: a Debug wasm is
+// roughly an order of magnitude larger, and with BYO-assets removing the game data it is now the
+// dominant part of the download.
+//   BUILD_TYPE=Release scripts/build-engine.sh z_generals
+//   GX_BUILD_DIR=build/wasm-engine-release BYO=1 node scripts/build-static.mjs
+const bd = join(repo, process.env.GX_BUILD_DIR || join('build', 'wasm-engine'), 'GeneralsMD');
 const out = join(repo, 'dist', 'GeneralsMD');
 
 if (!existsSync(join(bd, 'GeneralsXZH.js'))) {
@@ -48,6 +53,23 @@ for (const f of ['netbridge.js', 'signaling.js', 'lobby.js'])
 // Engine outputs (always).
 for (const f of ['GeneralsXZH.js', 'GeneralsXZH.wasm'])
   copyFileSync(join(bd, f), join(out, f));
+
+// Guard against shipping a Debug engine. This is not hypothetical — every deployment before
+// this check used one, because build-engine.sh hardcoded Debug and nothing said so. A Debug
+// wasm is ~74 MB (23 MB gzipped) against ~8.6 MB (3.1 MB gzipped) for Release, and it also runs
+// at roughly half the frame rate. With BYO-assets removing the game data, the engine IS the
+// download, so this is the single biggest lever on it.
+{
+  const wasmMB = statSync(join(out, 'GeneralsXZH.wasm')).size / 1048576;
+  if (wasmMB > 20) {
+    console.warn(`\n  !  GeneralsXZH.wasm is ${wasmMB.toFixed(1)} MB — that is a DEBUG build.`);
+    console.warn('  !  For a real deployment build Release instead (~8.6 MB, ~3.1 MB gzipped, 2x the FPS):');
+    console.warn('  !    BUILD_TYPE=Release scripts/build-engine.sh z_generals');
+    console.warn('  !    GX_BUILD_DIR=build/wasm-engine-release BYO=1 node scripts/build-static.mjs\n');
+  } else {
+    console.log(`engine: ${wasmMB.toFixed(1)} MB wasm (Release)`);
+  }
+}
 
 if (byo) {
   copyFileSync(join(repo, 'web', 'byo-assets.js'), join(out, 'byo-assets.js'));

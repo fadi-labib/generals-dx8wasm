@@ -11,7 +11,9 @@ import { attachLocalBroker } from '../web-mp/local-broker.mjs';
 import { gameHtml } from '../web/game-html.mjs';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
-const bd = join(repo, 'build', 'wasm-engine', 'GeneralsMD');
+// GX_BUILD_DIR points at a build tree root, so a Release build can be served without
+// disturbing the Debug one: GX_BUILD_DIR=build/wasm-engine-release node scripts/serve-game.mjs
+const bd = join(repo, process.env.GX_BUILD_DIR || join('build', 'wasm-engine'), 'GeneralsMD');
 // PORT: starting port (default 8100). HOST: bind address (default 127.0.0.1; use 0.0.0.0 to
 // let other machines on your LAN reach it for cross-machine multiplayer). AUTO_PORT=1: if the
 // port is busy, try the next one instead of failing (handy when a stale server is lingering).
