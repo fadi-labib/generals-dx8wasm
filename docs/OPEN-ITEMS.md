@@ -83,6 +83,28 @@ Two lessons worth keeping:
 
 ---
 
+## 1b. Lifecycle: backgrounding a tab
+
+- ✅ **WebGL context loss is now detected** (`platform::present()` via `cmake/dx8.cmake`'s
+  generated seam). Mobile browsers revoke the context routinely once a tab has been
+  backgrounded; every GL call afterwards is a silent no-op, so the game kept running and
+  "rendering" into nothing — a black canvas with no diagnostic, almost certainly the old
+  *render-loop-dies-on-background* report. It cannot be recovered transparently (that means
+  re-uploading every texture, buffer and shader, and there is no device-reset path), so the
+  page now explains it and offers a reload. `web-runtime/glloss-test.mjs`.
+- ⚠️ **No sim/render pause while hidden.** The iOS/Android ports pause explicitly on
+  `DID_ENTER_BACKGROUND`. On the web, `requestAnimationFrame` stops when the tab hides, so the
+  loop halts on its own and the fixed-timestep accumulator is clamped to one frame
+  (`GameEngine.cpp` `canUpdateRegularGameLogic`) — no catch-up burst. So this is likely
+  unnecessary; it is listed because it has not been *tested*, particularly its interaction
+  with a live multiplayer match (lockstep peers keep sending while you are hidden).
+- ⚠️ **`emscripten_proxy_async failed` abort** under rapid focus/tab churn — DOM UI events
+  proxy their callback to the engine pthread. Previously written off as test-rig pressure
+  (several 3.5 GB instances at once); worth revisiting now that touch dispatches synthetic DOM
+  events and phones background constantly.
+
+---
+
 ## 2. Genuinely missing — not built ❌
 
 ### Mobile / touch controls (part of task #26)
@@ -174,6 +196,7 @@ Two lessons worth keeping:
 | `web-runtime/mp-mesh-n.mjs` | N-player mesh, broadcast, joiner↔joiner unicast, drop/rejoin |
 | `web-runtime/byo-mount-test.mjs` | BYO stored install mounts from OPFS into the engine FS |
 | `web-runtime/touch-test.mjs` | touch gestures map to the right mouse/wheel/key events |
+| `web-runtime/glloss-test.mjs` | WebGL context loss is detected and surfaced, not silently black |
 | `web-runtime/mp-2p.mjs` | 2-player match through the real lobby GUI |
 | `web-runtime/video-test.mjs` | Bink decode + render (parked feature) |
 | `scripts/cap-shot.mjs` | real-GPU screenshot + console capture |

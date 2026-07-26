@@ -88,6 +88,31 @@ canvas{display:block;width:100vw;height:100vh;background:#000;outline:none;
     window.addEventListener(ev, resume, { capture:true });
   });
 })();
+// WebGL context loss. Browsers may revoke the context at any time, and mobile browsers do it
+// routinely when a tab is backgrounded. The engine cannot recover on this path (restoring means
+// re-uploading every texture, buffer and shader, and there is no device-reset route), so the
+// SDK stops presenting and calls this — see platform::present() in dx8wasm. Without it the game
+// keeps running while drawing into nothing: a black canvas with no explanation, which reads as
+// a crash. Say what happened and offer the one action that works.
+window.gxContextLost = function(){
+  if (document.getElementById('gxlost')) return;
+  var d = document.createElement('div');
+  d.id = 'gxlost';
+  d.style.cssText = 'position:fixed;inset:0;z-index:80;background:rgba(8,12,22,.92);color:#dfe6f2;'+
+    'display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;'+
+    'font:15px/1.6 system-ui,sans-serif;padding:24px';
+  d.innerHTML = '<h2 style="margin:0 0 8px">Graphics context lost</h2>'+
+    '<p style="max-width:460px;opacity:.85;margin:0">The browser revoked the WebGL context — this '+
+    'usually happens after the tab has been in the background, or when the GPU driver resets. '+
+    'The game cannot restore its graphics resources, so it needs to reload.</p>'+
+    '<button id="gxlostr" style="margin-top:16px;padding:10px 18px;font:15px system-ui;cursor:pointer;'+
+    'border-radius:8px;border:1px solid #3a6;background:#1c6;color:#032">Reload</button>'+
+    '<p style="margin-top:10px;opacity:.6;font-size:13px">Saved games and replays are kept.</p>';
+  document.body.appendChild(d);
+  d.querySelector('#gxlostr').onclick = function(){ location.reload(); };
+  // Flush player data first: a lost context often precedes the tab being discarded outright.
+  try { if (typeof gxFlushUserData === 'function') gxFlushUserData(); } catch(e){}
+};
 // Browser input capture for the game canvas. (1) Suppress the context menu so a
 // RIGHT-click reaches SDL as SDL_BUTTON_RIGHT -> GWM_RIGHT_DOWN: this is the engine's
 // default radar-recenter gesture (LeftHUDInput) and every RTS right-click command;
