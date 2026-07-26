@@ -24,6 +24,10 @@ const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 //   GX_BUILD_DIR=build/wasm-engine-release BYO=1 node scripts/build-static.mjs
 const bd = join(repo, process.env.GX_BUILD_DIR || join('build', 'wasm-engine'), 'GeneralsMD');
 const out = join(repo, 'dist', 'GeneralsMD');
+// Asset bundles are build-type independent and are packed into the default tree, so resolve them
+// there when the selected tree lacks them — no second multi-GB copy needed for a Release build.
+const bdFallback = join(repo, 'build', 'wasm-engine', 'GeneralsMD');
+const asset = (f) => (existsSync(join(bd, f)) ? join(bd, f) : join(bdFallback, f));
 
 if (!existsSync(join(bd, 'GeneralsXZH.js'))) {
   console.error('build not found - run scripts/build-engine.sh z_generals first'); process.exit(1);
@@ -83,16 +87,16 @@ if (byo) {
   copyFileSync(join(repo, 'web', 'byo-assets.js'), join(out, 'byo-assets.js'));
   console.log('BYO build — no game data shipped; players import their own Zero Hour folder on first run.');
 } else {
-  copyFileSync(join(bd, 'assets.js'), join(out, 'assets.js'));
+  copyFileSync(asset('assets.js'), join(out, 'assets.js'));
   // Mouse-cursor bundle (small; the page loads cursors.js alongside assets.js).
   for (const f of ['cursors.js', 'cursors.data'])
-    if (existsSync(join(bd, f))) copyFileSync(join(bd, f), join(out, f));
+    if (existsSync(asset(f))) copyFileSync(asset(f), join(out, f));
   // Asset bundle: by default SYMLINK the multi-GB data, because copying it doubles disk use
   // and the common case is testing dist/ locally. A symlinked dist/ is NOT deployable — most
   // upload tools (rsync without -L, `gh-pages`, object-storage CLIs) either skip the link or
   // upload a few bytes of path text, and the site then 404s on boot with no obvious cause.
   // COPY_ASSETS=1 materialises the real file so dist/ can be uploaded as-is.
-  const dataSrc = join(bd, 'assets.data');
+  const dataSrc = asset('assets.data');
   if (existsSync(dataSrc)) {
     const gb = (statSync(dataSrc).size / 1e9).toFixed(2);
     if (process.env.COPY_ASSETS) {

@@ -14,6 +14,11 @@ const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 // GX_BUILD_DIR points at a build tree root, so a Release build can be served without
 // disturbing the Debug one: GX_BUILD_DIR=build/wasm-engine-release node scripts/serve-game.mjs
 const bd = join(repo, process.env.GX_BUILD_DIR || join('build', 'wasm-engine'), 'GeneralsMD');
+// Asset bundles (assets.{js,data}, cursors.{js,data}) are produced by pack-assets.sh into the
+// default tree and are build-type independent — the same ~2 GB works for Debug and Release. So
+// fall back to the default tree for anything the selected one lacks, rather than making you pack
+// a second multi-GB copy (or hand-symlink it) just to serve a Release build.
+const bdFallback = join(repo, 'build', 'wasm-engine', 'GeneralsMD');
 // PORT: starting port (default 8100). HOST: bind address (default 127.0.0.1; use 0.0.0.0 to
 // let other machines on your LAN reach it for cross-machine multiplayer). AUTO_PORT=1: if the
 // port is busy, try the next one instead of failing (handy when a stale server is lingering).
@@ -24,7 +29,8 @@ const displayHost = host === '0.0.0.0' ? '127.0.0.1' : host;
 const MIME = { '.js': 'text/javascript', '.wasm': 'application/wasm', '.html': 'text/html', '.data': 'application/octet-stream' };
 
 if (!existsSync(join(bd, 'GeneralsXZH.js'))) { console.error('build not found - run scripts/build-engine.sh z_generals'); process.exit(1); }
-if (!existsSync(join(bd, 'assets.js'))) console.warn('assets.js missing - run scripts/pack-assets.sh (menu needs game data)');
+if (!existsSync(join(bd, 'assets.js')) && !existsSync(join(bdFallback, 'assets.js')))
+  console.warn('assets.js missing - run scripts/pack-assets.sh (menu needs game data)');
 
 // Optional: launch straight into a skirmish instead of the menu.
 //   MAP='Maps\Alpine Assault.map' node scripts/serve-game.mjs
@@ -69,8 +75,13 @@ const server = createServer((q, s) => {
     s.writeHead(200, { 'Content-Type': 'text/javascript', 'Content-Length': ust.size });
     createReadStream(uf).pipe(s); return;
   }
-  const f = join(bd, p);
-  let st; try { st = statSync(f); } catch { s.writeHead(404).end(); return; }
+  let f = join(bd, p);
+  let st; try { st = statSync(f); } catch { st = null; }
+  if (!st && bd !== bdFallback) {           // asset bundles live in the default tree
+    f = join(bdFallback, p);
+    try { st = statSync(f); } catch { st = null; }
+  }
+  if (!st) { s.writeHead(404).end(); return; }
   const ext = f.slice(f.lastIndexOf('.'));
   // The engine build outputs (.js/.wasm) change on every rebuild — never cache them, or a
   // reload silently serves the stale build (this bit us: a new build looked "not applied"
