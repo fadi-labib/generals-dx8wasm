@@ -73,3 +73,36 @@ for reliability at scale.
 - BYO-assets loader — **done, opt-in** (parent `b9d7d1f`); first-run UI + isolation verified
   headless; the folder-pick → OPFS → boot path needs a real game folder to verify end to end.
 - Remaining F polish: smaller "lite" download profile, touch controls.
+
+---
+
+## The skirmish-only build
+
+A lean variant where **skirmish is the whole game**. Nothing a player can click leads somewhere
+unfinished, and it needs none of the ~282 MB cinematic reel.
+
+```bash
+BUILD_TYPE=Release scripts/build-engine.sh z_generals
+SKIRMISH_ONLY=1 GX_BUILD_DIR=build/wasm-engine-release BYO=1 node scripts/build-static.mjs
+```
+
+| | |
+|---|---|
+| **Kept** | Skirmish (147 maps, all factions, `-aidifficulty`), Multiplayer (LAN over WebRTC), Options, Credits, Exit |
+| **Hidden** | Campaign (faction picks + continue/save rows), Generals Challenge, Load Game, Replays, WorldBuilder, Online (GameSpy) |
+| **Forced off** | Intro logo, sizzle reel, mission cinematics |
+
+**Why LAN stays.** In Generals, multiplayer *is* skirmish — the same maps and the same
+game-options menu, with human opponents instead of AI. Campaign is the mode that genuinely
+differs, and the one whose mission-to-mission progression is unverified. To drop LAN as well,
+hide `buttonMultiPlayer` alongside the others in `MainMenuInit`/`MainMenuUpdate`.
+
+For local testing without a static build:
+
+```bash
+GX_BUILD_DIR=build/wasm-engine-release EXTRA='-skirmishonly' node scripts/serve-game.mjs
+```
+
+Verified by real-GPU capture: `SOLO PLAY / MULTIPLAYER / OPTIONS / CREDITS / EXIT GAME`, evenly
+spaced with no gap where Load was. The submenu contents are reasoned, not captured — synthetic
+clicks hover but do not activate SDL buttons.

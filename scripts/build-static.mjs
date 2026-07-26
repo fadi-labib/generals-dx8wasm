@@ -34,12 +34,20 @@ if (!existsSync(join(bd, 'GeneralsXZH.js'))) {
 // stored in OPFS). Default: bundle the packed assets (assets.js + assets.data) as usual.
 const byo = !!process.env.BYO;
 
+// SKIRMISH_ONLY=1 bakes the lean variant into the page: skirmish is the whole game. Campaign,
+// Generals Challenge, Load Game and Replays are hidden and cinematics are forced off, leaving
+// Skirmish, Multiplayer (LAN), Options, Credits and Exit. Nothing a player can click leads
+// somewhere unfinished. See parseSkirmishOnly in CommandLine.cpp for what each part covers.
+//   SKIRMISH_ONLY=1 GX_BUILD_DIR=build/wasm-engine-release BYO=1 node scripts/build-static.mjs
+const engineArgs = process.env.SKIRMISH_ONLY ? ['-skirmishonly'] : [];
+if (engineArgs.length) console.log(`engine args: ${engineArgs.join(' ')}`);
+
 rmSync(join(repo, 'dist'), { recursive: true, force: true });
 mkdirSync(join(out, 'mp'), { recursive: true });
 
 // Static page: MP scripts under a copied mp/ dir, public-broker fallback, COI service worker.
 writeFileSync(join(out, 'index.html'),
-  gameHtml({ arguments: [], mpPrefix: 'mp/', localBroker: false, coiServiceWorker: true, byoAssets: byo }));
+  gameHtml({ arguments: engineArgs, mpPrefix: 'mp/', localBroker: false, coiServiceWorker: true, byoAssets: byo }));
 
 copyFileSync(join(repo, 'web', 'coi-serviceworker.js'), join(out, 'coi-serviceworker.js'));
 // Persistent user data (saves, replays, options) — IDBFS mount at /gxuser. Needed in both the
