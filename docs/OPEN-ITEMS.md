@@ -12,6 +12,30 @@ verify. Update this file as items close; it is the single source of truth for "w
 
 ## 0. Recently resolved (context — remove once stale)
 
+- ✅ **Detail = High blanked the whole UI on the next boot** (found by user play-testing
+  2026-07-28, root-caused and fixed the same session). Setting Detail to High in Options and
+  reloading came back to an animating 3D backdrop with **no menu at all** — no buttons, no
+  logo, no FPS text, not even the pillarbox frame. Root cause was in **dx8wasm**, not the game:
+  `IDirect3DDevice8::GetRenderState` was a stub that always reported `0`. Generals' stencil-shadow
+  pass brackets itself with `GetRenderState(D3DRS_COLORWRITEENABLE, &old)` → `Set(…, 0)` →
+  `Set(…, old)` (`W3DVolumetricShadow.cpp:3499`/`3618`), so the "restore" restored **zero** and
+  colour writes stayed off for the rest of the frame. The 3D scene is drawn *before* the shadow
+  pass and the entire 2D UI *after* it — hence backdrop yes, UI no. Each frame recovered because
+  `DX8Wrapper::Pillarbox_End()` forces `COLORWRITEENABLE = 0xF` when compositing, which is why it
+  read as "UI missing" rather than "black screen". Fixed by mirroring every `SetRenderState` value
+  and answering `GetRenderState` from it (dx8wasm `runtime/d3d8webgl/device.cpp`, covered by
+  `runtime/test/render_state_smoke.cpp` scene 4).
+  - **Only reachable via High** because that is the one preset that sets `UseShadowVolumes=Yes`
+    (`GameLOD.ini`); everything else High changes vs Medium is a particle cap and tank-track
+    timings. And only reachable *at all* since `Options.ini` started persisting — the game writes
+    `StaticGameLOD = Low` itself, so `applyStaticLODLevel` never ran with shadows on before.
+  - **Lesson: a `Get*` stub that returns a plausible-looking `0` is worse than one that fails.**
+    `CreateRenderTarget` returning `D3DERR_INVALIDCALL` gets noticed; a silent `0` gets *restored*.
+    `GetTextureStageState` is still such a stub — no engine caller today, but the same trap.
+  - **Method note:** reproduced headlessly with no menu clicking by seeding
+    `/gxuser/Options.ini` through `Module.FS` and reloading — the setting *is* the whole input to
+    the boot path, so the un-clickable menu was never actually needed to test it.
+
 - ✅ **Persistent user data** — saved games, replays, `options.ini` and user maps now survive a
   reload. Root cause of *three* separate-looking backlog items: `getSaveDirectory()`,
   `getReplayDir()` and `UserPreferences` all derive from `getPath_UserData()`, which on wasm fell
@@ -47,7 +71,7 @@ cannot verify them (no audio out, can't sit through movies, can't activate SDL m
 | Item | Where | How to verify | Risk |
 |---|---|---|---|
 | ⏸️ **Bink/FFmpeg cinematics** | `FFmpegVideoPlayer.cpp` (real); decode+render **verified headless** via `web-runtime/video-test.mjs` | Confirm in a live tab (headless already passed) | Parked — **user: "videos not important for now"** |
-| ⚠️ **Options menu** | engine shell menus; `options.ini` now persists via `/gxuser` | Open Options, change a setting, reload — does it stick? | Low — storage is fixed, only the UI is unverified |
+| ✅ **Options menu** | engine shell menus; `Options.ini` persists via `/gxuser` | `web-runtime/options-lod-test.mjs` (see §0) | Resolved — persistence verified; found and fixed the Detail=High blanking bug |
 | ✅ **Campaign / single-player missions** | `-campaign` flag; USA01 verified end-to-end | see the note below | Resolved — was a doubled map path, not campaign |
 | ⚠️ **Save / load UI** | storage fixed (`/gxuser` IDBFS, flush on save); the menus themselves are unexercised | Save mid-skirmish, reload the page, load it back | Low-medium — writes persist, the UI path is untested |
 | ⚠️ **Replay menu UI** | recording + persistence verified; `ReplayMenu.cpp` never driven on wasm | Play a match, open Replay from the menu, play it back | Low-medium — same shape as save/load |
@@ -291,6 +315,7 @@ videos saves essentially nothing.
 | Harness | Proves |
 |---|---|
 | `web-runtime/user-data-test.mjs` | saves/replays/options survive a reload (write → flush → reload → read) |
+| `web-runtime/options-lod-test.mjs` | a persisted detail level boots to a drawn menu (`none`/`Low`/`Medium`/`High`) |
 | `web-runtime/mp-mesh-n.mjs` | N-player mesh, broadcast, joiner↔joiner unicast, drop/rejoin |
 | `web-runtime/byo-mount-test.mjs` | BYO stored install mounts from OPFS into the engine FS |
 | `web-runtime/touch-test.mjs` | touch gestures map to the right mouse/wheel/key events |
