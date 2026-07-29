@@ -35,6 +35,24 @@ verify. Update this file as items close; it is the single source of truth for "w
   - **Method note:** reproduced headlessly with no menu clicking by seeding
     `/gxuser/Options.ini` through `Module.FS` and reloading — the setting *is* the whole input to
     the boot path, so the un-clickable menu was never actually needed to test it.
+  - **Follow-up audit (2026-07-29): every other lying stub in dx8wasm was hunted down and fixed**
+    upstream (dx8wasm `aeddc36..`, plan in `dx8wasm/docs/superpowers/plans/2026-07-29-honest-stubs.md`).
+    The rule now documented in `dx8wasm/docs/SDK_REFERENCE.md` ("Stubs fail loudly"): a `Get*` for
+    tracked state answers from it; anything unimplemented returns `D3DERR_INVALIDCALL`; capability
+    queries derive from the same predicate the implementation enforces. What that turned up:
+    - `CheckDeviceFormat`/`CheckDeviceType`/`CheckDeviceMultiSampleType`/`CheckDepthStencilMatch`
+      returned `D3D_OK` for **everything**, and `dx8caps.cpp:717/749/793` builds WW3D's entire
+      supported-format table from them — so the engine believed every texture format worked and
+      only found out at upload. This is the machinery behind two already-shipped bugs (blocky
+      textures, A4R4G4B4 alpha loss). Now answered from the texture path's own predicate.
+    - `GetAdapterIdentifier` wrote nothing, so `DX8Caps` classified the GPU as an unknown card —
+      part of why GameLOD settles on `Low` and the shadow path had never run.
+    - `GetTextureStageState` was the identical `→ 0` defect, one call site from being live.
+    - Unhandled *stage states* were silently dropped while render states were reported, so
+      `CONFORMANCE.md` could not see that gap.
+    - `dx8wasm_has_cap` denied stencil, which is fully implemented — the reverse lie.
+    Verified no regression on a real GPU: menu (51 FPS) and an Alpine Assault skirmish (60 FPS,
+    textured terrain, full HUD) both clean after rebuilding the Release engine.
 
 - ✅ **Persistent user data** — saved games, replays, `options.ini` and user maps now survive a
   reload. Root cause of *three* separate-looking backlog items: `getSaveDirectory()`,
