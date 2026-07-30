@@ -124,8 +124,63 @@ the first tap specifically, not only a tap in steady state.
 One case may not be purely a test-rig concern: a touch tap is *also* a teleporting pointer —
 it has no motion trail before contact, just like the CDP-synthesized click. Whether real
 touch input hits the same wall on wasm, and if so whether that pushes the fix back into the
-engine, is answered in Task 8's touch-tap investigation. *(Placeholder — fill in once Task 8
-lands.)*
+engine, is answered in Task 8's touch-tap investigation below.
+
+## Does this affect real users? Task 8's touch-tap findings
+
+`web-runtime/touch-gadget-test.mjs` drives real `Input.dispatchTouchEvent` taps (not
+`clickAt()`, which sends mouse events directly and would bypass `web/touch-controls.js`, the
+layer this needs to exercise) at `web/touch-controls.js` running with `?touch=1`, on the same
+1280x800 real-GPU capture as the mouse gate. Two questions, two separate results:
+
+**Is the first tap of a session eaten, the way the first mouse click is?** No. The very first
+synthetic input event of a fresh session — a tap directly on the main menu's OPTIONS button,
+no priming tap, no warm-up — opened the Options screen on every run (verified 4 times across
+the runs below, including before and after an unrelated `touch-controls.js` experiment). This
+contradicts the mouse-path finding above, where even 450ms of stationary hover before a click
+did not save the *first* click of a session. Whatever eats the first mouse click, it does not
+eat the first tap. A plausible reason, not verified: a tap already carries a `mousemove` sent
+at finger-down (`touch-controls.js`'s hover-before-click design, unrelated to this defect) that
+a bare CDP `Input.dispatchMouseEvent` press/release pair does not, so the "session's first
+input" the eaten-click mechanism sees may already be that move, not the click. This was not
+instrumented further — the practical answer for mobile users is what matters, and it is
+"no defect": a real user's first tap on a real button works.
+
+**Does a subsequent tap on a different push button work?** Yes. After the OPTIONS tap, a tap
+on the Options screen's ACCEPT button reliably saved the file (verified via keys that only
+`OptionsMenu`'s Accept handler writes — `ScrollFactor`, `TextureFilter`, `MusicVolume`,
+`Gamma` — appearing in `Options.ini` where the seeded file had none). Two different push
+buttons, two different taps, both activated on their first attempt, no nudge required in
+`touch-controls.js`.
+
+**A separate, NEW finding: a check box never registers a tap at all.** The Options screen's
+"Alternate Mouse Setup" check box (`UseAlternateMouse`, the same gadget the mouse gate flips)
+did not toggle in any of 4 attempts, including two `touch-controls.js` experiments:
+
+| Attempt | Result |
+|---|---|
+| Single hover move at finger-down (shipped code, unmodified) | check box stays unchecked, no visible hover |
+| Same-tick two-motion nudge added before the click (mirrors `moveTo()`, no delay between events) | check box stays unchecked, no visible hover |
+| Timed two-motion nudge (40ms between events, 60ms press/release hold — mirrors `moveTo()`+`clickAt()`'s actual timing) | check box's label lights up (HILITED/hover fires) but the box still does not check |
+
+The third attempt is the interesting one: it reproduces exactly the classic symptom this
+document opens with — "the button highlighted... but never activated" — on a check box
+instead of a push button, and a timed nudge (which reliably fixes that symptom for the mouse
+path) does not fix it here. Both nudge variants were reverted; neither helped, and the
+untimed one plus the extra latency of the timed one were pure downside once that was clear.
+Meanwhile the exact same JS tap-commit code path (`mousedown`+`mouseup` at the touch point)
+reliably activates push buttons at two different coordinates in the same session. The
+mechanism is therefore very unlikely to be JS-side: `touch-controls.js` sends
+indistinguishable events regardless of which gadget sits under the coordinate, so a
+per-gadget-type difference in outcome points at the engine's check-box-specific input
+handling (`GadgetCheckBoxInput`, by analogy with `GadgetPushButtonInput`'s role in the mouse
+defect above), not at anything a page-side script can fix. This is UNRESOLVED and is a
+candidate for its own `docs/OPEN-ITEMS.md` row — if real, it means check boxes (and possibly
+other non-push-button gadgets) may be untappable on real touchscreens, which is a live mobile
+UX defect distinct from the first-click question this section otherwise answers cleanly.
+
+Related: Task 8's test and report,
+`.superpowers/sdd/2026-07-30-telemetry-and-verification-program/task-8-report.md`.
 
 ## Method note: worker-thread logging is invisible to the page console
 
@@ -154,4 +209,6 @@ that API rather than hand-rolling another `MAIN_THREAD_EM_ASM` call.
   `SDL3GameEngine.cpp`) has been removed from the engine tree; the diagnosis is preserved
   here instead of in the diff.
 - Task 6: the reusable `clickAt()` helper that applies the two-motion-event nudge.
-- Task 8: whether a real touch tap hits the same wall.
+- Task 8: whether a real touch tap hits the same wall — see "Does this affect real users?
+  Task 8's touch-tap findings" above. First tap: not eaten. Subsequent push-button tap:
+  works. Check box tap: never registers, cause unresolved, distinct from the mouse defect.
