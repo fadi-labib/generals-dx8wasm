@@ -83,16 +83,20 @@ verify. Update this file as items close; it is the single source of truth for "w
 
 ## 1. Untested — real code exists, never confirmed in a live tab ⚠️
 
-These are indistinguishable from "missing" until a human checks. Headless capture structurally
-cannot verify them (no audio out, can't sit through movies, can't activate SDL menu buttons).
+These are indistinguishable from "missing" until a human checks. Headless capture cannot verify
+audio out or sit through movies. It *can* now activate SDL menu buttons —
+`web-runtime/options-roundtrip-test.mjs` drives Main Menu -> Options -> toggle -> Back entirely
+via CDP-synthesized clicks (see `docs/INPUT-WALL-wasm.md` and the "Test harnesses" table below) —
+so that is no longer a structural limit on what can be checked headlessly, only on which screens
+have been wired up yet.
 
 | Item | Where | How to verify | Risk |
 |---|---|---|---|
 | ⏸️ **Bink/FFmpeg cinematics** | `FFmpegVideoPlayer.cpp` (real); decode+render **verified headless** via `web-runtime/video-test.mjs` | Confirm in a live tab (headless already passed) | Parked — **user: "videos not important for now"** |
-| ✅ **Options menu** | engine shell menus; `Options.ini` persists via `/gxuser` | `web-runtime/options-lod-test.mjs` (see §0) | Resolved — persistence verified; found and fixed the Detail=High blanking bug |
+| ✅ **Options menu** | engine shell menus; `Options.ini` persists via `/gxuser` | `web-runtime/options-lod-test.mjs` (persistence), `web-runtime/options-roundtrip-test.mjs` (the menu click path itself, end to end) | Resolved — persistence verified; found and fixed the Detail=High blanking bug; the click path is now driven, not just seeded |
 | ✅ **Campaign / single-player missions** | `-campaign` flag; USA01 verified end-to-end | see the note below | Resolved — was a doubled map path, not campaign |
-| ⚠️ **Save / load UI** | storage fixed (`/gxuser` IDBFS, flush on save); the menus themselves are unexercised | Save mid-skirmish, reload the page, load it back | Low-medium — writes persist, the UI path is untested |
-| ⚠️ **Replay menu UI** | recording + persistence verified; `ReplayMenu.cpp` never driven on wasm | Play a match, open Replay from the menu, play it back | Low-medium — same shape as save/load |
+| ⚠️🔧 **Save / load UI** | storage fixed (`/gxuser` IDBFS, flush on save); now drivable — `options-roundtrip-test.mjs` proves the click path into a shell submenu works, the same recipe applies to Save/Load's menu buttons | Extend `options-roundtrip-test.mjs`'s pattern to the Save/Load buttons | Low-medium — writes persist and the input wall is down; only the specific click sequence is unwritten |
+| ⚠️🔧 **Replay menu UI** | recording + persistence verified; `ReplayMenu.cpp` never driven on wasm; now drivable by the same recipe as Save/Load | Extend `options-roundtrip-test.mjs`'s pattern to the Replay menu buttons | Low-medium — same shape as save/load |
 
 ### Campaign: ✅ works (task #27)
 
@@ -334,6 +338,7 @@ videos saves essentially nothing.
 |---|---|
 | `web-runtime/user-data-test.mjs` | saves/replays/options survive a reload (write → flush → reload → read) |
 | `web-runtime/options-lod-test.mjs` | a persisted detail level boots to a drawn menu (`none`/`Low`/`Medium`/`High`) |
+| `web-runtime/options-roundtrip-test.mjs` | Main Menu -> Options -> toggle a setting -> Back works end to end via synthetic clicks, asserted from `Options.ini` |
 | `web-runtime/mp-mesh-n.mjs` | N-player mesh, broadcast, joiner↔joiner unicast, drop/rejoin |
 | `web-runtime/byo-mount-test.mjs` | BYO stored install mounts from OPFS into the engine FS |
 | `web-runtime/touch-test.mjs` | touch gestures map to the right mouse/wheel/key events |
