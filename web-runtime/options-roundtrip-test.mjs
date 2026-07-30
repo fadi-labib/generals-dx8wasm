@@ -7,6 +7,12 @@
 // much stronger assertion than pixels, and it reuses the persistence path verified by
 // the /gxuser IDBFS work (see docs/OPEN-ITEMS.md §0, "Persistent user data").
 //
+// The oracle is deliberately narrow. The Accept handler rewrites a large batch of
+// unrelated keys unconditionally on every save (OptionsMenu.cpp:555-700), so "the blob
+// changed" proves only that ACCEPT ran. What proves the *checkbox* was activated is
+// UseAlternateMouse flipping — a check box is a different gadget type from a push button,
+// with a different input path, so it can regress while ACCEPT still works.
+//
 // Usage:
 //   GX_BUILD_DIR=build/wasm-engine-release PORT=8152 node scripts/serve-game.mjs
 //   CAPGPU=1 node web-runtime/options-roundtrip-test.mjs http://127.0.0.1:8152/
@@ -23,117 +29,249 @@ const bootMs = Number(process.argv[3] || 90000);
 // /tmp/options-open.png from this session are the reference captures (Task 7 step 1).
 // Resolution-dependent — re-derive if the shell layout or window size ever changes.
 const OPTIONS_BUTTON = { x: 1029, y: 301 };  // main menu: "OPTIONS" row
-const TOGGLE         = { x: 266, y: 372 };   // Options screen: "Alternate Mouse Setup" checkbox
+const TOGGLE         = { x: 266, y: 372 };   // Options screen: "Alternate Mouse Setup" check box
 const BACK_BUTTON    = { x: 625, y: 645 };   // Options screen: "ACCEPT" (saves + returns to menu)
-// Empty canvas, not on any gadget — used only to absorb the session's first click (see below).
-const PRIME_POINT    = { x: 400, y: 500 };
+
+// The first synthetic click of a fresh CDP session is consumed wherever it lands; a
+// throwaway click absorbs it so the OPTIONS click below is click #2. The cause is not yet
+// known — hover-frame count and canvas focus were both tested and ruled out; see
+// docs/INPUT-WALL-wasm.md, "The first click of a session". Because the shell's own window
+// covers the whole canvas there is no point that is provably not a gadget, so instead of
+// trusting the coordinate, step 3 below *asserts* this click activated nothing. Bottom-left
+// backdrop: away from the menu panel (x > 850) and from the #mpbar DOM overlay (top right,
+// web/game-html.mjs), which would swallow the event before the canvas ever saw it.
+const PRIME_POINT    = { x: 8, y: 704 };
+
+// Region of the canvas the Options screen occupies, as fractions of canvas pixel size, so
+// the frame signals below are not dominated by the animated 3D backdrop outside it.
+const OPTIONS_REGION = { x0: 0.15, y0: 0.28, x1: 0.85, y1: 0.95 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Real GPU is a plan constraint: SwiftShader hides GPU-only bugs and runs ~5 FPS, which
+// also changes the input timing this test depends on. Refuse to silently downgrade.
+if (!process.env.CAPGPU && !process.env.GX_ALLOW_SWIFTSHADER) {
+  console.error('options-roundtrip-test.mjs: refusing to run without CAPGPU=1 — this gate ' +
+    'must be verified on a real GPU. Set GX_ALLOW_SWIFTSHADER=1 to override deliberately.');
+  process.exit(2);
+}
+
+// Read `key = value` out of an Options.ini blob. Returns null when the key is absent.
+function iniValue(blob, key) {
+  const m = String(blob).match(new RegExp(`^[ \\t]*${key}[ \\t]*=[ \\t]*(.*?)[ \\t]*$`, 'mi'));
+  return m ? m[1] : null;
+}
+
+const trunc = (s, n = 400) => (s.length > n ? s.slice(0, n) + `…(${s.length} bytes)` : s);
+
 async function main() {
   await withSession(url, async ({ send, sessionId, logs, screenshot }) => {
-    const evalJs = async (expression, awaitPromise = false) => {
-      const r = await send('Runtime.evaluate',
-        { expression, returnByValue: true, awaitPromise }, sessionId);
-      if (r?.exceptionDetails) return { error: r.exceptionDetails.text + ' ' +
-        (r.exceptionDetails.exception?.description || '') };
-      return { value: r?.result?.value };
-    };
+    let finalPng = null;
+    try {
+      const evalJs = async (expression, awaitPromise = false) => {
+        const r = await send('Runtime.evaluate',
+          { expression, returnByValue: true, awaitPromise }, sessionId);
+        if (r?.exceptionDetails) return { error: r.exceptionDetails.text + ' ' +
+          (r.exceptionDetails.exception?.description || '') };
+        return { value: r?.result?.value };
+      };
+      // Same as evalJs, but an in-page exception is a test failure rather than a silent
+      // undefined that turns into a nonsense assertion message.
+      const evalOk = async (label, expression) => {
+        const r = await evalJs(expression);
+        assert.ok(!r.error, `in-page evaluate failed (${label}): ${r.error}`);
+        return r.value;
+      };
 
-    // ---- 1. Wait for the menu -------------------------------------------------------
-    // No console "menu ready" marker exists yet (see the same gap noted in
-    // options-lod-test.mjs), and a bright-pixel proxy was tried and measured unreliable —
-    // the shell's own chrome is dim enough that "menu open" and "Options open" both
-    // measure under 1% bright pixels on this build, nowhere near a usable threshold. A
-    // fixed boot wait is what every other harness in this repo (cap-shot.mjs,
-    // options-lod-test.mjs) already relies on, and it is what was verified to work while
-    // deriving the coordinates below, so this test does the same rather than gate on a
-    // heuristic that was measured not to discriminate.
-    await sleep(bootMs);
+      // ---- 1. Wait for the menu ------------------------------------------------------
+      // No console "menu ready" marker exists yet (see the same gap noted in
+      // options-lod-test.mjs), and a bright-pixel proxy was tried and measured unreliable —
+      // the shell's own chrome is dim enough that "menu open" and "Options open" both
+      // measure under 1% bright pixels on this build, nowhere near a usable threshold. A
+      // fixed boot wait is what every other harness in this repo (cap-shot.mjs,
+      // options-lod-test.mjs) already relies on, and it is what was verified to work while
+      // deriving the coordinates below, so this test does the same rather than gate on a
+      // heuristic that was measured not to discriminate.
+      await sleep(bootMs);
 
-    // FS mount check (web/user-data.js installs gxFlushUserData once /gxuser is mounted).
-    let mounted = false;
-    for (let i = 0; i < 30; i++) {
-      const r = await evalJs(
-        "(typeof window.gxFlushUserData === 'function' && !!(window.Module && Module.FS))");
-      if (r.value === true) { mounted = true; break; }
+      // FS mount check (web/user-data.js installs gxFlushUserData once /gxuser is mounted).
+      let mounted = false;
+      for (let i = 0; i < 30; i++) {
+        const r = await evalJs(
+          "(typeof window.gxFlushUserData === 'function' && !!(window.Module && Module.FS))");
+        if (r.value === true) { mounted = true; break; }
+        await sleep(1000);
+      }
+      assert.ok(mounted, '/gxuser never mounted (gxFlushUserData or Module.FS absent)');
+
+      const readIni = async () => {
+        const r = await evalJs(`(() => { try {
+          return new TextDecoder().decode(Module.FS.readFile('/gxuser/Options.ini'));
+        } catch (e) { return null; } })()`);
+        return r.value ?? '';
+      };
+
+      const before = await readIni();
+      logs.push('[before] ' + JSON.stringify(before));
+      writeFileSync('/tmp/menu.png', await screenshot());
+
+      // ---- 2. Frame signals (supporting evidence, not the oracle) ----------------------
+      // Two measurements, both bounded to the Options region:
+      //   * how much the region changes between two frames (its animation rate), and
+      //   * how much it changed across a click.
+      // The animation rate is what discriminates: the main menu's region is the animated
+      // shell-map backdrop (measured 10.2-10.7% per 2.5 s on this build), while the Options
+      // screen is an opaque static panel (measured 0.44%). A plain "the frame changed"
+      // threshold does *not* discriminate — a click that only highlighted the button and
+      // never opened Options still measured 15.5-15.7% here, because the backdrop alone
+      // moves that much. So the check is "the backdrop stopped showing through", not
+      // "some pixels changed".
+      await evalOk('install sampler', `(() => {
+        const R = ${JSON.stringify(OPTIONS_REGION)};
+        window.__gxSample = () => {
+          const c = document.querySelector('canvas');
+          if (!c) throw new Error('no canvas element');
+          const sx = Math.round(c.width * R.x0), sy = Math.round(c.height * R.y0);
+          const sw = Math.round(c.width * (R.x1 - R.x0));
+          const sh = Math.round(c.height * (R.y1 - R.y0));
+          const g = document.createElement('canvas'); g.width = 160; g.height = 100;
+          const ctx = g.getContext('2d');
+          ctx.drawImage(c, sx, sy, sw, sh, 0, 0, 160, 100);
+          return ctx.getImageData(0, 0, 160, 100).data;
+        };
+        window.__gxDiffPct = (a, b) => {
+          let sum = 0;
+          for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
+          return +(100 * sum / (a.length * 255)).toFixed(2);
+        };
+        // Luminance spread: a blank/black region has ~0, so this catches "the baseline was
+        // trivial, therefore anything drawn later clears the threshold".
+        window.__gxStdDev = (d) => {
+          let n = 0, s = 0, s2 = 0;
+          for (let i = 0; i < d.length; i += 4) {
+            const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+            n++; s += y; s2 += y * y;
+          }
+          return +Math.sqrt(Math.max(0, s2 / n - (s / n) ** 2)).toFixed(2);
+        };
+        return true;
+      })()`);
+      // Sample twice, `gapMs` apart, and return the change between them. The menu baseline
+      // uses a longer gap than the later probes; that is safe because the backdrop's diff
+      // saturates well before 1.5 s (measured 12.6% over 1.5 s vs 10.9% over 2.5 s), so a
+      // shorter gap does not make a still-animating region look static.
+      const sampleWithRate = async (label, gapMs = 1500) => {
+        await evalOk(label + ' t0', '(window.__gxPrev = window.__gxSample(), true)');
+        await sleep(gapMs);
+        const rate = await evalOk(label + ' t1', `(() => {
+          window.__gxCur = window.__gxSample();
+          return window.__gxDiffPct(window.__gxCur, window.__gxPrev);
+        })()`);
+        return rate;
+      };
+
+      const menuRate = await sampleWithRate('menu', 2500);
+      const menuStdDev = await evalOk('menu stddev', '__gxStdDev(window.__gxCur)');
+      logs.push(`[menuAnimRatePct] ${menuRate} [menuStdDev] ${menuStdDev}`);
+      assert.ok(menuStdDev > 5,
+        `menu region is near-uniform (luma stddev ${menuStdDev} <= 5) — the frame signals ` +
+        `below would be meaningless; the shell probably never drew. See /tmp/menu.png`);
+      assert.ok(menuRate > 2,
+        `menu region is not animating (${menuRate}% per 2.5 s <= 2%) — the "backdrop stopped ` +
+        `showing through" check below relies on the menu backdrop being in motion, so it ` +
+        `would be vacuous. Either rendering stalled or the shell map is not playing.`);
+      const STATIC_MAX = menuRate / 3;   // "no longer the animated backdrop"
+
+      // ---- 3. Absorb the session's first click ----------------------------------------
+      await clickAt(send, sessionId, PRIME_POINT.x, PRIME_POINT.y);
+      await sleep(1200);
+      const primeRate = await sampleWithRate('prime');
+      logs.push(`[primeAnimRatePct] ${primeRate}`);
+      assert.ok(primeRate > STATIC_MAX,
+        `the throwaway priming click at (${PRIME_POINT.x},${PRIME_POINT.y}) appears to have ` +
+        `activated something: the region stopped animating (${primeRate}% <= ${STATIC_MAX}%), ` +
+        `which is what opening a static screen looks like. That coordinate is supposed to hit ` +
+        `no gadget — re-derive it. See /tmp/options-final.png`);
+
+      // ---- 4. Open Options ------------------------------------------------------------
+      // Keep the last menu frame so the magnitude of the change is on record too.
+      await evalOk('keep menu frame', '(window.__gxMenu = window.__gxCur, true)');
+      await clickAt(send, sessionId, OPTIONS_BUTTON.x, OPTIONS_BUTTON.y);
+      await sleep(2500);
+      writeFileSync('/tmp/options-open.png', await screenshot());
+
+      const openRate = await sampleWithRate('options');
+      const openDiff = await evalOk('options diff vs menu',
+        'window.__gxDiffPct(window.__gxCur, window.__gxMenu)');
+      logs.push(`[optionsAnimRatePct] ${openRate} [optionsDiffVsMenuPct] ${openDiff}`);
+      // Supporting signal only — the proof that Options opened is the Options.ini write below.
+      assert.ok(openRate <= STATIC_MAX,
+        `the OPTIONS click did not replace the animated backdrop with a static screen: the ` +
+        `region is still changing ${openRate}% per 1.5 s (menu backdrop measured ` +
+        `${menuRate}% per 2.5 s; expected <= ${STATIC_MAX}% once an opaque Options panel ` +
+        `covers it). A click that only highlights the button looks exactly like this. ` +
+        `See /tmp/menu.png and /tmp/options-open.png`);
+
+      // ---- 5. Change a setting and go Back --------------------------------------------
+      await clickAt(send, sessionId, TOGGLE.x, TOGGLE.y);
       await sleep(1000);
+      await clickAt(send, sessionId, BACK_BUTTON.x, BACK_BUTTON.y);
+      await sleep(2000);
+
+      // ---- 6. Assert the round trip from Options.ini, not from pixels ------------------
+      const after = await readIni();
+      logs.push('[after] ' + JSON.stringify(after));
+
+      // Weak check: ACCEPT ran at all. A total regression (input wall back up -> no Options
+      // screen -> no ACCEPT -> no write) shows up here.
+      assert.notEqual(after, before,
+        `Options.ini did not change — ACCEPT never saved, so the click sequence never ` +
+        `reached the Options screen.\n  before: ${trunc(before)}\n  after:  ${trunc(after)}`);
+
+      // Strong check: the *check box* was activated. Absent in `before` means the engine
+      // default, m_useAlternateMouse = FALSE (GlobalData.cpp:1083) -> "no".
+      const beforeAlt = iniValue(before, 'UseAlternateMouse') ?? 'no';
+      const afterAlt = iniValue(after, 'UseAlternateMouse');
+      logs.push(`[UseAlternateMouse] ${beforeAlt} -> ${afterAlt}`);
+      assert.ok(afterAlt === 'yes' || afterAlt === 'no',
+        `UseAlternateMouse missing or unparseable in the saved Options.ini ` +
+        `(got ${JSON.stringify(afterAlt)}); ACCEPT writes it on every save, so this means ` +
+        `the save did not come from the Options screen.\n  after: ${trunc(after)}`);
+      assert.notEqual(afterAlt, beforeAlt,
+        `the "Alternate Mouse Setup" check box did not toggle: UseAlternateMouse stayed ` +
+        `"${beforeAlt}" across ACCEPT. Other keys may well have changed — the Accept handler ` +
+        `rewrites them unconditionally — so this is a check-box-specific failure: either ` +
+        `TOGGLE (${TOGGLE.x},${TOGGLE.y}) drifted off the gadget, or check-box gadgets ` +
+        `stopped receiving synthetic clicks while push buttons still work.`);
+
+      // ---- 7. Telemetry ---------------------------------------------------------------
+      // GAP, deliberately not asserted: nothing in either repo publishes a record named
+      // "tel.dropped". dx8wasm_tel_dropped() (dx8wasm/runtime/telemetry/telemetry.cpp:163)
+      // is read only by dx8wasm/runtime/test/telemetry_smoke.cpp and never emitted into the
+      // NDJSON stream, so a "no dropped records" assertion here would be structurally
+      // unfailable — it would imply drop coverage that does not exist. Gate on the drop
+      // count once a producer actually publishes it.
+      const otelLines = logs.filter((l) => l.startsWith('[gxotel] '));
+
+      finalPng = await screenshot();
+      console.log(`options-roundtrip-test.mjs: PASS (menu -> Options -> toggle -> ACCEPT, ` +
+        `UseAlternateMouse ${beforeAlt}->${afterAlt}, animRate ${menuRate}%->${openRate}%, ` +
+        `otelLines=${otelLines.length})`);
+    } finally {
+      // Artifacts must survive a failure — on a red run these are the only evidence.
+      try {
+        writeFileSync('/tmp/options-roundtrip.log', logs.join('\n') + '\n');
+      } catch {}
+      try {
+        writeFileSync('/tmp/options-final.png', finalPng ?? await screenshot());
+      } catch {}
+      console.error('options-roundtrip-test.mjs: artifacts -> /tmp/options-roundtrip.log, ' +
+        '/tmp/menu.png, /tmp/options-open.png, /tmp/options-final.png');
     }
-    assert.ok(mounted, '/gxuser never mounted (gxFlushUserData or Module.FS absent)');
-
-    const readIni = async () => {
-      const r = await evalJs(`(() => { try {
-        return new TextDecoder().decode(Module.FS.readFile('/gxuser/Options.ini'));
-      } catch (e) { return null; } })()`);
-      return r.value ?? '';
-    };
-
-    const before = await readIni();
-    logs.push('[before] ' + JSON.stringify(before));
-
-    writeFileSync('/tmp/menu.png', await screenshot());
-    // Snapshot the menu frame in-page so the "Options really opened" check below can diff
-    // against it without shipping raw pixel buffers back over CDP.
-    await evalJs(`(() => {
-      const c = document.querySelector('canvas');
-      const g = document.createElement('canvas'); g.width = 160; g.height = 100;
-      g.getContext('2d').drawImage(c, 0, 0, 160, 100);
-      window.__gxMenuBaseline = g.getContext('2d').getImageData(0, 0, 160, 100).data;
-    })()`);
-
-    // ---- 2. Open Options --------------------------------------------------------------
-    // The very first synthetic click of a fresh CDP session is dropped no matter where it
-    // lands — verified by probing during this task: a throwaway click on empty canvas
-    // (not a gadget) followed by a real click on OPTIONS activates it first try; skipping
-    // the throwaway click means the *button's* first click is the one eaten, and it takes
-    // a second click on the same button to open it. clickAt()'s hover nudge (Task 6) is
-    // still doing its job on every click after that — this is a one-time session-priming
-    // quirk, not a per-click defect, and not worth adding an engine-side workaround for.
-    await clickAt(send, sessionId, PRIME_POINT.x, PRIME_POINT.y);
-    await sleep(800);
-    await clickAt(send, sessionId, OPTIONS_BUTTON.x, OPTIONS_BUTTON.y);
-    await sleep(2500);
-
-    const optionsPng = await screenshot();
-    writeFileSync('/tmp/options-open.png', optionsPng);
-
-    const diffPct = (await evalJs(`(() => {
-      const c = document.querySelector('canvas');
-      const g = document.createElement('canvas'); g.width = 160; g.height = 100;
-      g.getContext('2d').drawImage(c, 0, 0, 160, 100);
-      const d = g.getContext('2d').getImageData(0, 0, 160, 100).data;
-      const base = window.__gxMenuBaseline;
-      let sum = 0;
-      for (let i = 0; i < d.length; i++) sum += Math.abs(d[i] - base[i]);
-      return +(100 * sum / (d.length * 255)).toFixed(2);
-    })()`)).value;
-    logs.push('[frameDiffPct] ' + diffPct);
-    assert.ok(diffPct > 2,
-      `Options click did not visibly change the frame (diff ${diffPct}% <= 2%)`);
-
-    // ---- 3. Change a setting and go Back ----------------------------------------------
-    await clickAt(send, sessionId, TOGGLE.x, TOGGLE.y);
-    await sleep(1000);
-    await clickAt(send, sessionId, BACK_BUTTON.x, BACK_BUTTON.y);
-    await sleep(2000);
-
-    // ---- 4. Assert the round trip from Options.ini, not from pixels -------------------
-    const after = await readIni();
-    logs.push('[after] ' + JSON.stringify(after));
-    assert.notEqual(after, before, 'the setting round-tripped to disk');
-
-    // ---- 5. No dropped telemetry records ----------------------------------------------
-    const otelLines = logs.filter((l) => l.startsWith('[gxotel] '));
-    const dropped = otelLines.filter((l) => l.includes('"n":"tel.dropped"'));
-    assert.equal(dropped.length, 0, `telemetry reported dropped records: ${dropped.length}`);
-
-    writeFileSync('/tmp/options-roundtrip.log', logs.join('\n'));
-    console.log(`options-roundtrip-test.mjs: PASS (menu -> Options -> toggle -> Back, ` +
-      `frameDiff=${diffPct}%, otelLines=${otelLines.length}, dropped=${dropped.length})`);
   }, { gpu: !!process.env.CAPGPU, windowSize: [1280, 800] });
 }
 
 main().catch((e) => {
-  console.error('options-roundtrip-test.mjs: FAIL —', e.message);
+  console.error('options-roundtrip-test.mjs: FAIL —', e.stack || e.message);
   process.exitCode = 1;
 });

@@ -2,7 +2,8 @@
 
 **Status:** diagnosed and worked around in the test harness (not the engine) — root cause
 lives in `GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GameWindowManager.cpp`
-(`wasm-build`).
+(`wasm-build`). One residual effect is **still unexplained**: the first click of a session is
+eaten regardless of how it is shaped (see "Open observation" below).
 
 Synthetic mouse clicks driven over the Chrome DevTools Protocol (CDP) could not activate a
 shell UI button. This blocked headless testing of every screen reachable only through a
@@ -71,6 +72,54 @@ actively moving over — that's the whole point of hover tracking. The defect is
 window manager; it is in how the test harness synthesizes a pointer that never behaved like
 a real one. The fix therefore lives in the click helper used by the test harness (see Task 6
 — `clickAt()`), not in `GameWindowManager` or any gadget code.
+
+## Open observation: the first click of a session is still eaten
+
+The nudge fixes the *steady-state* case, but the **first** synthetic click of a fresh CDP
+session does not activate whatever it lands on, no matter how it is shaped. This is worked
+around in `web-runtime/options-roundtrip-test.mjs` by firing a throwaway click on empty
+backdrop first, so the click that matters is click #2. **The cause is unresolved.**
+
+A/B evidence (all on the real GPU, `CAPGPU=1`, at ~40-60 FPS, clicking the main menu's
+OPTIONS row at `(1029, 301)`):
+
+| First interaction of the session | Result |
+|---|---|
+| `clickAt` with the default 40 ms nudge | button highlights, Options does **not** open; a second identical click opens it |
+| `clickAt` with `nudgeMs: 450` (~27 engine frames of hover) | button highlights, Options does **not** open |
+| 250 ms nudge + 500 ms hold | does not open |
+| 15-event approach trail (~840 ms) ending on the button | does not open |
+| `canvas.focus()` + `window.focus()`, then a default `clickAt` | does not open |
+| throwaway `clickAt` on empty backdrop, then `clickAt` on OPTIONS | opens first try |
+
+What that rules out:
+
+- **Insufficient frames of hover before the press.** This was the leading hypothesis, because
+  it would mean the workaround is timing-dependent and would resurface as flake on
+  differently-paced machines — the fix then belonging in `moveTo` (more motions, longer
+  nudge), not in a magic throwaway click. **Refuted:** 450 ms of hover at 60 FPS is ~27
+  frames and still did not activate, and a 15-event trail did not either.
+- **The session's first `mouseMoved` merely establishing the pointer position**, leaving
+  `clickAt`'s `x-1 → x` approach with nothing to move *from* on click #1. **Not supported:**
+  a long multi-event trail as the session's very first interaction supplies plenty of real
+  motion after the position is established, and still failed.
+- **The click that gives the canvas focus being swallowed** (the SDL
+  `MOUSE_FOCUS_CLICKTHROUGH` shape of bug). **Refuted:** `document.hasFocus()` was already
+  `true` and `document.activeElement` was already the `CANVAS` before any click was sent, and
+  explicitly focusing the canvas first changed nothing.
+
+What is left, untested: something consumes the **first press/release pair** of a session
+regardless of hover — e.g. mouse state that is initialised on the first button event, or a
+first-frame gadget-focus step in the shell. Distinguishing that needs engine-side telemetry
+in `GadgetPushButtonInput` / `GameWindowManager::winProcessMouseEvent` on click #1 (use
+`dx8wasm_tel_log`, not `MAIN_THREAD_EM_ASM` — see the method note below), which has not been
+done.
+
+Why this matters beyond the rig: because the effect is **per session, not per click**, it is
+not obviously a synthetic-input artifact. If a real user's first click on a freshly loaded
+page is eaten the same way, that is a live UX defect ("click once, nothing happens, click
+again"), and the same question applies to the first *tap* — see below. Task 8 should check
+the first tap specifically, not only a tap in steady state.
 
 One case may not be purely a test-rig concern: a touch tap is *also* a teleporting pointer —
 it has no motion trail before contact, just like the CDP-synthesized click. Whether real
