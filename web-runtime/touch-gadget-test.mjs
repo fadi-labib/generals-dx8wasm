@@ -112,9 +112,16 @@ async function main() {
       logs.push('[before] ' + JSON.stringify(before));
       writeFileSync('/tmp/touch-menu.png', await screenshot());
 
-      const touchActive = await evalOk('touch layer active',
-        "(document.querySelector('canvas') !== null)");
-      assert.ok(touchActive, 'canvas missing before any tap was sent');
+      // This must prove web/touch-controls.js itself is engaged, not merely that a canvas
+      // exists -- otherwise a bailed-out touch layer (e.g. the `?touch=1` param not parsing)
+      // could let SDL3's own native touch->mouse synthesis carry every tap in this file, which
+      // is exactly what touch-controls.js's stopImmediatePropagation() exists to suppress, and
+      // this whole gate would then be covering the wrong code path while still going green.
+      // touch-controls.js logs this exact line unconditionally once it activates.
+      assert.ok(logs.some((l) => l.startsWith('[touch] touch controls active')),
+        'web/touch-controls.js never logged "touch controls active" -- the touch layer did ' +
+        'not engage, so any tap below may have been carried by SDL3\'s native touch->mouse ' +
+        'synthesis instead of the code this gate exists to cover.');
 
       // ---- 2. Frame signals (supporting evidence, not the oracle) ----------------------
       // Same construction as options-roundtrip-test.mjs: the discriminator is "the animated
@@ -172,10 +179,21 @@ async function main() {
       await evalOk('keep menu frame', '(window.__gxMenu = window.__gxCur, true)');
 
       // ---- 3. THE FIRST TAP of the session ----------------------------------------------
-      // No priming, no warm-up: this is the very first synthetic input event of a fresh CDP
-      // session, targeted directly at a real button. docs/INPUT-WALL-wasm.md's open
-      // observation is that the first synthetic MOUSE click of a session is eaten wherever it
-      // lands, cause unresolved; this is the touch analogue of that question.
+      // No priming tap is sent here, and this is the first touchStart/touchEnd pair of the
+      // session, targeted directly at a real button. CONFOUND, disclosed rather than hidden:
+      // web/touch-controls.js's own "wake" interval (see that file, the block right before its
+      // final console.log) sends a centre-screen mousemove every 1000ms, up to 30 times, from
+      // page load until the first touchstart -- and it only runs because ?touch=1 is set here.
+      // With `bootMs` = 90s of wait before this tap, the engine likely already saw on the
+      // order of 30 spaced mousemoves before this tap landed. That is real, spaced pointer
+      // motion, not the "no motion at all" shape of a bare CDP mouse press/release pair, so
+      // this result does NOT by itself prove "whatever eats the first mouse click does not eat
+      // the first tap" -- the wake motion is an unexcluded alternative explanation. What it
+      // DOES establish, unconfounded, is the actual mobile-user-facing question: a real
+      // person's first tap on a real button works on this build, because the wake interval
+      // that produced this result ships to real users too. See
+      // docs/INPUT-WALL-wasm.md's "Does this affect real users?" section for the full
+      // reasoning and the hypothesis this exposes for the mouse-side open observation.
       await touchTap(send, sessionId, OPTIONS_BUTTON.x, OPTIONS_BUTTON.y);
       await sleep(2500);
       writeFileSync('/tmp/touch-first-tap.png', await screenshot());
@@ -190,8 +208,11 @@ async function main() {
       // this is now a session that already had one press/release pair, exactly mirroring the
       // mouse workaround in options-roundtrip-test.mjs (a throwaway click "uses up" whatever
       // eats the first one). If the first tap DID open Options, this step is skipped: there is
-      // nothing left to retry, and the toggle/back taps in step 5 below already exercise a
-      // subsequent tap on a different gadget (the check box), which answers the same question.
+      // nothing left to retry on this gadget, and step 6 below's ACCEPT tap is the real
+      // "subsequent tap" evidence in that case -- a DIFFERENT push button, activated on a
+      // later tap in the same session. (The checkbox tap in step 5 does NOT stand in for this:
+      // it is diagnostic-only and, per Task 8's findings, never activates -- see that step's
+      // comment and docs/INPUT-WALL-wasm.md.)
       if (!firstOpened) {
         await touchTap(send, sessionId, OPTIONS_BUTTON.x, OPTIONS_BUTTON.y);
         await sleep(2500);
@@ -245,9 +266,11 @@ async function main() {
       // session. ACCEPT here is a SUBSEQUENT tap, on a DIFFERENT push button, in a screen the
       // OPTIONS tap navigated to -- the same shape of evidence options-roundtrip-test.mjs
       // uses for the mouse path, just with a button-appropriate oracle: ACCEPT's handler
-      // (OptionsMenu.cpp:555-700) unconditionally writes a long list of keys that Options.ini
-      // never had before (this session seeded it with only the LOD keys). Their appearance
-      // proves GBM_SELECTED actually fired for the ACCEPT tap -- a hover-only interaction
+      // (OptionsMenu.cpp:555-700) unconditionally writes a long list of keys that this run's
+      // `before` -- whatever the engine itself wrote at boot into a fresh IDBFS profile, read
+      // verbatim, never written by this test -- did not contain (only the LOD keys, as of the
+      // build this was run against). Their appearance proves GBM_SELECTED actually fired for
+      // the ACCEPT tap -- a hover-only interaction
       // never reaches that handler at all, so "hover fired but nothing activated" (the classic
       // symptom from docs/INPUT-WALL-wasm.md) would leave Options.ini untouched.
       await touchTap(send, sessionId, BACK_BUTTON.x, BACK_BUTTON.y);
@@ -260,14 +283,19 @@ async function main() {
         `Options.ini did not change after the ACCEPT tap -- ACCEPT never saved, so the tap ` +
         `sequence never reached (or never activated) the Options screen.\n  before: ` +
         `${trunc(before)}\n  after:  ${trunc(after)}`);
-      // Keys ACCEPT always writes (OptionsMenu.cpp/UserPreferences.cpp) that the seeded
-      // `before` blob never contained -- their presence is specific to ACCEPT's handler
-      // running, not just "some bytes changed".
+      // Keys ACCEPT always writes (OptionsMenu.cpp/UserPreferences.cpp) that `before` did not
+      // contain on this run -- their presence is specific to ACCEPT's handler running, not
+      // just "some bytes changed". The guard below is a precondition check, not a claim that
+      // seeding failed: `before` is read-only engine output, so if a future build starts
+      // writing one of these keys at boot (before any tap), this key stops being usable as an
+      // ACCEPT-ran discriminator and the guard says so explicitly rather than mislabeling it a
+      // setup defect.
       const ACCEPT_ONLY_KEYS = ['ScrollFactor', 'TextureFilter', 'MusicVolume', 'Gamma'];
       for (const k of ACCEPT_ONLY_KEYS) {
         assert.ok(iniValue(before, k) === null,
-          `test setup invalid: seeded Options.ini already contains ${k}, so its presence in ` +
-          `'after' would not prove ACCEPT ran`);
+          `precondition failed: this run's pre-tap Options.ini already contains ${k} (written ` +
+          `by the engine at boot, not by this test), so its presence in 'after' would not ` +
+          `prove the ACCEPT tap ran -- pick a different discriminating key`);
         assert.ok(iniValue(after, k) !== null,
           `Options.ini is missing "${k}" after the ACCEPT tap -- this key is only ever ` +
           `written by OptionsMenu's Accept handler, so its absence means the BACK_BUTTON tap ` +
