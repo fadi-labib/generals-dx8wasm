@@ -11,6 +11,7 @@ import { spawn } from 'node:child_process';
 import { writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { clickAt } from './cdp-input.mjs';
 
 const url = process.argv[2] || 'http://127.0.0.1:8100/';
 const out = process.argv[3] || '/tmp/shot.png';
@@ -80,9 +81,7 @@ async function cdp() {
     for (const step of process.env.CLICKS.split(';').filter(Boolean)) {
       const [xy, afterMs] = step.split('@');
       const [x, y] = xy.split(',').map(Number);
-      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, sessionId);
-      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }, sessionId);
-      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }, sessionId);
+      await clickAt(send, sessionId, x, y);
       await sleep(Number(afterMs) || 4000);
     }
   }
