@@ -291,6 +291,16 @@
         // The hover motion already went out at finger-down; just commit the click. Two taps
         // in quick succession are two click pairs, which is exactly what a real mouse sends,
         // so the engine's own double-click detection works unaided.
+        //
+        // Task 8 tried adding a two-motion nudge here (mirroring scripts/cdp-input.mjs's
+        // moveTo(), both a same-tick version and one with real setTimeout gaps between the
+        // move/press/release, matching moveTo's 40ms/60ms timing) to fix a check box that
+        // never registered a tap. Neither version helped: the untimed nudge changed nothing;
+        // the timed nudge got the check box into the HILITED/hover state (its label lit up)
+        // but the click still did not land. Meanwhile push buttons (OPTIONS, ACCEPT) already
+        // activated fine on every attempt with no nudge at all. So the gap is not a
+        // hover-staleness problem this file can fix -- see docs/INPUT-WALL-wasm.md,
+        // "Does this affect real users?" for the evidence and the open question it leaves.
         mouse('mousedown', downX, downY, 0);
         mouse('mouseup', downX, downY, 0);
         say('tap (select / command)');
