@@ -98,8 +98,13 @@ async function cdp() {
   const { data } = await send('Page.captureScreenshot', { format: 'png' }, sessionId);
   writeFileSync(out, Buffer.from(data, 'base64'));
   writeFileSync(logPath, logs.join('\n'));
+  // Telemetry arrives as console lines prefixed [gxotel]; split it into its own file so
+  // reducers and assertions do not have to re-parse the whole console log.
+  const otelPath = out.replace(/\.png$/, '') + '.otel.ndjson';
+  const otel = logs.filter(l => l.startsWith('[gxotel] ')).map(l => l.slice(9));
+  writeFileSync(otelPath, otel.join('\n') + (otel.length ? '\n' : ''));
   ws.close();
-  console.log(`shot=${out} log=${logPath} consoleLines=${logs.length}`);
+  console.log(`shot=${out} log=${logPath} otel=${otelPath} spans=${otel.length} consoleLines=${logs.length}`);
 }
 
 cdp().catch(e => { console.error('cap-shot error:', e.message); }).finally(() => {

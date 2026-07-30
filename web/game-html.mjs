@@ -34,7 +34,11 @@ export function gameHtml(opts = {}) {
   // touch-controls.js must also precede the engine: it claims touch events in the capture
   // phase, which only beats SDL's own touch handling if it registers first. It no-ops on
   // non-touch devices.
-  const userDataTag = '<script src="user-data.js"></script>\n<script src="touch-controls.js"></script>\n';
+  // telemetry.js defines window.gxTelemetry before the engine boots. present() calls it once
+  // a second via dx8wasm_tel_pump(); if it loaded after the module started, the first flush
+  // would find the function missing and fall back to stdout (unreadable by the headless
+  // capture harness, which only sees the console).
+  const userDataTag = '<script src="telemetry.js"></script>\n<script src="user-data.js"></script>\n<script src="touch-controls.js"></script>\n';
   const engineTags = byoAssets
     ? userDataTag + '<script src="byo-assets.js"></script>\n<script src="GeneralsXZH.js"></script>'
     : userDataTag + '<script src="cursors.js"></script>\n<script src="assets.js"></script>\n<script src="GeneralsXZH.js"></script>';

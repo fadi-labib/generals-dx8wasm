@@ -54,6 +54,9 @@ writeFileSync(join(out, 'index.html'),
   gameHtml({ arguments: engineArgs, mpPrefix: 'mp/', localBroker: false, coiServiceWorker: true, byoAssets: byo }));
 
 copyFileSync(join(repo, 'web', 'coi-serviceworker.js'), join(out, 'coi-serviceworker.js'));
+// Page-side telemetry sink (window.gxTelemetry). Must load before the engine module — see
+// game-html.mjs — so copy it alongside the other pre-engine scripts.
+copyFileSync(join(repo, 'web', 'telemetry.js'), join(out, 'telemetry.js'));
 // Persistent user data (saves, replays, options) — IDBFS mount at /gxuser. Needed in both the
 // bundled and BYO builds; without it the engine writes to RAM and loses everything on reload.
 copyFileSync(join(repo, 'web', 'user-data.js'), join(out, 'user-data.js'));
