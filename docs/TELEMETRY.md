@@ -136,24 +136,56 @@ merely "a bit lossy".** Rerun rather than trying to correct for it.
    under-report unhandled-token counts for that reason — it is not evidence that no more
    tokens were hit.
 
-## Status as observed in this capture (2026-07-30)
+## Status as observed in this capture (2026-07-31)
 
-`frame.logic`/`frame.client` are now emitted unconditionally every engine frame (three
-call sites in `GameEngine::update()`, see the source for the exact lines), so a capture
-that reaches in-game state should produce a `frame.logic` summary with `count` in the
-thousands. In the capture run for this change, the game genuinely reached in-game state
-(screenshot confirms a running skirmish, live FPS counter, advancing clock), and the
-per-frame code paths that carry the spans (`TheGameClient->UPDATE()`,
-`TheGameLogic->UPDATE()`) were visibly executing — but **zero `[gxotel] ` lines reached
-the page console**, confirmed two ways: `cap-shot.mjs`'s own console capture, and a
-CDP-injected wrapper around `window.gxTelemetry` that recorded `0` calls over 30 seconds
-of live gameplay. `window.gxTelemetry` was present and callable (`telemetry.js` loaded
-correctly); it was simply never invoked, which — given `dx8wasm_tel_pump()`'s own
-early-return-on-empty-drain — is consistent with `dx8wasm_tel_drain()` reporting the ring
-as empty every time it was polled, despite spans that must be getting produced every
-frame. This contradicts the isolated unit test for the same ring
-(`dx8wasm/runtime/test/telemetry_smoke.cpp`), which passes. **This is an open,
-unresolved discrepancy in the spine under real engine load** (as opposed to the
-synthetic single-threaded smoke test) and blocks treating any capture's `frame.*`
-numbers as ground truth until root-caused. Do not build a later task's measurements on
-top of this path without first re-verifying it end-to-end.
+**Fixed, and verified end-to-end on a real GPU.** The pipeline previously delivered
+nothing: zero `[gxotel] ` lines and zero `window.gxTelemetry` calls over 30 seconds of
+live in-game play, even though `frame.logic`/`frame.client` were demonstrably being
+produced every frame. Root cause was in `dx8wasm_tel_pump()`'s rate limit, not in the
+ring and not in the engine instrumentation:
+
+`now_ms()` computed `(uint32_t)emscripten_get_now()`. Under `-pthread` — which every
+build that uses this ring is, because `PROXY_TO_PTHREAD` is the reason the ring exists —
+Emscripten defines `emscripten_get_now()` as `performance.timeOrigin + performance.now()`
+so that all pthreads share one time base. That is a Unix-epoch millisecond value of about
+1.7e12, which does not fit in `uint32_t`, and wasm's non-trapping `fptoui` **saturates**
+rather than wrapping. Every call therefore returned `0xFFFFFFFF`. The first `pump()` set
+`g_lastFlushMs = 0xFFFFFFFF`; on every later frame `t - g_lastFlushMs == 0 < FLUSH_MS`, so
+the pump early-returned forever. The one flush that did happen was the very first frame,
+long before any producer had run, so it drained 0 bytes and never even called
+`gxTelemetry`. Nothing about the failure was visible from inside: the ring worked, the
+producers worked, the seam called the pump every frame, and the gate was simply always
+shut.
+
+`runtime/test/telemetry_smoke.cpp` could not have caught this, and still cannot: it is an
+Emscripten build and so does run the affected `now_ms()`, but it exercises only
+`dx8wasm_tel_log/counter/span` and `dx8wasm_tel_drain` — it never calls
+`dx8wasm_tel_pump()`. The ring was tested; the thing that decides whether the ring is ever
+read was not. A regression guard for the pump (produce, pump, wait past `FLUSH_MS`, pump
+again, assert the page-side sink was called both times) is the missing test; it is not
+added here because the smoke's `report_pixel` result contract is already full at four
+values and widening it touches the harness.
+
+The fix is `(uint32_t)emscripten_performance_now()` — `performance.now()`, thread-relative
+and in range for ~49 days. The rate limit only ever compares this clock against itself on
+the single consumer thread, so a per-thread origin is all it needs. The same one-line
+defect was present in `runtime/coverage/coverage.cpp`'s own `now_ms()`, silently disabling
+that file's time-based tally flush, and is fixed the same way.
+
+Verification capture (Release, `CAPGPU=1`, real AMD GPU via system Chrome,
+`crossOriginIsolated: true`, in-game skirmish on Alpine Assault at 60 FPS, clock 00:01:53):
+
+| key | count | mean | max |
+|---|---|---|---|
+| `frame.client` | 6748 | 7.454 ms | 98.825 ms |
+| `frame.logic` | 3376 | 1.203 ms | 1675.650 ms |
+
+10360 records total, `seq` contiguous 0..10359 (no gap in the delivered stream). Coverage
+`d3d8.unhandled.*` counters now arrive as well, for the same reason. The `frame.logic`
+maximum is a single map-load/first-frame outlier, not steady-state.
+
+One honesty gap remains open and is **not** fixed here: `dx8wasm_tel_dropped()` exists but
+nothing surfaces it, so a ring overflow would silently shrink a capture's counts with no
+record of it. Anything that treats these counts as complete — in particular a gate
+asserting *zero* records of some key — must also assert that the dropped count is zero,
+or it cannot distinguish "did not happen" from "was dropped".
