@@ -5,6 +5,14 @@
 // headless Chrome, finds the debugger websocket, attaches to a fresh page target, and
 // collects console lines. cap-shot.mjs and any new boot-and-probe test (options round-trip,
 // touch, replay, …) should go through this instead of re-deriving the bootstrap.
+//
+// `logs` is console output *plus* uncaught page exceptions, which arrive as
+// `Runtime.exceptionThrown` (not a console API call) and are pushed as `[EXCEPTION] …`
+// lines. That is deliberate and is a behaviour change from the pre-extraction cap-shot.mjs,
+// which only collected `Runtime.consoleAPICalled`: a wasm boot failure or a throw inside a
+// JS glue callback is often the only trace of why a harness saw a black canvas, and it was
+// previously invisible. Consumers that parse `logs` should expect the prefix — the ones in
+// this repo filter for their own prefixes (`[gxotel] `, …) and are unaffected.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,6 +27,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 //      truthy (CAPGPU=1 convention) renders on the real GPU via ANGLE/GL.
 // windowSize: [width, height] for --window-size, default 1280x800.
 export async function withSession(url, fn, { gpu, windowSize = [1280, 800] } = {}) {
+  // Randomised over a wide range rather than the older `9333 + (Date.now() % 500)`: that
+  // derivation collided whenever two captures started within the same 500 ms window (and
+  // wrapped onto the same 500 ports every half-second), which is easy to hit when harnesses
+  // run back-to-back or in parallel. Chrome fails to attach on a busy port, so a collision
+  // looks like "chrome debug endpoint never came up".
   const port = 9333 + Math.floor(Math.random() * 20000);
   const prof = mkdtempSync(join(tmpdir(), 'cdpsess-'));
 

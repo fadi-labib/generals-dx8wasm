@@ -345,7 +345,7 @@ videos saves essentially nothing.
 | `web-runtime/glloss-test.mjs` | WebGL context loss is detected and surfaced, not silently black |
 | `web-runtime/mp-2p.mjs` | 2-player match through the real lobby GUI |
 | `web-runtime/video-test.mjs` | Bink decode + render (parked feature) |
-| `scripts/cap-shot.mjs` | real-GPU screenshot + console capture |
+| `scripts/cap-shot.mjs` | real-GPU screenshot + console capture (the `.log` also carries `[EXCEPTION] …` lines for uncaught page exceptions) |
 
 ## Related docs
 - `SESSION-SUMMARY-2026-07-web-port.md` — overview of both sessions

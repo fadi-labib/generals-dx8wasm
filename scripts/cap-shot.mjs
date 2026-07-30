@@ -3,6 +3,11 @@
 // Boots the wasm game in headless Chrome, waits for it to finish loading, and writes
 // a PNG. Also collects console lines (incl. worker MAIN_THREAD_EM_ASM logs) to a .log.
 //
+// The .log is console output plus uncaught page exceptions: cdp-session.mjs also records
+// `Runtime.exceptionThrown` as `[EXCEPTION] …` lines, so a line with that prefix in the .log
+// is a real page exception rather than something the game printed. See cdp-session.mjs's
+// header for why.
+//
 // Usage: node scripts/cap-shot.mjs <url> <out.png> [waitMs]
 //   node scripts/cap-shot.mjs http://127.0.0.1:8100/ /tmp/shot.png 90000
 //
