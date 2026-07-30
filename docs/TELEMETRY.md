@@ -157,20 +157,47 @@ long before any producer had run, so it drained 0 bytes and never even called
 producers worked, the seam called the pump every frame, and the gate was simply always
 shut.
 
-`runtime/test/telemetry_smoke.cpp` could not have caught this, and still cannot: it is an
-Emscripten build and so does run the affected `now_ms()`, but it exercises only
-`dx8wasm_tel_log/counter/span` and `dx8wasm_tel_drain` — it never calls
-`dx8wasm_tel_pump()`. The ring was tested; the thing that decides whether the ring is ever
-read was not. A regression guard for the pump (produce, pump, wait past `FLUSH_MS`, pump
-again, assert the page-side sink was called both times) is the missing test; it is not
-added here because the smoke's `report_pixel` result contract is already full at four
-values and widening it touches the harness.
+`runtime/test/telemetry_smoke.cpp` could not have caught this, and still cannot — but not
+for the reason it is tempting to give. The smoke targets do not link `-pthread`
+(`CMakeLists.txt:10`, `DX8_WEBGL_LINK`, and no smoke target adds it), and the
+`timeOrigin` variant of `emscripten_get_now()` is selected by that link-time setting. In
+a smoke build the function is plain `performance.now()` — small, in range, harmless. The
+built artifacts show the split directly: `d3d8_smoke.js` contains
+`_emscripten_get_now=()=>performance.now()` while `GeneralsXZH.js` contains
+`_emscripten_get_now=()=>performance.timeOrigin+performance.now()`. So **the buggy code
+could not have misbehaved in a smoke build at all**, and a "produce, pump, wait past
+`FLUSH_MS`, pump again" test would have passed before the fix. `telemetry_smoke` also
+never calls `dx8wasm_tel_pump()` — it imports neither clock, because the pump is
+dead-stripped from it — so the ring is tested and the thing that decides whether the ring
+is ever read is not. Both gaps are real; only the second one is the one usually noticed.
+
+The real gap is the pthread/no-pthread split in clock semantics between the SDK's smoke
+targets and the engine link. A meaningful pump regression test must link `-pthread`, and
+that needs a second `-pthread` copy of the backend static library (wasm-ld will not mix
+atomics-emitting objects into a non-`--shared-memory` link), `-sPROXY_TO_PTHREAD` to match
+the engine topology, COOP/COEP headers from the smoke server so `SharedArrayBuffer` is
+available, and a widening of the suite's four-value `report_pixel` result contract. That
+is its own task, not a footnote to this one. What guards the defect today instead is
+`scripts/check.sh` guardrail 4, which rejects any 32-bit cast of `emscripten_get_now()` in
+tracked sources — the right layer for a bug whose visibility depends on link flags. It was
+verified to fail on the real pre-fix lines, not just to pass on the fixed ones.
+
+Two further delivery-loss mechanisms are open and do **not** register in
+`dx8wasm_tel_dropped()`: the pump stamps its clock and returns even when the drain yields
+0, and `dx8wasm_tel_drain` stops at the buffer edge and leaves the remainder queued
+(16 KB per flush). A sustained burst above ~16 KB/s is therefore delivered one buffer per
+second while producers keep running, and only overflow past the ring becomes a counted
+drop. This capture's contiguous `seq` shows it did not bite here. Together with the
+unsurfaced drop count, it is why a gate asserting zero records of some key must also
+assert `dropped == 0`.
 
 The fix is `(uint32_t)emscripten_performance_now()` — `performance.now()`, thread-relative
 and in range for ~49 days. The rate limit only ever compares this clock against itself on
 the single consumer thread, so a per-thread origin is all it needs. The same one-line
 defect was present in `runtime/coverage/coverage.cpp`'s own `now_ms()`, silently disabling
-that file's time-based tally flush, and is fixed the same way.
+that file's time-based tally flush, and is fixed by widening the same call to `uint64_t`
+instead — that cursor is stamped from any thread via `dx8wasm_get_coverage()`, so it needs
+`emscripten_get_now()`'s shared time base, not a per-thread one.
 
 Verification capture (Release, `CAPGPU=1`, real AMD GPU via system Chrome,
 `crossOriginIsolated: true`, in-game skirmish on Alpine Assault at 60 FPS, clock 00:01:53):
