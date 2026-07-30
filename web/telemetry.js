@@ -9,11 +9,16 @@
   window.gxTelemetryBuffer = buffer;
 
   window.gxTelemetry = function (text) {
+    // GeneralsX @build dx8wasm - frame spans make this hot (~120 records/sec once
+    // instrumented). A per-line buffer.shift() is O(n) per record, i.e. O(n*k) for a
+    // k-line pump chunk. Push everything first, then trim the overflow once with a
+    // single splice — O(n) per pump call (1 Hz), not per record. gxTelemetryBuffer
+    // stays a plain array, so a live tab is still inspectable as-is from DevTools.
     for (const line of String(text).split('\n')) {
       if (!line) continue;
-      if (buffer.length >= MAX_LINES) buffer.shift();
       buffer.push(line);
       console.log('[gxotel] ' + line);
     }
+    if (buffer.length > MAX_LINES) buffer.splice(0, buffer.length - MAX_LINES);
   };
 })();
