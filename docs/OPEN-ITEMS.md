@@ -396,6 +396,50 @@ grep as much as anywhere; the shipped form is a bare `-rL`).
 
 ---
 
+## 4d. Latent build/config defects (found by whole-program review, not yet exercised)
+
+Text/config only — no code logic changed. Each is a repeat of a bug class this program has
+already been bitten by once; filed so the next person who touches these files does not
+have to rediscover the trap.
+
+- ❌ **`dx8wasm_backend` misses three link flags from an include-order bug.** Engine
+  `CMakeLists.txt` does `include(cmake/dx8.cmake)` (line 71, defines `dx8wasm_backend`)
+  *before* `include(cmake/emscripten.cmake)` (line 74, which calls `add_compile_options`/
+  `add_link_options` for `-fwasm-exceptions`, `-sUSE_ZLIB=1`, `-sUSE_FREETYPE=1`). CMake
+  snapshots a directory's compile/link-options property onto a target at the moment the
+  target is created, so a target defined before those `add_*_options()` calls does not
+  inherit them — exactly the mechanism `dx8.cmake:280-286` already documents and fixes for
+  `-pthread` (added via an explicit `target_compile_options(dx8wasm_backend PRIVATE
+  -pthread)`, with a comment explaining why). The other three flags were never given the
+  same explicit treatment. Unexercised today because `dx8wasm_backend`'s current sources
+  don't throw C++ exceptions or call zlib/FreeType directly, so nothing has failed to link
+  yet — but this is a latent repeat of the same trap the `-pthread` comment already warns
+  about. Fix is one `include()` reorder (move `dx8.cmake` after `emscripten.cmake`) or three
+  more explicit `target_compile_options`/`target_link_options` lines matching the
+  `-pthread` pattern.
+- ❌ **The telemetry pump sits after the context-loss early return.** The generated platform
+  seam in `engine/GeneralsX/cmake/dx8.cmake` (~line 251) does:
+  ```
+  if (s_lost) return;
+  // Telemetry rides the frame boundary: ...
+  dx8wasm_tel_pump();
+  ```
+  So the one flush-per-frame call site that drains the ring is skipped for every frame after
+  a WebGL context loss is detected — telemetry dies at exactly the incident (`gxContextLost`)
+  most worth having records for, including whatever is still queued in the ring at the
+  moment of loss. `dx8wasm_tel_pump()` touches no GPU state (it only reads the ring and calls
+  `MAIN_THREAD_EM_ASM`/`gxTelemetry`), so hoisting it above the `if (s_lost) return;` is safe
+  and should be a one-line move.
+- ❌ **A dead `.gitignore` rule in the SDK.** `dx8wasm/.gitignore:16` still has
+  `web-runtime/_*.mjs`, left over from when the 15 harnesses now living in this repo were
+  underscore-prefixed and untracked in the SDK. Those files moved into this repo and were
+  renamed without the underscore, so the rule currently matches nothing — but it would
+  silently swallow any future `_*.mjs` file added back to the SDK's `web-runtime/`, which is
+  the exact mechanism that made four harnesses invisible to `git status` in the first place
+  earlier in this program. Delete the line.
+
+---
+
 ## 5. Known-rough — works, but not polished
 
 - **Late-game slowdown** — per-frame logic scales with unit count (~2 ms → ~6 ms in the `-stress`

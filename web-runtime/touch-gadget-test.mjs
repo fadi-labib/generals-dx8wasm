@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Track A's gate, touch edition: does a synthetic TOUCH tap activate a real shell gadget?
 //
-// dx8wasm/web-runtime/touch-test.mjs (sibling repo) already proves web/touch-controls.js
+// web-runtime/touch-test.mjs (this repo) already proves web/touch-controls.js
 // emits the right JS event *sequence* for every gesture (27/27, real multi-touch via CDP).
 // It never checks that the resulting events activate anything. A tap is a teleporting
 // pointer -- it appears at a coordinate with no motion trail -- which is exactly the shape
