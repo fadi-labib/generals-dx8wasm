@@ -214,7 +214,39 @@ async function main() {
         `See /tmp/menu.png and /tmp/options-open.png`);
 
       // ---- 5. Change a setting and go Back --------------------------------------------
-      await clickAt(send, sessionId, TOGGLE.x, TOGGLE.y);
+      // TOGGLE_VIA selects HOW the check box is actuated, so this gate doubles as the A/B rig
+      // for the "a check box never registers a touch tap" defect (docs/INPUT-WALL-wasm.md).
+      // Default `native` is the gated path. The other two reproduce, in isolation, the exact
+      // event shapes web/touch-controls.js can emit — so a claim about which shape the engine
+      // accepts is settled by re-running this gate with one variable changed, not by a
+      // throwaway script. Timing is NOT the variable under test here: Task 8 already refuted
+      // that (a two-motion nudge, same-tick and with real 40/60ms gaps, left the check box
+      // HILITED but unactivated), which is why these variants differ by event TYPE.
+      const toggleVia = process.env.TOGGLE_VIA || 'native';
+      if (toggleVia === 'native') {
+        await clickAt(send, sessionId, TOGGLE.x, TOGGLE.y);
+      } else {
+        // Both variants are dispatched from inside the page, exactly as touch-controls.js does
+        // it, so they carry isTrusted:false and bypass CDP's own pointer-event synthesis.
+        const ctor = toggleVia === 'pointerevent' ? 'PointerEvent' : 'MouseEvent';
+        const extra = toggleVia === 'pointerevent'
+          ? `, pointerId: 1, pointerType: 'mouse', isPrimary: true` : '';
+        const holdMs = Number(process.env.TOGGLE_HOLD_MS || 60);
+        await send('Runtime.evaluate', { awaitPromise: true, expression: `(async () => {
+          const c = document.querySelector('canvas');
+          const at = (type, buttons) => c.dispatchEvent(new ${ctor}(type, {
+            bubbles: true, cancelable: true, view: window, detail: 1,
+            clientX: ${TOGGLE.x}, clientY: ${TOGGLE.y},
+            screenX: ${TOGGLE.x}, screenY: ${TOGGLE.y},
+            button: 0, buttons${extra} }));
+          at('${ctor === 'PointerEvent' ? 'pointermove' : 'mousemove'}', 0);
+          await new Promise(r => setTimeout(r, 40));
+          at('${ctor === 'PointerEvent' ? 'pointerdown' : 'mousedown'}', 1);
+          await new Promise(r => setTimeout(r, ${holdMs}));
+          at('${ctor === 'PointerEvent' ? 'pointerup' : 'mouseup'}', 0);
+          return true;
+        })()` }, sessionId);
+      }
       await sleep(1000);
       await clickAt(send, sessionId, BACK_BUTTON.x, BACK_BUTTON.y);
       await sleep(2000);

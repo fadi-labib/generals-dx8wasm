@@ -68,18 +68,45 @@
   // --- synthetic input --------------------------------------------------------------------
   // clientX/clientY are what a real mouse reports, so emscripten's own canvas-rect scaling
   // maps them into the game's internal resolution exactly as it does for a mouse.
-  function mouse(type, x, y, button) {
-    canvas.dispatchEvent(new MouseEvent(type, {
-      bubbles: true, cancelable: true, view: window,
+  // SDL3's Emscripten backend binds POINTER events — pointerdown/pointermove/pointerup, see
+  // Emscripten_set_pointer_event_callbacks in SDL_emscriptenevents.c — and never listens for
+  // mousedown/mouseup at all. A bare MouseEvent is therefore invisible to the engine.
+  //
+  // Measured, not assumed: web-runtime/options-roundtrip-test.mjs takes TOGGLE_VIA, which
+  // actuates the same check box at the same coordinate with the same 40ms nudge and 60ms hold
+  // and changes only the event constructor. TOGGLE_VIA=mouseevent fails; TOGGLE_VIA=pointerevent
+  // passes. That is the whole defect behind "a check box never registers a touch tap".
+  //
+  // Not explained, and deliberately not guessed at: why push-button taps activated even while
+  // this file emitted MouseEvents only. SDL's own touch->mouse synthesis is the obvious
+  // candidate, but this file stopImmediatePropagation()s the touch events precisely to suppress
+  // that, so it cannot be the answer. Whatever the second path is, the check box needed the
+  // pointer events and now gets them; the push-button question is recorded in
+  // docs/INPUT-WALL-wasm.md rather than answered with a plausible story.
+  //
+  // Real browser input delivers both families, so emit both: the pointer event is what the
+  // engine reads, the mouse event is what page-level listeners use (game-html.mjs focuses the
+  // canvas on 'mousedown', and any future handler will expect the pair too).
+  function emit(pointerType, mouseType, x, y, button, buttons) {
+    var init = {
+      bubbles: true, cancelable: true, view: window, detail: 1,
       clientX: x, clientY: y, screenX: x, screenY: y,
-      button: button, buttons: type === 'mouseup' ? 0 : (button === 2 ? 2 : 1),
-    }));
+      button: button, buttons: buttons,
+    };
+    if (typeof window.PointerEvent === 'function') {
+      var pinit = {};
+      for (var k in init) pinit[k] = init[k];
+      pinit.pointerId = 1; pinit.pointerType = 'mouse'; pinit.isPrimary = true;
+      canvas.dispatchEvent(new PointerEvent(pointerType, pinit));
+    }
+    canvas.dispatchEvent(new MouseEvent(mouseType, init));
+  }
+  function mouse(type, x, y, button) {
+    emit(type === 'mousedown' ? 'pointerdown' : 'pointerup', type, x, y, button,
+         type === 'mouseup' ? 0 : (button === 2 ? 2 : 1));
   }
   function move(x, y, buttons) {
-    canvas.dispatchEvent(new MouseEvent('mousemove', {
-      bubbles: true, cancelable: true, view: window,
-      clientX: x, clientY: y, screenX: x, screenY: y, button: 0, buttons: buttons || 0,
-    }));
+    emit('pointermove', 'mousemove', x, y, 0, buttons || 0);
   }
   function wheel(dy, x, y) {
     canvas.dispatchEvent(new WheelEvent('wheel', {
@@ -293,15 +320,14 @@
         // in quick succession are two click pairs, which is exactly what a real mouse sends,
         // so the engine's own double-click detection works unaided.
         //
-        // Task 8 tried adding a two-motion nudge here (mirroring scripts/cdp-input.mjs's
-        // moveTo(), both a same-tick version and one with real setTimeout gaps between the
-        // move/press/release, matching moveTo's 40ms/60ms timing) to fix a check box that
-        // never registered a tap. Neither version helped: the untimed nudge changed nothing;
-        // the timed nudge got the check box into the HILITED/hover state (its label lit up)
-        // but the click still did not land. Meanwhile push buttons (OPTIONS, ACCEPT) already
-        // activated fine on every attempt with no nudge at all. So the gap is not a
-        // hover-staleness problem this file can fix -- see docs/INPUT-WALL-wasm.md,
-        // "Does this affect real users?" for the evidence and the open question it leaves.
+        // History, kept because it is what ruled the wrong answer out: Task 8 tried a
+        // two-motion nudge here (mirroring scripts/cdp-input.mjs's moveTo(), same-tick and
+        // with real 40ms/60ms setTimeout gaps) to fix a check box that never registered a
+        // tap. Neither helped — the timed nudge got the box into HILITED (its label lit up)
+        // but the click still did not land, while push buttons activated fine with no nudge.
+        // That correctly refuted hover-staleness as the cause and left the real one: these
+        // were MouseEvents, and SDL3 binds POINTER events only. emit() above now sends both,
+        // and the check box toggles. See the TOGGLE_VIA A/B in options-roundtrip-test.mjs.
         mouse('mousedown', downX, downY, 0);
         mouse('mouseup', downX, downY, 0);
         say('tap (select / command)');

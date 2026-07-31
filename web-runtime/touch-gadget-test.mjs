@@ -210,9 +210,10 @@ async function main() {
       // eats the first one). If the first tap DID open Options, this step is skipped: there is
       // nothing left to retry on this gadget, and step 6 below's ACCEPT tap is the real
       // "subsequent tap" evidence in that case -- a DIFFERENT push button, activated on a
-      // later tap in the same session. (The checkbox tap in step 5 does NOT stand in for this:
-      // it is diagnostic-only and, per Task 8's findings, never activates -- see that step's
-      // comment and docs/INPUT-WALL-wasm.md.)
+      // later tap in the same session. (The check-box tap in step 5 does NOT stand in for this
+      // even now that it activates and is gated: it is a different gadget class, and a push
+      // button can pass while a check box fails -- which is exactly how the MouseEvent-only
+      // defect hid. See docs/INPUT-WALL-wasm.md.)
       if (!firstOpened) {
         await touchTap(send, sessionId, OPTIONS_BUTTON.x, OPTIONS_BUTTON.y);
         await sleep(2500);
@@ -304,17 +305,29 @@ async function main() {
       }
       result.subsequentTap = 'ACTIVATED';
 
-      // The checkbox result, recorded for the report but never asserted (see step 5's comment).
+      // Now GATED, not diagnostic. It was diagnostic while a tapped check box never toggled and
+      // the cause was unknown; the cause is now known and fixed (web/touch-controls.js emitted
+      // MouseEvents, and SDL3's Emscripten backend binds pointer events only — see the
+      // TOGGLE_VIA A/B in options-roundtrip-test.mjs). Asserting it is what stops that
+      // regressing: a check box is the one gadget class that needs DOWN and UP as separate
+      // engine-visible events, so it fails while push buttons still pass and would otherwise
+      // slip through this gate unnoticed. Options would be unusable by touch on mobile.
       const afterAlt = iniValue(after, 'UseAlternateMouse');
       const beforeAlt = iniValue(before, 'UseAlternateMouse') ?? 'no';
       result.checkboxTap = afterAlt !== beforeAlt ? 'ACTIVATED' : 'EATEN (see docs/INPUT-WALL-wasm.md)';
       logs.push(`[checkboxTapResult] ${result.checkboxTap} (UseAlternateMouse ${beforeAlt} -> ${afterAlt}, mid-read was ${midAlt})`);
+      assert.notEqual(afterAlt, beforeAlt,
+        `the tapped "Alternate Mouse Setup" check box did not toggle: UseAlternateMouse stayed ` +
+        `"${beforeAlt}" across the ACCEPT tap, while the push-button taps in this same run ` +
+        `activated. That split is the signature of the engine not seeing the press and release ` +
+        `as separate events — check that web/touch-controls.js still emits pointerdown/pointerup ` +
+        `and not MouseEvents alone. See docs/INPUT-WALL-wasm.md.`);
 
       finalPng = await screenshot();
       console.log(`touch-gadget-test.mjs: PASS -- firstTap=${result.firstTap} ` +
         `subsequentTap(ACCEPT button)=${result.subsequentTap} ` +
-        `checkboxTap(diagnostic, not gated)=${result.checkboxTap} ` +
-        `(menu -> OPTIONS tap -> [toggle tap, diagnostic] -> ACCEPT tap via real touch taps)`);
+        `checkboxTap(gated)=${result.checkboxTap} ` +
+        `(menu -> OPTIONS tap -> [toggle tap] -> ACCEPT tap via real touch taps)`);
     } finally {
       try {
         writeFileSync('/tmp/touch-gadget-test.log', logs.join('\n') + '\n');
@@ -326,7 +339,7 @@ async function main() {
         '/tmp/touch-menu.png, /tmp/touch-first-tap.png, /tmp/touch-second-tap.png (if sent), ' +
         '/tmp/touch-options-open.png, /tmp/touch-gadget-final.png');
       console.error(`touch-gadget-test.mjs: firstTap=${result.firstTap} ` +
-        `subsequentTap=${result.subsequentTap} checkboxTap(diagnostic)=${result.checkboxTap}`);
+        `subsequentTap=${result.subsequentTap} checkboxTap(gated)=${result.checkboxTap}`);
     }
   }, { gpu: !!process.env.CAPGPU, windowSize: [1280, 800] });
 }

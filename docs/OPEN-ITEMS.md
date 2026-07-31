@@ -225,7 +225,7 @@ Neither easy route is clearly open, so this needs investigation before implement
 
 ---
 
-## 1d. Input: two defects whose causes are unresolved ⚠️
+## 1d. Input: one defect resolved, one cause still unresolved ⚠️
 
 Both were found while building the CDP click and touch gates, both are recorded in full (with
 their A/B tables and the named next experiment) in
@@ -235,7 +235,7 @@ artifact** — the first may be a live UX defect, the second is a mobile blocker
 | Item | Where | How to verify | Risk |
 |---|---|---|---|
 | ⚠️ **The first click of a fresh session is eaten** | shell menu input path; workaround lives in `web-runtime/options-roundtrip-test.mjs` (a throwaway priming click) | run the cheap experiment named in `INPUT-WALL-wasm.md`: feed the mouse gate idle pointer *motion* instead of the priming click, and see whether it still needs one | Medium — if it reproduces for a human, every player's first click on the main menu is lost |
-| ⚠️ **A check box never registers a touch tap** | `web/touch-controls.js` tap-commit path; observed on `UseAlternateMouse` in Options | the discriminating experiment named in `INPUT-WALL-wasm.md`: call native `clickAt()` (60 ms hold) on the check box's coordinate *inside* a `?touch=1` session | **High for mobile** — Options settings would be unusable by touch |
+| ✅ **A check box never registers a touch tap** — FIXED 2026-07-31 | `web/touch-controls.js` emitted `MouseEvent`s only; SDL3's Emscripten backend binds **pointer** events (`Emscripten_set_pointer_event_callbacks`) and never listens for `mousedown`/`mouseup`, so the engine could not see them. `emit()` now dispatches the pointer event *and* the mouse event, as real browser input does. | `web-runtime/touch-gadget-test.mjs` — the check-box tap is now a **gated assertion**, not a diagnostic | Closed — was high for mobile |
 
 **First click.** Three hypotheses were tested and **refuted**: insufficient hover frames
 (450 ms — ~27 frames — of stationary hover still failed, as did a 15-event ~840 ms approach
@@ -247,7 +247,29 @@ playing its reveal transition, so the session's first click is spent waking the 
 all the evidence — it explains why stationary hover does not help (no movement), why a priming
 click does (it moves), and why the second click always works.
 
-**Check box.** Push-button taps activate first-try (4/4 on OPTIONS, then ACCEPT); the
+**Check box — SOLVED 2026-07-31.** The cause was the event **type**, not its timing or trust:
+`touch-controls.js` dispatched `MouseEvent`s, and SDL3's Emscripten backend binds
+`pointerdown`/`pointermove`/`pointerup` only (`Emscripten_set_pointer_event_callbacks` in
+`SDL_emscriptenevents.c`) — it never listens for `mousedown`/`mouseup`, so the engine could not
+see them at all.
+
+Settled by A/B rather than argument: `options-roundtrip-test.mjs` gained a `TOGGLE_VIA` knob that
+actuates the same check box, at the same coordinate, with the same 40 ms nudge and 60 ms hold,
+changing only the constructor. `TOGGLE_VIA=mouseevent` fails; `TOGGLE_VIA=pointerevent` passes.
+Both are untrusted and in-page, which also rules out `isTrusted` as the discriminator. The knob
+stays in the gate so the claim is re-runnable.
+
+`emit()` in `touch-controls.js` now sends the pointer event *and* the mouse event, as real
+browser input does — the engine reads the former, page-level listeners use the latter. The
+check-box tap in `touch-gadget-test.mjs` is now a **gated assertion**.
+
+**Still unexplained, deliberately not guessed at:** why push-button taps activated even while
+this path emitted `MouseEvent`s only. SDL's own touch→mouse synthesis is the obvious candidate,
+but `touch-controls.js` calls `stopImmediatePropagation()` on the touch events precisely to
+suppress it, so that cannot be the answer. Worth resolving before relying on any second input
+path that nobody has characterised.
+
+**Superseded record of how it looked before the cause was known.** Push-button taps activate first-try (4/4 on OPTIONS, then ACCEPT); the
 `UseAlternateMouse` check box did not toggle across 4 attempts, including a timed two-motion
 nudge that reproduced the classic "hover fires, click doesn't" symptom. This is **not** an
 engine check-box bug: `options-roundtrip-test.mjs` flips that same check box at that same
