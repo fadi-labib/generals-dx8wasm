@@ -8,7 +8,7 @@ exercises. `web-runtime/coverage-dump-test.mjs` boots three scenarios, reads the
 token the SDK does not implement that the game actually asked for, with an occurrence
 count. Re-run it to regenerate this file — it is not a one-shot transcript.
 
-Generated 2026-07-31T16:49:12.793Z. Live-captured this pass: menu. Reused from an earlier capture, not re-run this pass: skirmish, campaign (each section states its own provenance).
+Generated 2026-07-31T23:18:26.303Z. Live-captured this pass: menu. Reused from an earlier capture, not re-run this pass: skirmish, campaign (each section states its own provenance).
 
 Each scenario section below is either a fresh capture from this run, or explicitly marked as
 reused from an earlier one, carrying that capture's own timestamp and a provenance note saying
@@ -118,12 +118,12 @@ as a render state at all; see "What to do next" below.
 
 ## Scenario 1: shell menu (2D/UI path)
 
-records=8888, seq 0..8887 (contiguous: true), malformed=0, distinct unhandled tokens=12
+records=8490, seq 0..8489 (contiguous: true), malformed=0, distinct unhandled tokens=12
 
 | key | count | name |
 |---|---|---|
-| `d3d8.unhandled.rstate.000000a4` | 8667 | D3DRS_PATCHSEGMENTS *(not declared in this SDK's `d3d8.h`)* |
-| `d3d8.unhandled.rstate.00000008` | 4334 | D3DRS_FILLMODE |
+| `d3d8.unhandled.rstate.000000a4` | 8250 | D3DRS_PATCHSEGMENTS *(not declared in this SDK's `d3d8.h`)* |
+| `d3d8.unhandled.rstate.00000008` | 4125 | D3DRS_FILLMODE |
 | `d3d8.unhandled.rstate.00000099` | 2 | D3DRS_SOFTWAREVERTEXPROCESSING *(not declared in this SDK's `d3d8.h`)* |
 | `d3d8.unhandled.rstate.00000030` | 2 | D3DRS_RANGEFOGENABLE *(not declared in this SDK's `d3d8.h`)* |
 | `d3d8.unhandled.rstate.00000092` | 2 | D3DRS_SPECULARMATERIALSOURCE |
@@ -195,7 +195,7 @@ as one structure, not three data points:
 **The two hot tokens are set together, per draw batch, at a per-scenario-constant
 ratio.** Not "roughly correlated" — the arithmetic is exact:
 
-- **menu:** `rstate.000000a4` 8667 and `rstate.00000008` 4334 — 8667 vs 4334, a difference of 4333 occurrence(s) out of 8667.
+- **menu:** `rstate.000000a4` 8250 and `rstate.00000008` 4125 — 8250 = 2 × 4125, exactly.
 - **skirmish:** `rstate.000000a4` 6863 and `rstate.00000008` 6862 — 6863 vs 6862, a difference of 1 occurrence(s) out of 6863.
 - **campaign:** `rstate.000000a4` 24645 and `rstate.00000008` 8215 — 24645 = 3 × 8215, exactly.
 
@@ -220,7 +220,7 @@ carries its reason. Within each list, order is by total hit count.
 
 | key | name | total hits | by scenario | why |
 |---|---|---|---|---|
-| `d3d8.unhandled.rstate.00000008` | D3DRS_FILLMODE | 19411 | menu:4334, skirmish:6862, campaign:8215 | Fill mode (solid / wireframe / point). Cheap and expressible: the game path that matters wants `D3DFILL_SOLID`, which is already what the SDK draws, so the work is accepting the state and honouring wireframe via `gl.LINE_LOOP`-style draws (or declaring wireframe out of scope) rather than silently counting a fallback ~19k times per session. **Blocked coupling:** `../dx8wasm/runtime/test/coverage_smoke.cpp:48-55` deliberately uses `D3DRS_FILLMODE` as its *stable unimplemented* probe ("stays unimplemented, so this smoke is stable as later slices implement other render states"). Implementing it invalidates that smoke's premise, so the probe must be re-pointed at a still-unimplemented token in the same change or the smoke starts passing for the wrong reason. |
+| `d3d8.unhandled.rstate.00000008` | D3DRS_FILLMODE | 19202 | menu:4125, skirmish:6862, campaign:8215 | Fill mode (solid / wireframe / point). Cheap and expressible: the game path that matters wants `D3DFILL_SOLID`, which is already what the SDK draws, so the work is accepting the state and honouring wireframe via `gl.LINE_LOOP`-style draws (or declaring wireframe out of scope) rather than silently counting a fallback ~19k times per session. **Blocked coupling:** `../dx8wasm/runtime/test/coverage_smoke.cpp:48-55` deliberately uses `D3DRS_FILLMODE` as its *stable unimplemented* probe ("stays unimplemented, so this smoke is stable as later slices implement other render states"). Implementing it invalidates that smoke's premise, so the probe must be re-pointed at a still-unimplemented token in the same change or the smoke starts passing for the wrong reason. |
 | `d3d8.unhandled.rstate.00000092` | D3DRS_SPECULARMATERIALSOURCE | 6 | menu:2, skirmish:2, campaign:2 | Specular material source. Already **declared** in the SDK's `d3d8.h` (=146), i.e. the SDK intended to handle it; only the handler is missing. Set twice at init, so it costs nothing at runtime, but it is part of the known `D3DFVF_SPECULAR` / specular-lighting gap and should be picked up with that slice rather than separately. |
 | `d3d8.unhandled.tsstate.00000015` | D3DTSS_MAXANISOTROPY *(not declared in this SDK's `d3d8.h`)* | 6 | menu:2, skirmish:2, campaign:2 | Max anisotropy — a plain sampler parameter, not a pipeline feature. Maps directly onto `EXT_texture_filter_anisotropic`'s `TEXTURE_MAX_ANISOTROPY_EXT` where the extension is present, and clamps to 1 where it is not. Only 2 hits (init-time), so this is a small texture-quality win rather than a hot-path fix — but it is a real one, and this project has already been bitten once by empty texture-filter caps producing blocky textures. |
 
@@ -235,7 +235,7 @@ counters does not mistake volume for demand.
 
 | key | name | total hits | by scenario | why |
 |---|---|---|---|---|
-| `d3d8.unhandled.rstate.000000a4` | D3DRS_PATCHSEGMENTS *(not declared in this SDK's `d3d8.h`)* | 40175 | menu:8667, skirmish:6863, campaign:24645 | N-patch tessellation segment count. WebGL2 has no tessellation stage, so there is no faithful implementation to write. The hit count is also not a request for tessellation: W3D writes a **float bit-pattern** through this render state as a side channel — `Set_DX8_Render_State(D3DRS_PATCHSEGMENTS, *((DWORD*)&level))` at `engine/GeneralsX/.../WW3D2/shader.cpp:1036` — on the per-shader-apply path, which is why it tops every scenario and tracks the other per-draw token at a fixed ratio. GeneralsX greps it out of its own logs as known noise (`engine/GeneralsX/AGENTS.md:155`, `docs/ETC/COMMAND_LINE_PARAMETERS.md:76`). Right action: accept and ignore it explicitly, stop counting it as an unhandled gap, and document why — not implement it. |
+| `d3d8.unhandled.rstate.000000a4` | D3DRS_PATCHSEGMENTS *(not declared in this SDK's `d3d8.h`)* | 39758 | menu:8250, skirmish:6863, campaign:24645 | N-patch tessellation segment count. WebGL2 has no tessellation stage, so there is no faithful implementation to write. The hit count is also not a request for tessellation: W3D writes a **float bit-pattern** through this render state as a side channel — `Set_DX8_Render_State(D3DRS_PATCHSEGMENTS, *((DWORD*)&level))` at `engine/GeneralsX/.../WW3D2/shader.cpp:1036` — on the per-shader-apply path, which is why it tops every scenario and tracks the other per-draw token at a fixed ratio. GeneralsX greps it out of its own logs as known noise (`engine/GeneralsX/AGENTS.md:155`, `docs/ETC/COMMAND_LINE_PARAMETERS.md:76`). Right action: accept and ignore it explicitly, stop counting it as an unhandled gap, and document why — not implement it. |
 | `d3d8.unhandled.rstate.00000099` | D3DRS_SOFTWAREVERTEXPROCESSING *(not declared in this SDK's `d3d8.h`)* | 6 | menu:2, skirmish:2, campaign:2 | Software vertex processing toggle — a device-pipeline mode switch, not a rendering feature. The SDK has exactly one vertex path (GLSL on the GPU) and no software fallback to switch to, so there is nothing to implement; the honest answer is to accept it and ignore it. |
 | `d3d8.unhandled.rstate.00000030` | D3DRS_RANGEFOGENABLE *(not declared in this SDK's `d3d8.h`)* | 6 | menu:2, skirmish:2, campaign:2 | Range-based fog enable. Set twice at init and never again; D3D8's default is FALSE and the engine is almost certainly writing that default as part of a blanket state reset, so ignoring it preserves current behaviour. Caveat worth keeping honest: the coverage layer records the *token*, not the value, so "it only ever sets the default" is inferred from the flat count, not measured. A no-op here should stay a documented no-op — if range fog is ever genuinely enabled it is expressible in the SDK's shader-emulated fog (distance instead of depth) and should then move to the implement list. |
 | `d3d8.unhandled.tsstate.00000016` | D3DTSS_BUMPENVLSCALE *(not declared in this SDK's `d3d8.h`)* | 6 | menu:2, skirmish:2, campaign:2 | Bump-environment luminance scale (see the group note). |
