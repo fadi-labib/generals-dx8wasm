@@ -1,0 +1,10 @@
+{
+  "name": "generals-dx8wasm-web-runtime",
+  "version": "0.0.0",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "devDependencies": {
+    "playwright": "^1.48.0"
+  }
+}

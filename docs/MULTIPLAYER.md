@@ -4,7 +4,7 @@
 host creates a game, the joiner discovers and joins it, both reach the shared game
 lobby, and `PLAY GAME` launches a clock-synced lockstep match with no misrouted
 packets. Verified headless (two SwiftShader instances) via
-[`../web-runtime/mp-2p.mjs`](../../dx8wasm/web-runtime/mp-2p.mjs) — see
+[`../web-runtime/mp-2p.mjs`](../web-runtime/mp-2p.mjs) — see
 [RESULTS-2026-07-20-multiplayer-and-video.md](RESULTS-2026-07-20-multiplayer-and-video.md).
 
 This document is the durable reference for how it works, how to use it, and how to test it.
@@ -118,7 +118,7 @@ deterministic**; the public brokers remain in the list only as a fallback.
 preferred automatically. `GxMqttClient` is **unchanged** — the relay speaks exactly
 its wire format (CONNECT→CONNACK, SUBSCRIBE→SUBACK, PUBLISH→fan-out, PINGREQ→PINGRESP,
 with hand-rolled RFC-6455 framing incl. the 16-bit length path for SDP payloads).
-Unit-tested by [`../web-runtime/broker-test.mjs`](../../dx8wasm/web-runtime/broker-test.mjs).
+Unit-tested by [`../web-runtime/broker-test.mjs`](../web-runtime/broker-test.mjs).
 
 **For self-hosting, this is also the recommended production answer** to the
 public-broker dependency: run signaling on the same origin that serves the game. A
@@ -144,11 +144,11 @@ in-game transport (the lockstep game-command channel).
 
 ## How to test (headless)
 
-Both harnesses live in the SDK repo's `web-runtime/` and drive real headless
+Both harnesses live in this repo's `web-runtime/` and drive real headless
 Chromium (SwiftShader), so they need no visible window:
 
 ```bash
-cd ~/projects/personal/dx8wasm/web-runtime
+cd ~/projects/personal/generals-dx8wasm/web-runtime
 
 # Broker unit test (fast, no engine boot): subscribe/publish fan-out + 4KB payload.
 node broker-test.mjs                       # -> BROKER TEST: PASS
@@ -181,5 +181,5 @@ LAUNCH=1 node mp-2p.mjs                    # + click PLAY GAME -> in-match
 | `scripts/serve-game.mjs` | serves the game + attaches the broker + overlay |
 | `engine/.../GameNetwork/WebUDP.cpp` | engine UDP → gxNet seam |
 | `engine/.../GameNetwork/LANAPI.cpp` | LAN lobby; advertises the mesh VIP (fix) |
-| `../dx8wasm/web-runtime/mp-2p.mjs` | headless 2-instance match test |
-| `../dx8wasm/web-runtime/broker-test.mjs` | broker unit test |
+| `web-runtime/mp-2p.mjs` | headless 2-instance match test |
+| `web-runtime/broker-test.mjs` | broker unit test |

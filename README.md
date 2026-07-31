@@ -302,7 +302,7 @@ More in [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md).
 
 ## Testing
 
-Headless harnesses live in the SDK repo under `../dx8wasm/web-runtime/`:
+Headless harnesses live in this repo under [`web-runtime/`](web-runtime/README.md):
 
 | | Proves |
 |---|---|

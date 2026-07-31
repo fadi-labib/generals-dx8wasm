@@ -7,7 +7,7 @@
 **Status: working and verified (headless).** The EA logo and the Zero Hour sizzle reel decode
 and render in the browser (full colour, multi-scene, letterboxed) before the shell
 menu. Verified headless via
-[`../web-runtime/video-test.mjs`](../../dx8wasm/web-runtime/video-test.mjs) — see
+[`../web-runtime/video-test.mjs`](../web-runtime/video-test.mjs) — see
 [RESULTS-2026-07-20-multiplayer-and-video.md](RESULTS-2026-07-20-multiplayer-and-video.md).
 
 ## The key finding
@@ -79,7 +79,7 @@ entire time the movie decoded (no page-main-thread stall).
 ## How to test (headless)
 
 ```bash
-cd ~/projects/personal/dx8wasm/web-runtime
+cd ~/projects/personal/generals-dx8wasm/web-runtime
 node video-test.mjs
 # boots with no -file so the logos/sizzle play, captures a burst of screenshots
 # across the movie window + every video/FFmpeg console line.
