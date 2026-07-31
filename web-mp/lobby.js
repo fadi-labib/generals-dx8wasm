@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // GeneralsX Web - multiplayer lobby (room rendezvous → WebRTC mesh → gxNet).
 //
 // Wires the signaling layer (GxSignaling over MQTT) and WebRTC peers

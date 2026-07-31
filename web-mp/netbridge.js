@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // GeneralsX Web - UDP-over-WebRTC bridge (gxNet).
 //
 // The C++ WebUDP class (game pthread) calls into this object on the main thread

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Touch controls for the wasm build.
 //
 // This is a port of the iOS/Android gesture translator from the Generals-Android fork

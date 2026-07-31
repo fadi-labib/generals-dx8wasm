@@ -4,6 +4,9 @@
   "private": true,
   "license": "GPL-3.0-only",
   "type": "module",
+  "scripts": {
+    "test": "node cdp-input-test.mjs"
+  },
   "devDependencies": {
     "playwright": "^1.48.0"
   }

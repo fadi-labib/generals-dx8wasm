@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Persistent user-data mount for the wasm build.
 //
 // Everything the engine writes for the player -- saved games (Save/), replays (Replays/,

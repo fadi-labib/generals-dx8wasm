@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // GeneralsX Web - serverless P2P signaling.
 //
 // Ported from the author's battle-tested tunnel project
