@@ -7,11 +7,14 @@
 // capture's `d3d8.unhandled.<kind>.<hex>` counters. Regenerates docs/D3D8-MEASURED-GAP.md.
 //
 // Usage:
-//   BUILD=build/wasm-engine-release node web-runtime/coverage-dump-test.mjs > /tmp/coverage-dump.txt
+//   node web-runtime/coverage-dump-test.mjs --help     # prints the exact per-scenario commands
+//   CAPGPU=1 SCENARIOS=menu node web-runtime/coverage-dump-test.mjs > /tmp/coverage-dump.txt
 //
-// Each scenario needs its own `serve-game.mjs` already running on the port below (see
-// the per-scenario commands printed by --help, and docs/D3D8-MEASURED-GAP.md's "how this
-// was produced" section). This script does not spawn serve-game.mjs itself: MAP/EXTRA are
+// Each scenario needs its own `serve-game.mjs` already running on the port below — run
+// `--help` for the three MAP/EXTRA/PORT triples, which are also written into
+// docs/D3D8-MEASURED-GAP.md's "How this was produced" section on every regeneration, so a
+// future reader has them without needing this file. This script does not spawn
+// serve-game.mjs itself: MAP/EXTRA are
 // process-level env vars read once at server startup, so three scenarios needing three
 // different MAP/EXTRA values cannot share one already-running server process. Because of
 // that, a full three-scenario doc is normally built across separate invocations (one
@@ -24,6 +27,11 @@
 // filled in from that cache (source:'cached') if present, so re-running with a different
 // SCENARIOS value regenerates the full doc without silently discarding earlier real runs.
 // Set NO_CACHE=1 to disable reading/writing the cache entirely.
+//
+// The cache is a plain JSON file on disk, so a cached entry is not self-evidently trustworthy —
+// it may have been hand-seeded, or written by an older version of this harness. Every cached
+// entry is therefore re-checked against the same assertScenarioSane() gate a live capture
+// passes (see main()), and carries a provenanceNote the generated doc prints verbatim.
 import assert from 'node:assert/strict';
 import { writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -36,6 +44,64 @@ const d3d8HeaderPath = join(repo, '..', 'dx8wasm', 'runtime', 'd3d8', 'd3d8.h');
 const gapDocPath = join(repo, 'docs', 'D3D8-MEASURED-GAP.md');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// The exact serve-game.mjs invocation each scenario was captured behind. This is the
+// re-runnability record: without the MAP/EXTRA/PORT triple, "re-run it to regenerate this
+// file" is not actionable, because a bare serve-game.mjs boots the shell menu only and no
+// amount of reading this harness tells you which map the skirmish/campaign numbers came from.
+// Printed by --help and emitted verbatim into the generated doc.
+const SERVE = {
+  menu: { port: 8190, map: null, extra: null,
+    note: 'no -file argument: a bare boot lands in the shell menu' },
+  skirmish: { port: 8191, map: 'Maps\\Alpine Assault.map', extra: null,
+    note: '-file skirmish against the default AI' },
+  campaign: { port: 8192, map: 'maps\\USA01.map', extra: '-campaign',
+    note: '-campaign runs the map as a real single-player mission, not a skirmish' },
+};
+const BUILD_DIR = 'build/wasm-engine-release';
+
+function serveCommand(name) {
+  const s = SERVE[name];
+  const env = [`GX_BUILD_DIR=${BUILD_DIR}`];
+  if (s.map) env.push(`MAP='${s.map}'`);
+  if (s.extra) env.push(`EXTRA='${s.extra}'`);
+  env.push(`PORT=${s.port}`);
+  return `${env.join(' ')} node scripts/serve-game.mjs`;
+}
+
+function captureCommand(name) {
+  const url = `http://127.0.0.1:${SERVE[name].port}/`;
+  return `${name.toUpperCase()}_URL=${url} SCENARIOS=${name} CAPGPU=1 ` +
+    `node web-runtime/coverage-dump-test.mjs`;
+}
+
+if (process.argv.includes('--help') || process.argv.includes('-h')) {
+  console.log(`coverage-dump-test.mjs — measure which D3D8 tokens Generals asks for that the
+dx8wasm SDK does not implement. Regenerates docs/D3D8-MEASURED-GAP.md.
+
+One scenario at a time. MAP/EXTRA are read once at server startup, so three scenarios need
+three separate serve-game.mjs processes on three ports — start one, capture it, stop it, and
+repeat. Each capture is persisted to CACHE_FILE, so the third invocation regenerates a doc
+covering all three.
+
+${Object.keys(SERVE).map((n) => `  # ${n} — ${SERVE[n].note}
+  ${serveCommand(n)}
+  ${captureCommand(n)}`).join('\n\n')}
+
+  # rebuild the doc from the cache alone, booting nothing:
+  REGEN_ONLY=1 node web-runtime/coverage-dump-test.mjs
+
+Environment:
+  CAPGPU=1               required — real GPU via system Chrome; SwiftShader hides render-path
+                         bugs and would change which tokens get exercised.
+  GX_ALLOW_SWIFTSHADER=1 override CAPGPU deliberately.
+  SCENARIOS=a,b           subset to capture this pass (default menu,skirmish,campaign).
+  CACHE_FILE=path         scenario cache (default /tmp/coverage-dump-cache.json).
+  NO_CACHE=1              do not read or write the cache.
+  REGEN_ONLY=1            rebuild the doc from the cache only; boots nothing.
+  <NAME>_URL=url          override a scenario's URL (MENU_URL, SKIRMISH_URL, CAMPAIGN_URL).`);
+  process.exit(0);
+}
 
 // REGEN_ONLY boots nothing (see main()), so the GPU-vs-SwiftShader concern this gate exists
 // for does not apply — skip it rather than forcing a no-op CAPGPU=1 on a doc-only rebuild.
@@ -51,9 +117,9 @@ if (!process.env.CAPGPU && !process.env.GX_ALLOW_SWIFTSHADER &&
 // header / D3D8-MEASURED-GAP.md for the exact serve-game.mjs invocation per scenario) plus
 // a boot wait long enough to reach steady in-game state.
 const SCENARIOS = [
-  { name: 'menu', url: process.env.MENU_URL || 'http://127.0.0.1:8190/', waitMs: 90000 },
-  { name: 'skirmish', url: process.env.SKIRMISH_URL || 'http://127.0.0.1:8191/', waitMs: 150000 },
-  { name: 'campaign', url: process.env.CAMPAIGN_URL || 'http://127.0.0.1:8192/', waitMs: 150000 },
+  { name: 'menu', url: process.env.MENU_URL || `http://127.0.0.1:${SERVE.menu.port}/`, waitMs: 90000 },
+  { name: 'skirmish', url: process.env.SKIRMISH_URL || `http://127.0.0.1:${SERVE.skirmish.port}/`, waitMs: 150000 },
+  { name: 'campaign', url: process.env.CAMPAIGN_URL || `http://127.0.0.1:${SERVE.campaign.port}/`, waitMs: 150000 },
 ];
 // A subset can be run via SCENARIOS=menu,skirmish env var (used while iterating / recovering
 // from a budget-exhausted run) — default is all three.
@@ -81,7 +147,41 @@ function loadTokenNames(headerSrc) {
 
 const kindToPrefix = { rstate: 'D3DRS_', texop: 'D3DTOP_', format: 'D3DFMT_', tsstate: 'D3DTSS_' };
 
-// key looks like "d3d8.unhandled.<kind>.<8-hex-digits>". Returns { kind, hex, value, names }.
+// --- standard D3D8 names for values this SDK's partial d3d8.h does not declare -----------
+// The SDK's d3d8.h stops naming D3DRENDERSTATETYPE at 148 and resumes at 168, so every
+// render state in 149..167 — plus a few gaps below, like 48 sitting just past the declared
+// D3DRS_ZBIAS = 47 — is absent from it. Absence there says nothing about whether the value
+// exists in D3D8; it only says this SDK never had occasion to name it.
+//
+// Resolving a numeric token to its D3D8 name is a *measurement*, not a guess: D3D8's
+// D3DRENDERSTATETYPE / D3DTEXTURESTAGESTATETYPE numbering is a fixed, publicly documented
+// part of the ABI, and each entry below is stated as "not declared in this SDK's header;
+// standard D3D8 name is X" rather than asserted as something d3d8.h says. Nothing here is
+// pasted from the LGPL-2.1 Wine-derived headers discussed below unnamedTokenSummary(); these
+// are the API's own numbers, recorded so the worklist can reason about what each token means
+// instead of shrugging at a hex value. If a permissively-licensed vendored header ever lands
+// in this repo pair, this table should be replaced by parsing it.
+const STANDARD_D3D8_NAMES = {
+  rstate: {
+    48: 'D3DRS_RANGEFOGENABLE',
+    153: 'D3DRS_SOFTWAREVERTEXPROCESSING',
+    164: 'D3DRS_PATCHSEGMENTS',
+  },
+  tsstate: {
+    7: 'D3DTSS_BUMPENVMAT00',
+    8: 'D3DTSS_BUMPENVMAT01',
+    9: 'D3DTSS_BUMPENVMAT10',
+    10: 'D3DTSS_BUMPENVMAT11',
+    21: 'D3DTSS_MAXANISOTROPY',
+    22: 'D3DTSS_BUMPENVLSCALE',
+    23: 'D3DTSS_BUMPENVLOFFSET',
+  },
+};
+
+// key looks like "d3d8.unhandled.<kind>.<8-hex-digits>".
+// Returns { kind, hex, value, names, standardName }, where `names` is what the SDK's own
+// d3d8.h declares (empty if it declares nothing) and `standardName` is the D3D8 ABI name for
+// values d3d8.h omits.
 function describeKey(key, nameTable) {
   const m = /^d3d8\.unhandled\.([a-z]+)\.([0-9a-f]{8})$/.exec(key);
   if (!m) return null;
@@ -89,7 +189,51 @@ function describeKey(key, nameTable) {
   const value = parseInt(hex, 16);
   const prefix = kindToPrefix[kind];
   const names = (nameTable.get(value) || []).filter((n) => !prefix || n.startsWith(prefix));
-  return { kind, hex, value, names };
+  const standardName = names.length ? null : (STANDARD_D3D8_NAMES[kind]?.[value] ?? null);
+  return { kind, hex, value, names, standardName };
+}
+
+// One label for a token, used in every table. Keeps the "d3d8.h declares it" case visually
+// distinct from the "d3d8.h omits it, D3D8 calls it X" case, because the difference decides
+// whether an unhandled token is a missing implementation or a missing *name*.
+function tokenLabel(d) {
+  if (!d) return '(unparseable key)';
+  if (d.names.length) return d.names.join(' / ');
+  if (d.standardName) return `${d.standardName} *(not declared in this SDK's \`d3d8.h\`)*`;
+  return '*(not declared in this SDK\'s `d3d8.h`; no standard name recorded)*';
+}
+
+// Every assertion that decides whether a scenario's counters are trustworthy, applied to a
+// finished result object rather than to live reducer output — so a cached result loaded from
+// disk is held to exactly the same bar as one captured this pass (see loadCache's caller).
+// `spineAlive` is passed in because a live capture can check the raw reducer (any counter,
+// span, or log record) while a cached entry only retains recordCount; both mean "the spine
+// delivered something", and the cached form is the honest proxy, not a weaker different test.
+function assertScenarioSane(r, { spineAlive, origin }) {
+  const where = `[${r.name}${origin ? ` — ${origin}` : ''}]`;
+  // The measurement is worthless if the spine did not deliver anything at all — that is
+  // the spine broken, not coverage being clean. Distinguish it from "genuinely zero
+  // unhandled tokens" by requiring records overall (any key), not specifically unhandled
+  // ones (ambiguity #5: zero unhandled tokens is a legitimate per-scenario result).
+  assert.ok(spineAlive,
+    `${where} produced zero telemetry records at all — the spine likely broke for this run, ` +
+    `this is not evidence coverage is clean. See docs/TELEMETRY.md.`);
+  assert.equal(r.malformed, 0,
+    `${where} reducer saw ${r.malformed} malformed NDJSON line(s) — the pipeline is ` +
+    `mis-parsing this capture, so its counters cannot be trusted.`);
+  // seq-contiguity: the strongest evidence available that nothing was dropped mid-capture
+  // (dx8wasm_tel_dropped() exists but nothing publishes it as a record — see docs/TELEMETRY.md
+  // "Known gaps" #1 — so a true drop-count assertion is not currently possible). `seq` is
+  // assigned only once a record is actually written to the drain buffer, so a contiguous
+  // range from first to last delivered record proves no gap opened up between them.
+  //
+  // This is asserted, not merely reported: computing seqContiguous and printing `false` while
+  // still exiting 0 would leave the doc claiming a contiguity guarantee the run did not have,
+  // and this check is the whole substitute for the impossible drop-count assertion.
+  assert.equal(r.seqContiguous, true,
+    `${where} delivered seq values are NOT contiguous (${r.seqFirst}..${r.seqLast} over ` +
+    `${r.recordCount} records) — records were dropped or reordered mid-capture, so these ` +
+    `counters undercount by an unknown amount and must not be published as a measurement.`);
 }
 
 async function runScenario(name, url, waitMs) {
@@ -102,22 +246,6 @@ async function runScenario(name, url, waitMs) {
 
   const r = reduce(lines);
 
-  // The measurement is worthless if the spine did not deliver anything at all — that is
-  // the spine broken, not coverage being clean. Distinguish it from "genuinely zero
-  // unhandled tokens" by requiring records overall (any key), not specifically unhandled
-  // ones (ambiguity #5: zero unhandled tokens is a legitimate per-scenario result).
-  assert.ok(Object.keys(r.counters).length > 0 || r.spans.length > 0 || r.logs.length > 0,
-    `[${name}] produced zero telemetry records at all (${lines.length} [gxotel] lines seen) — ` +
-    `the spine likely broke for this run, this is not evidence coverage is clean. See docs/TELEMETRY.md.`);
-  assert.equal(r.malformed, 0,
-    `[${name}] reducer saw ${r.malformed} malformed NDJSON line(s) — the pipeline is ` +
-    `mis-parsing this capture, so its counters cannot be trusted.`);
-
-  // seq-contiguity: the strongest evidence available that nothing was dropped mid-capture
-  // (dx8wasm_tel_dropped() exists but nothing publishes it as a record — see docs/TELEMETRY.md
-  // "Known gaps" #1 — so a true drop-count assertion is not currently possible). `seq` is
-  // assigned only once a record is actually written to the drain buffer, so a contiguous
-  // range from first to last delivered record proves no gap opened up between them.
   const seqs = [];
   for (const line of lines) {
     const t = line.trim();
@@ -143,7 +271,7 @@ async function runScenario(name, url, waitMs) {
     `seqContiguous=${seqContiguous} malformed=${r.malformed} ` +
     `distinctUnhandledTokens=${Object.keys(unhandled).length}`);
 
-  return {
+  const result = {
     name, url, waitMs,
     recordCount: lines.length,
     seqFirst: seqs[0] ?? null,
@@ -152,13 +280,16 @@ async function runScenario(name, url, waitMs) {
     malformed: r.malformed,
     unhandled,
   };
+  assertScenarioSane(result, {
+    spineAlive: Object.keys(r.counters).length > 0 || r.spans.length > 0 || r.logs.length > 0,
+    origin: 'live this pass',
+  });
+  return result;
 }
 
 function fmtRow(key, count, nameTable) {
   const d = describeKey(key, nameTable);
-  if (!d) return `| ${key} | ${count} | (unparseable key) |`;
-  const label = d.names.length ? d.names.join(' / ') : '*(no name in d3d8.h — unnamed token)*';
-  return `| \`${key}\` | ${count} | ${label} |`;
+  return `| \`${key}\` | ${count} | ${tokenLabel(d)} |`;
 }
 
 function scenarioTable(result, nameTable) {
@@ -171,7 +302,78 @@ function scenarioTable(result, nameTable) {
   return `| key | count | name |\n|---|---|---|\n${rows}\n`;
 }
 
-function buildWorklist(results, nameTable) {
+// --- disposition: implement, or no-op and document ---------------------------------------
+// A hit count measures how often the game *asks*; it does not measure whether answering is
+// worth anything. The single most-hit token here is the clearest case: it is not a rendering
+// feature the game wants, it is a float smuggled through SetRenderState, and implementing it
+// faithfully would be implementing hardware tessellation that WebGL2 has no stage for.
+// So the worklist is split by intended action, and every entry carries its reason. Keyed by
+// `<kind>.<decimal value>`; a measured token with no entry lands in an "unclassified" bucket
+// rather than being silently filed under "implement".
+const DISPOSITION = {
+  'rstate.164': { action: 'noop', why:
+    'N-patch tessellation segment count. WebGL2 has no tessellation stage, so there is no ' +
+    'faithful implementation to write. The hit count is also not a request for tessellation: ' +
+    'W3D writes a **float bit-pattern** through this render state as a side channel — ' +
+    '`Set_DX8_Render_State(D3DRS_PATCHSEGMENTS, *((DWORD*)&level))` at ' +
+    '`engine/GeneralsX/.../WW3D2/shader.cpp:1036` — on the per-shader-apply path, which is why ' +
+    'it tops every scenario and tracks the other per-draw token at a fixed ratio. GeneralsX ' +
+    "greps it out of its own logs as known noise (`engine/GeneralsX/AGENTS.md:155`, " +
+    '`docs/ETC/COMMAND_LINE_PARAMETERS.md:76`). Right action: accept and ignore it explicitly, ' +
+    'stop counting it as an unhandled gap, and document why — not implement it.' },
+  'rstate.8': { action: 'implement', why:
+    'Fill mode (solid / wireframe / point). Cheap and expressible: the game path that matters ' +
+    'wants `D3DFILL_SOLID`, which is already what the SDK draws, so the work is accepting the ' +
+    'state and honouring wireframe via `gl.LINE_LOOP`-style draws (or declaring wireframe out ' +
+    'of scope) rather than silently counting a fallback ~19k times per session. ' +
+    '**Blocked coupling:** `../dx8wasm/runtime/test/coverage_smoke.cpp:48-55` deliberately uses ' +
+    '`D3DRS_FILLMODE` as its *stable unimplemented* probe ("stays unimplemented, so this smoke ' +
+    'is stable as later slices implement other render states"). Implementing it invalidates ' +
+    "that smoke's premise, so the probe must be re-pointed at a still-unimplemented token in " +
+    'the same change or the smoke starts passing for the wrong reason.' },
+  'rstate.146': { action: 'implement', why:
+    'Specular material source. Already **declared** in the SDK\'s `d3d8.h` (=146), i.e. the SDK ' +
+    'intended to handle it; only the handler is missing. Set twice at init, so it costs nothing ' +
+    'at runtime, but it is part of the known `D3DFVF_SPECULAR` / specular-lighting gap and ' +
+    'should be picked up with that slice rather than separately.' },
+  'rstate.153': { action: 'noop', why:
+    'Software vertex processing toggle — a device-pipeline mode switch, not a rendering ' +
+    'feature. The SDK has exactly one vertex path (GLSL on the GPU) and no software fallback ' +
+    'to switch to, so there is nothing to implement; the honest answer is to accept it and ' +
+    'ignore it.' },
+  'rstate.48': { action: 'noop', why:
+    'Range-based fog enable. Set twice at init and never again; D3D8\'s default is FALSE and ' +
+    'the engine is almost certainly writing that default as part of a blanket state reset, so ' +
+    'ignoring it preserves current behaviour. Caveat worth keeping honest: the coverage layer ' +
+    'records the *token*, not the value, so "it only ever sets the default" is inferred from ' +
+    'the flat count, not measured. A no-op here should stay a documented no-op — if range fog ' +
+    'is ever genuinely enabled it is expressible in the SDK\'s shader-emulated fog (distance ' +
+    'instead of depth) and should then move to the implement list.' },
+  'tsstate.7': { action: 'noop', why: 'Bump-environment matrix element (see the group note).' },
+  'tsstate.8': { action: 'noop', why: 'Bump-environment matrix element (see the group note).' },
+  'tsstate.9': { action: 'noop', why: 'Bump-environment matrix element (see the group note).' },
+  'tsstate.10': { action: 'noop', why: 'Bump-environment matrix element (see the group note).' },
+  'tsstate.22': { action: 'noop', why: 'Bump-environment luminance scale (see the group note).' },
+  'tsstate.23': { action: 'noop', why: 'Bump-environment luminance offset (see the group note).' },
+  'tsstate.21': { action: 'implement', why:
+    'Max anisotropy — a plain sampler parameter, not a pipeline feature. Maps directly onto ' +
+    '`EXT_texture_filter_anisotropic`\'s `TEXTURE_MAX_ANISOTROPY_EXT` where the extension is ' +
+    'present, and clamps to 1 where it is not. Only 2 hits (init-time), so this is a small ' +
+    'texture-quality win rather than a hot-path fix — but it is a real one, and this project ' +
+    'has already been bitten once by empty texture-filter caps producing blocky textures.' },
+};
+
+const BUMPENV_GROUP_NOTE =
+  'The six bump-environment stage states (`D3DTSS_BUMPENVMAT00/01/10/11`, `BUMPENVLSCALE`, ' +
+  '`BUMPENVLOFFSET`) are inert without the `D3DTOP_BUMPENVMAP` / `BUMPENVMAPLUMINANCE` colour ' +
+  'ops that consume them — and **no `texop` token appears anywhere in this measurement**, so ' +
+  'the game never asked for bump mapping itself. W3D writes these as part of a blanket ' +
+  'stage-state reset at device init (exactly 2 hits each, in every scenario, regardless of ' +
+  'length). Implementing the matrix without the op would be dead code; implementing the op is ' +
+  'a large, unrequested feature. Accept and ignore, and record that the *op* — not these — is ' +
+  'what would have to arrive first.';
+
+function aggregate(results) {
   // Aggregate hit counts per token across all scenarios that actually ran, tagging which
   // scenario(s) hit it — a token the menu hits and the skirmish does not is a different
   // finding from one only the campaign hits (ambiguity #4).
@@ -184,15 +386,128 @@ function buildWorklist(results, nameTable) {
       agg.set(k, e);
     }
   }
-  const rows = [...agg.entries()].sort((a, b) => b[1].total - a[1].total).map(([k, e]) => {
+  return agg;
+}
+
+function buildWorklist(results, nameTable) {
+  const agg = aggregate(results);
+  if (agg.size === 0) return '_No unhandled tokens were hit in any scenario that ran._\n';
+
+  const buckets = { implement: [], noop: [], unclassified: [] };
+  for (const [k, e] of [...agg.entries()].sort((a, b) => b[1].total - a[1].total)) {
     const d = describeKey(k, nameTable);
-    const label = d && d.names.length ? d.names.join(' / ')
-      : d ? '*(unnamed token)*' : '(unparseable key)';
+    const disp = d ? DISPOSITION[`${d.kind}.${d.value}`] : undefined;
     const scenarios = Object.entries(e.perScenario).map(([s, c]) => `${s}:${c}`).join(', ');
-    return `| \`${k}\` | ${label} | ${e.total} | ${scenarios} |`;
-  });
-  if (rows.length === 0) return '_No unhandled tokens were hit in any scenario that ran._\n';
-  return `| key | name | total hits | by scenario |\n|---|---|---|---|\n${rows.join('\n')}\n`;
+    const row = `| \`${k}\` | ${tokenLabel(d)} | ${e.total} | ${scenarios} | ${
+      disp ? disp.why : '**Not yet classified** — this token was not present when the ' +
+      'disposition table in `coverage-dump-test.mjs` was written. Classify it before acting ' +
+      'on it; do not assume a high hit count means it should be implemented.'} |`;
+    buckets[disp ? disp.action : 'unclassified'].push(row);
+  }
+
+  const table = (rows) => `| key | name | total hits | by scenario | why |\n` +
+    `|---|---|---|---|---|\n${rows.join('\n')}\n`;
+
+  let out = `A hit count says how often the game asks for a token. It does not say whether
+answering is worth doing — the most-hit token in this whole measurement is one the SDK should
+deliberately **not** implement. So the worklist is split by intended action, and every entry
+carries its reason. Within each list, order is by total hit count.
+
+### Implement
+
+`;
+  out += buckets.implement.length ? table(buckets.implement)
+    : '_Nothing measured this pass is worth implementing._\n';
+  out += `\n### No-op and document why\n\nThese are tokens the SDK should accept, ignore, and
+stop reporting as gaps — either because WebGL2 cannot express them, or because they are inert
+without a feature the game never actually requested, or because the engine is writing an API
+default during a blanket state reset. Silently falling back is already the behaviour; what is
+missing is the *explicit* no-op plus the written reason, so the next reader of the coverage
+counters does not mistake volume for demand.\n\n`;
+  out += buckets.noop.length ? table(buckets.noop)
+    : '_Nothing measured this pass should be a documented no-op._\n';
+  out += `\n**Group note — bump-environment stage states.** ${BUMPENV_GROUP_NOTE}\n`;
+  if (buckets.unclassified.length) {
+    out += `\n### Unclassified\n\nMeasured, but not present in this harness's disposition ` +
+      `table — a newer measurement found something the last reviewer never ruled on.\n\n` +
+      table(buckets.unclassified);
+  }
+  return out;
+}
+
+// Finding: the three scenarios did not produce three independent token sets. Stating that
+// plainly matters, because "measured across menu, skirmish and campaign" invites the reader to
+// believe three workloads independently converged on the same twelve tokens, when the real
+// structure is ten init-time tokens plus two hot-path ones. Computed from the results rather
+// than asserted in prose, so it cannot drift out of date relative to the tables above.
+function crossScenarioSynthesis(results, nameTable) {
+  const agg = aggregate(results);
+  const names = results.map((r) => r.name);
+  const keysPerScenario = results.map((r) => Object.keys(r.unhandled).sort().join('|'));
+  const identicalSets = keysPerScenario.length > 1 &&
+    keysPerScenario.every((k) => k === keysPerScenario[0]);
+
+  const flat = [];   // same low count in every scenario -> init-time
+  const hot = [];    // scales with the scenario -> per-draw
+  for (const [k, e] of agg.entries()) {
+    const counts = names.map((n) => e.perScenario[n]).filter((c) => c !== undefined);
+    const allSame = counts.length === names.length && counts.every((c) => c === counts[0]);
+    if (allSame && counts[0] <= 8) flat.push({ k, count: counts[0] });
+    else hot.push({ k, e });
+  }
+  hot.sort((a, b) => b.e.total - a.e.total);
+
+  let out = `The three scenarios did **not** produce three independent measurements. They
+produced the **same ${agg.size} tokens** in ${identicalSets ? 'every' : 'most'} scenario —
+${identicalSets ? 'an identical token set, not an overlapping one' :
+    'note the sets are not byte-identical this pass; check the per-scenario tables'}. Read that
+as one structure, not three data points:
+
+- **${flat.length} of ${agg.size} tokens are device/engine initialisation.** Each is hit
+  exactly ${flat.length ? flat[0].count : 'n'} times in every scenario — the same count whether
+  the run lasted 90 s (menu) or 150 s (skirmish, campaign). A count that does not move with
+  runtime is not per-frame work; it is a one-time state reset during device setup. Their
+  ranking against each other is meaningless.
+- **${hot.length} tokens are per-draw, on a path every scenario shares.** These are the only
+  entries whose counts scale with the workload${hot.length ? `: ${hot.map((h) => `\`${h.k.replace('d3d8.unhandled.', '')}\``).join(' and ')}` : ''}.
+
+`;
+  // The stronger claim: the two hot tokens are not merely correlated, they are set together on
+  // the same per-batch path, at a ratio that is exactly constant within each scenario.
+  if (hot.length === 2) {
+    const [a, b] = hot;
+    const ratios = names.map((n) => {
+      const av = a.e.perScenario[n], bv = b.e.perScenario[n];
+      if (!av || !bv) return null;
+      const hi = Math.max(av, bv), lo = Math.min(av, bv);
+      const q = hi / lo;
+      const exact = Number.isInteger(q);
+      return { n, av, bv, hi, lo, q, exact };
+    }).filter(Boolean);
+    const shortA = a.k.replace('d3d8.unhandled.', '');
+    const shortB = b.k.replace('d3d8.unhandled.', '');
+    out += `**The two hot tokens are set together, per draw batch, at a per-scenario-constant
+ratio.** Not "roughly correlated" — the arithmetic is exact:
+
+${ratios.map((r) => {
+    if (r.exact) {
+      return `- **${r.n}:** \`${shortA}\` ${r.av} and \`${shortB}\` ${r.bv} — ` +
+        `${r.hi} = ${Math.round(r.q)} × ${r.lo}, exactly.`;
+    }
+    return `- **${r.n}:** \`${shortA}\` ${r.av} and \`${shortB}\` ${r.bv} — ` +
+      `${r.hi} vs ${r.lo}, a difference of ${r.hi - r.lo} occurrence(s) out of ${r.hi}.`;
+  }).join('\n')}
+
+An exact integer multiple, differing per scenario, is what a single call site emitting a fixed
+number of writes per batch looks like — the multiplier is how many of one write accompany each
+of the other, and it changes with which shader paths that scenario's batches take, not
+randomly. So this is one hot call site measured three times, plus one init path measured three
+times: **stable across workloads, which is a real and useful result — just not three
+independent samples of three different workloads.**
+
+`;
+  }
+  return out;
 }
 
 // Several measured tokens have no entry in d3d8.h at all — that d3d8.h is a clean-room,
@@ -220,15 +535,15 @@ function unnamedTokenSummary(results, nameTable) {
   if (seen.size === 0) return '_Every unhandled token measured this pass has a name in `d3d8.h`._\n';
   const rows = [...seen.values()]
     .sort((a, b) => a.kind.localeCompare(b.kind) || a.value - b.value)
-    .map((d) => `| ${d.kind} | 0x${d.hex} | ${d.value} |`);
-  return `| kind | hex | decimal |\n|---|---|---|\n${rows.join('\n')}\n`;
+    .map((d) => `| ${d.kind} | 0x${d.hex} | ${d.value} | ${d.standardName || '_(none recorded)_'} |`);
+  return `| kind | hex | decimal | standard D3D8 name |\n|---|---|---|---|\n${rows.join('\n')}\n`;
 }
 
 function provenanceLine(r) {
   if (!r) return '';
   if (r.source === 'cached') {
-    return `_(reused from a prior live capture at ${r.capturedAt}, not re-run this pass — ` +
-      `see ${r.provenanceNote || 'cache file'})_\n\n`;
+    return `_(not re-run this pass; reused from a capture dated ${r.capturedAt}. ` +
+      `Provenance: ${r.provenanceNote || 'no note recorded in the cache entry.'})_\n\n`;
   }
   return '';
 }
@@ -251,12 +566,15 @@ count. Re-run it to regenerate this file — it is not a one-shot transcript.
 Generated ${ranAt}. Live-captured this pass: ${ran.length ? ran.join(', ') : '(none)'}.${
     (() => {
       const cached = results.filter((r) => r.source === 'cached').map((r) => r.name);
-      return cached.length ? ` Reused from an earlier live capture, not re-run this pass: ${cached.join(', ')}.` : '';
+      return cached.length ? ` Reused from an earlier capture, not re-run this pass: ${cached.join(', ')} (each section states its own provenance).` : '';
     })()}${
     skipped.length ? ` Not measured at all: ${skipped.join(', ')} (see the run's own report for why).` : ''}
 
 Each scenario section below is either a fresh capture from this run, or explicitly marked as
-reused from an earlier one (with that capture's own timestamp) — never a hand-pasted number.
+reused from an earlier one, carrying that capture's own timestamp and a provenance note saying
+whether this harness captured and cached it itself or the entry was transcribed from an earlier
+run's stdout. Reused or not, every entry is put through the same assertions a fresh capture
+passes (spine alive, \`malformed === 0\`, contiguous \`seq\`) before it can appear here.
 
 ## Two accuracy caveats (read before trusting a number in this file)
 
@@ -274,17 +592,49 @@ reused from an earlier one (with that capture's own timestamp) — never a hand-
    undercount by up to ~1s of activity. This is immaterial to "which tokens does the game
    hit" but means the counts are a floor, not an exact total.
 
+   Worth recording because it contradicts the SDK: \`dx8wasm/runtime/coverage/coverage.cpp:89-90\`
+   states that "Task 9's capture reducer calls \`dx8wasm_get_coverage()\` at its read points,
+   which is what actually bounds this in a real capture." This harness *is* that reducer, and
+   it does **not** call \`dx8wasm_get_coverage()\` — it only reads \`[gxotel]\` NDJSON off the
+   console. So that bound does not exist and the unflushed tail above is real. This file is
+   correct; that SDK comment is stale. Fixing the SDK comment is out of scope here.
+
+## How this was produced
+
+\`MAP\`/\`EXTRA\` are read once when \`serve-game.mjs\` starts, so one server process serves
+exactly one scenario. Start a server, capture it, stop it, repeat; each capture is persisted to
+the cache file, so the third invocation regenerates this whole file. \`--help\` on the harness
+prints the same thing.
+
+${Object.keys(SERVE).map((n) => `\`\`\`bash
+# ${n} — ${SERVE[n].note}
+${serveCommand(n)}
+${captureCommand(n)}
+\`\`\``).join('\n\n')}
+
+\`\`\`bash
+# rebuild this file from the cache alone, booting nothing:
+REGEN_ONLY=1 node web-runtime/coverage-dump-test.mjs
+\`\`\`
+
 ## Tokens with no name in \`d3d8.h\`
 
 d3d8.h is this SDK's own clean-room, partial reimplementation of the D3D8 API surface — it
 only names the tokens the SDK has occasion to reference, so a token the game actively sets
-can legitimately have no entry in it. That absence is itself a measured finding, not a gap
-in this measurement: it means the SDK's header is missing names for values the game hits
-often enough to matter (see the per-scenario tables below; \`rstate.000000a4\` is the single
-most-hit unhandled token in every scenario captured so far). Reported in hex and decimal so
-a reader can check them against a real D3D8 reference; no name is guessed here (see the
-comment above \`unnamedTokenSummary\` in this file for why a nearby LGPL-licensed reference
-was deliberately not used).
+can legitimately have no entry in it. Its \`D3DRENDERSTATETYPE\` list stops at 148 and resumes
+at 168, which is why the two most interesting values below (153, 164) are absent from it.
+
+That absence is a finding about the header, not about D3D8: these values are a fixed,
+publicly documented part of the D3D8 ABI, so the "standard D3D8 name" column is a
+**measurement, not a guess** — read each row as "not declared in this SDK's header; standard
+D3D8 name is X". Nothing here is taken from the LGPL-2.1 Wine-derived \`d3d8types.h\` /
+\`d3d9types.h\` vendored nearby (see the comment above \`unnamedTokenSummary\` in
+\`web-runtime/coverage-dump-test.mjs\` for that ruling); hex and decimal are printed alongside
+so a reader can check every row against a D3D8 reference of their own choosing.
+
+Naming them changes the worklist's conclusion. \`rstate.000000a4\` — the single most-hit
+unhandled token in every scenario — is \`D3DRS_PATCHSEGMENTS\`, which the engine is not using
+as a render state at all; see "What to do next" below.
 
 ${unnamedTokenSummary(results, nameTable)}
 ## Scenario 1: shell menu (2D/UI path)
@@ -313,10 +663,14 @@ ${unnamedTokenSummary(results, nameTable)}
       `distinct unhandled tokens=${Object.keys(cam.unhandled).length}\n\n${scenarioTable(cam, nameTable)}`
     : '_Not measured._\n';
 
-  out += `\n## What to implement next, in hit-count order\n\n` +
-    `Aggregated across every scenario that ran this pass, sorted by total occurrence count. ` +
-    `This is the decision this measurement exists to inform: the SDK's next fixed-function ` +
-    `slice should come off the top of this table, not off a curated guess.\n\n` +
+  out += `\n## What the three scenarios actually measured\n\n` +
+    crossScenarioSynthesis(results, nameTable);
+
+  out += `\n## What to do next\n\n` +
+    `Aggregated across every scenario that ran this pass. This is the decision this ` +
+    `measurement exists to inform — the SDK's next fixed-function slice should come off this ` +
+    `list rather than off a curated guess, but "off this list" is not the same as "off the top ` +
+    `by hit count".\n\n` +
     buildWorklist(results, nameTable);
 
   writeFileSync(gapDocPath, out);
@@ -366,14 +720,34 @@ async function main() {
   }
 
   // Build the doc's result set: this pass's fresh captures, plus any scenario not selected
-  // this pass that a previous invocation of this same script already captured live and
-  // persisted to the cache. Never fabricated — every entry traces to a real runScenario()
-  // call, either in this process or an earlier one, each of which enforced the spine-alive
-  // and malformed===0 assertions above before being cached.
+  // this pass that an earlier capture persisted to the cache.
+  //
+  // Provenance is NOT uniform, and the previous version of this comment overstated it. Fresh
+  // entries came from runScenario() in this process and were asserted there. Cached entries did
+  // not necessarily: the cache file is plain JSON on disk, and some entries in it were seeded
+  // by a one-off script that regex-parsed an earlier run's stdout rather than by runScenario()
+  // itself — a real run's real numbers, but transcribed, and never put through this harness's
+  // assertions. Each entry carries its own provenanceNote saying which it is; the doc prints
+  // that note verbatim, so a reader is never told a transcription was a live capture.
+  //
+  // What makes the trust claim true rather than merely asserted: every cached entry is put
+  // through assertScenarioSane() below, the same gate a live capture passes. A cached entry
+  // with a seq gap, a malformed line, or zero records now fails the run instead of quietly
+  // becoming a table in the published doc.
   const results = SCENARIOS
     .map((s) => freshResults.find((r) => r.name === s.name) ||
       (cache[s.name] ? { ...cache[s.name], source: 'cached' } : null))
     .filter(Boolean);
+
+  for (const r of results) {
+    if (r.source !== 'cached') continue;   // already asserted inside runScenario()
+    assertScenarioSane(r, {
+      // A cached entry keeps recordCount but not the raw counters/spans/logs, so recordCount>0
+      // plus a real seq range is the faithful stand-in for the live spine-alive check.
+      spineAlive: r.recordCount > 0 && r.seqFirst !== null && r.seqLast !== null,
+      origin: `cached, captured ${r.capturedAt}`,
+    });
+  }
 
   for (const r of results) {
     console.log(`\n=== ${r.name} (${r.url}) ${r.source === 'cached' ? `[cached, captured ${r.capturedAt}]` : '[live this pass]'} ===`);
@@ -385,7 +759,10 @@ async function main() {
     } else {
       for (const [k, v] of entries) {
         const d = describeKey(k, nameTable);
-        const label = d ? (d.names.length ? d.names.join(' / ') : '(unnamed token)') : '?';
+        const label = !d ? '?'
+          : d.names.length ? d.names.join(' / ')
+          : d.standardName ? `${d.standardName} (standard D3D8 name; not in this SDK's d3d8.h)`
+          : '(no name in this SDK\'s d3d8.h, no standard name recorded)';
         console.log(`  ${k}  count=${v}  ${label}`);
       }
     }
