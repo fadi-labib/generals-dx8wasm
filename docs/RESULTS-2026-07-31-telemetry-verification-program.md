@@ -1314,6 +1314,23 @@ only.** The fix is unconditional for that symbol (**TV-17**), but no audit cover
 non-default Emscripten runtime helpers, so the same class may exist elsewhere in the SDK's
 test and page-side code.
 
+**OQ-10. The reveal-gate mechanism behind the first-click UX defect is explained; the
+real-user fix is not applied.** No longer "what causes the eaten first click" — that is
+settled (**EI-12**): the shell boots its main menu hidden and only plays the reveal
+transition after ~20px of pointer movement, so a first interaction with no prior travel is
+spent waking the UI. What remains open is the product fix. Not done: switching the shipped
+test-harness workaround (a throwaway priming click in `options-roundtrip-test.mjs`) to a
+cheaper priming *motion*, and — the part that actually matters to players — anything in the
+shell itself for real users, who get no such priming at all on a fresh page load. Worse on
+touch/mobile, where there is no incidental pointer motion before the first tap. *Cheapest
+next step, not run:* measure how often real users' incidental pointer travel already
+satisfies the 20px threshold before their first real click (this experiment tested only a
+controlled synthetic path, not a human session — see **EI-12**), then decide whether the
+shell needs to stop gating the reveal on motion at all, or whether a lighter always-on wake
+nudge (matching `web/touch-controls.js`'s existing touch-side wake interval) is enough.
+*Pointer:* `docs/INPUT-WALL-wasm.md`, "CONFIRMED 2026-08-01" and "Left for a separate,
+reviewed change".
+
 ---
 
 ## The durable artifacts this program produced

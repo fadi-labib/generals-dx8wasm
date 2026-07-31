@@ -35,15 +35,16 @@ const BACK_BUTTON    = { x: 625, y: 645 };   // Options screen: "ACCEPT" (saves 
 
 // The shell boots its main menu HIDDEN and reveals it only after ~20px of pointer MOVEMENT,
 // so a teleporting synthetic pointer never wakes it and the session's first click lands on a
-// still-hidden button. Cause established 2026-08-01 via the PRIME_VIA A/B in step 3 (motion
-// alone, with no button press, is sufficient) — see docs/INPUT-WALL-wasm.md. Not a live UX
-// defect: a real mouse supplies that motion on its way to the button, and the touch path nudges
-// the cursor itself. PRIME_POINT is where the legacy PRIME_VIA=click variant clicks and where
-// the motion sweep begins. Because the shell's own window
-// covers the whole canvas there is no point that is provably not a gadget, so instead of
-// trusting the coordinate, step 3 below *asserts* this click activated nothing. Bottom-left
-// backdrop: away from the menu panel (x > 850) and from the #mpbar DOM overlay (top right,
-// web/game-html.mjs), which would swallow the event before the canvas ever saw it.
+// still-hidden button. Cause confirmed 2026-08-01 via the PRIME_VIA A/B in step 3 (motion
+// alone, with no button press, is sufficient) — see docs/INPUT-WALL-wasm.md, "RESOLVED
+// 2026-08-01". Whether this is masked for real users by incidental pointer travel before their
+// first click/tap was NOT tested and should not be assumed either way — see that doc section.
+// PRIME_POINT is where the legacy PRIME_VIA=click variant clicks and where the motion sweep
+// begins. Because the shell's own window covers the whole canvas there is no point that is
+// provably not a gadget, so instead of trusting the coordinate, step 3 below *asserts* this
+// click activated nothing. Bottom-left backdrop: away from the menu panel (x > 850) and from
+// the #mpbar DOM overlay (top right, web/game-html.mjs), which would swallow the event before
+// the canvas ever saw it.
 const PRIME_POINT    = { x: 8, y: 704 };
 
 // Region of the canvas the Options screen occupies, as fractions of canvas pixel size, so
