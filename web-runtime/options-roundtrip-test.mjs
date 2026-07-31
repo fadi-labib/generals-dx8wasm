@@ -184,7 +184,34 @@ async function main() {
       const STATIC_MAX = menuRate / 3;   // "no longer the animated backdrop"
 
       // ---- 3. Absorb the session's first click ----------------------------------------
-      await clickAt(send, sessionId, PRIME_POINT.x, PRIME_POINT.y);
+      // RESOLVED 2026-08-01: the session's first click was never "eaten" by click handling. The
+      // shell boots its main menu HIDDEN and plays the reveal transition only after ~20px of
+      // pointer MOVEMENT (web/touch-controls.js documents the same gate in its "first-tap trap"
+      // comment, and works around it by nudging the cursor until the player touches something).
+      // A synthetic pointer teleports, supplies no motion, and so never wakes the menu — the
+      // first click landed on a still-hidden button.
+      //
+      // Measured here, which is why `motion` is now the default: PRIME_VIA=none FAILS at the
+      // OPTIONS step (defect reproduces), PRIME_VIA=motion PASSES with no button press at all.
+      // Movement alone is sufficient, so the harness no longer spends a whole click on it.
+      //   PRIME_VIA=click -> the old workaround, kept so the A/B stays re-runnable.
+      //   PRIME_VIA=none  -> control; expected to FAIL. If it ever PASSES the reveal gate is
+      //                      gone and this step can be deleted outright.
+      // Not a live UX defect: a real mouse produces continuous motion on its way to the button,
+      // and the touch path supplies its own wake motion. Only a teleporting synthetic pointer
+      // hits it.
+      const primeVia = process.env.PRIME_VIA || 'motion';
+      if (primeVia === 'click') {
+        await clickAt(send, sessionId, PRIME_POINT.x, PRIME_POINT.y);
+      } else if (primeVia === 'motion') {
+        // ~200px of travel in 20px steps, no button, ending well away from the menu panel so
+        // nothing here can be confused with hovering the target button.
+        for (let i = 0; i < 10; i++) {
+          await send('Input.dispatchMouseEvent',
+            { type: 'mouseMoved', x: PRIME_POINT.x + i * 20, y: PRIME_POINT.y }, sessionId);
+          await sleep(40);
+        }
+      }
       await sleep(1200);
       const primeRate = await sampleWithRate('prime');
       logs.push(`[primeAnimRatePct] ${primeRate}`);

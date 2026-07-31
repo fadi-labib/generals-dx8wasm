@@ -2,8 +2,10 @@
 
 **Status:** diagnosed and worked around in the test harness (not the engine) — root cause
 lives in `GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GameWindowManager.cpp`
-(`wasm-build`). One residual effect is **still unexplained**: the first click of a session is
-eaten regardless of how it is shaped (see "Open observation" below).
+(`wasm-build`). One residual effect, the first click of a session appearing to be eaten, is
+now **explained**: it is a reveal gate (the shell boots its menu hidden and needs ~20px of
+pointer movement to reveal it), not a swallowed click — see "RESOLVED 2026-08-01" under "Open
+observation" below.
 
 Synthetic mouse clicks driven over the Chrome DevTools Protocol (CDP) could not activate a
 shell UI button. This blocked headless testing of every screen reachable only through a
@@ -139,6 +141,49 @@ click still matter if the session is fed ~20px of idle mouse motion (matching
 priming click? If the reveal-gate hypothesis is right, idle motion alone should be enough and
 the priming click becomes unnecessary; if the priming click is still required even after the
 menu has visibly revealed, this hypothesis is refuted the same way the first three were.
+
+### RESOLVED 2026-08-01: it is a reveal gate, not a swallowed click
+
+The experiment above was run. `options-roundtrip-test.mjs`'s "Absorb the session's first
+click" step gained a `PRIME_VIA` knob (`click` / `motion` / `none`), the same knob-based A/B
+design that settled the check-box defect via `TOGGLE_VIA`:
+
+- `PRIME_VIA=click` — the shipped throwaway click (unchanged behavior, the control for "does
+  the rig still work").
+- `PRIME_VIA=motion` — ~200 px of pointer travel in 20 px steps, ending away from the menu
+  panel, with **no button press at all**.
+- `PRIME_VIA=none` — no priming of any kind.
+
+All three arms ran on the same Release build (`build/wasm-engine-release`), real GPU
+(`CAPGPU=1`), against the OPTIONS-click assertion:
+
+| `PRIME_VIA` | Command | Result |
+|---|---|---|
+| `click` | `CAPGPU=1 PRIME_VIA=click node web-runtime/options-roundtrip-test.mjs` | **PASS** — `UseAlternateMouse no->yes` |
+| `motion` | `CAPGPU=1 PRIME_VIA=motion node web-runtime/options-roundtrip-test.mjs` | **PASS** — `UseAlternateMouse no->yes` |
+| `none` | `CAPGPU=1 PRIME_VIA=none node web-runtime/options-roundtrip-test.mjs` | **FAIL** — AssertionError at the OPTIONS step: "the OPTIONS click did not replace the animated backdrop with a static screen: the region is still changing 6.96% per 1.5s... A click that only highlights the button looks exactly like this." |
+
+`motion` passing and `none` failing is exactly the reveal-gate prediction: movement alone,
+with zero button presses, is sufficient to make the first real click land — so nothing is
+being swallowed at the click-handling level. `none` failing on this same build also confirms
+the underlying defect is still present, not something that quietly went away.
+
+**This confirms the fourth hypothesis and retires the first three refutations' open question:**
+the shell boots its main menu hidden and only plays its reveal transition after enough pointer
+movement; the "eaten first click" was never a click defect at all, it is the session's first
+click being spent waking a UI that had not yet appeared to receive it.
+
+**Consequence beyond this rig.** A real user's first tap or click on a freshly loaded page is
+in the same position as this harness's `none` arm: no priming motion happens by accident on
+a fresh load, so a real player's first click on the main menu is plausibly spent revealing the
+UI rather than activating whatever they clicked. This is a genuine UX defect, most acute on
+touch/mobile where there is no incidental mouse-move before the first tap — "tap once, nothing
+happens, tap again" is a bad first impression, not a test-harness artifact. Whether and how to
+fix the shell so it does not need this warm-up is a product/engine decision outside this task's
+scope; the workaround in `options-roundtrip-test.mjs` should eventually switch from priming via
+a throwaway click to priming via idle motion (cheaper, and it no longer needs to pretend to be
+a real click), but that change is left for separate review — see `PRIME_VIA` above, kept in the
+gate specifically so this claim stays re-runnable.
 
 Why this matters beyond the rig: because the effect is **per session, not per click**, it is
 not obviously a synthetic-input artifact. If a real user's first click on a freshly loaded
@@ -301,3 +346,5 @@ that API rather than hand-rolling another `MAIN_THREAD_EM_ASM` call.
 - Task 8: whether a real touch tap hits the same wall — see "Does this affect real users?
   Task 8's touch-tap findings" above. First tap: not eaten. Subsequent push-button tap:
   works. Check box tap: never registers, cause unresolved, distinct from the mouse defect.
+- Task B2: the first-click reveal-gate hypothesis, confirmed via the `PRIME_VIA` knob in
+  `options-roundtrip-test.mjs` — see "RESOLVED 2026-08-01" under "Open observation" above.

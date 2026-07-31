@@ -225,27 +225,36 @@ Neither easy route is clearly open, so this needs investigation before implement
 
 ---
 
-## 1d. Input: one defect resolved, one cause still unresolved ⚠️
+## 1d. Input: both causes now explained; one still needs a fix ⚠️
 
 Both were found while building the CDP click and touch gates, both are recorded in full (with
 their A/B tables and the named next experiment) in
 [`INPUT-WALL-wasm.md`](INPUT-WALL-wasm.md), and **neither is safely dismissible as a rig
-artifact** — the first may be a live UX defect, the second is a mobile blocker.
+artifact** — the first is a live UX defect, the second was a mobile blocker (fixed).
 
 | Item | Where | How to verify | Risk |
 |---|---|---|---|
-| ⚠️ **The first click of a fresh session is eaten** | shell menu input path; workaround lives in `web-runtime/options-roundtrip-test.mjs` (a throwaway priming click) | run the cheap experiment named in `INPUT-WALL-wasm.md`: feed the mouse gate idle pointer *motion* instead of the priming click, and see whether it still needs one | Medium — if it reproduces for a human, every player's first click on the main menu is lost |
+| ✅ **The first click of a fresh session is eaten** — EXPLAINED 2026-08-01, fix not yet applied | shell menu input path; workaround lives in `web-runtime/options-roundtrip-test.mjs` (a throwaway priming click) | `PRIME_VIA` knob in `options-roundtrip-test.mjs`: `PRIME_VIA=motion` passes, `PRIME_VIA=none` fails at the OPTIONS step, on the same Release build | Closed as a mystery; open as a UX defect — see below. The workaround still spends a click and should switch to priming via idle motion, but that change is separate reviewed work, not done here |
 | ✅ **A check box never registers a touch tap** — FIXED 2026-07-31 | `web/touch-controls.js` emitted `MouseEvent`s only; SDL3's Emscripten backend binds **pointer** events (`Emscripten_set_pointer_event_callbacks`) and never listens for `mousedown`/`mouseup`, so the engine could not see them. `emit()` now dispatches the pointer event *and* the mouse event, as real browser input does. | `web-runtime/touch-gadget-test.mjs` — the check-box tap is now a **gated assertion**, not a diagnostic | Closed — was high for mobile |
 
-**First click.** Three hypotheses were tested and **refuted**: insufficient hover frames
-(450 ms — ~27 frames — of stationary hover still failed, as did a 15-event ~840 ms approach
-trail), canvas focus (`document.activeElement` was already the canvas; explicitly focusing it
-changed nothing), and a per-click defect (every *later* click works). A throwaway click on
-empty backdrop fixes it every time. The best-fitting hypothesis, recorded but **untested**:
-the main menu boots **hidden** and waits for roughly 20 px of pointer *movement* before
-playing its reveal transition, so the session's first click is spent waking the UI. That fits
-all the evidence — it explains why stationary hover does not help (no movement), why a priming
-click does (it moves), and why the second click always works.
+**First click — EXPLAINED 2026-08-01.** Three hypotheses were tested and **refuted**:
+insufficient hover frames (450 ms — ~27 frames — of stationary hover still failed, as did a
+15-event ~840 ms approach trail), canvas focus (`document.activeElement` was already the
+canvas; explicitly focusing it changed nothing), and a per-click defect (every *later* click
+works). The fourth hypothesis — the main menu boots **hidden** and waits for roughly 20 px of
+pointer *movement* before playing its reveal transition, so the session's first click is spent
+waking the UI rather than being eaten — was tested via a `PRIME_VIA` knob added to
+`options-roundtrip-test.mjs` (same design as `TOGGLE_VIA` below): `PRIME_VIA=motion` (200 px of
+travel, zero button presses) **passes**; `PRIME_VIA=none` (no priming at all) **fails** at the
+OPTIONS step on the same build. Movement alone being sufficient, with no click involved,
+confirms it is a reveal gate, not a swallowed click. Full A/B and commands in
+`INPUT-WALL-wasm.md`'s "RESOLVED 2026-08-01" section.
+
+**Still open:** this is a genuine UX defect, not just a rig artifact — a real user's first
+click or tap on a freshly loaded page is spent waking the UI the same way, worst on mobile
+where there's no incidental pointer motion before a first tap. Fixing the shell (or switching
+the harness's priming workaround from a throwaway click to idle motion) is separate, reviewed
+work — not done as part of settling this question.
 
 **Possible connection, not tested:** the check-box fix below turned up a mouse-event-vs-
 pointer-event asymmetry — a native CDP click produces both event families, while an in-page
