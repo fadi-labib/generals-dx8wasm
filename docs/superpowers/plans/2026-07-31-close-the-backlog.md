@@ -226,7 +226,17 @@ priming click, then click once. If the click lands, the hypothesis is confirmed.
 
 ---
 
-## Tier C — the 2 GB bundle (experiment → design fork → build)
+## Tier C — the 2 GB bundle (experiment → design fork → build) — ⛔ BLOCKED 2026-08-01
+
+**Blocked before step C1 can run.** The retail `.big` archives no longer exist on this machine:
+`~/GeneralsX/GeneralsZH/` contains only `Data`, and a filesystem-wide search finds no `*.big`.
+The packed `build/wasm-engine/GeneralsMD/assets.data` is the only surviving copy and stores each
+archive verbatim, so a repacker must first **extract them back out** via the `assets.js` manifest
+offsets (already demonstrated during the Detail=High work) — an unplanned stage ahead of any
+transcoding. Second blocker: C1's gate is "boot a skirmish and *listen*", which no headless
+harness can close; it needs either a human at a speaker or a new audio-path telemetry key
+asserting the FFmpeg decoder actually decoded a `.wav`-named MP3 rather than falling back to
+silence. See `docs/OPEN-ITEMS.md` §4b.
 
 Unchanged in shape from the earlier analysis: the bundle is uncompressed *encodings*, not features.
 `.wav` 817.9 MB and `.tga` 253.3 MB are the levers; `.dds`/`.mp3` are already compressed. Measured
@@ -246,7 +256,12 @@ bounded at ~100–300 KB gzipped.
 
 ---
 
-## Tier D — newly unblocked by the input-wall fix
+## Tier D — newly unblocked by the input-wall fix — ⏸️ NOT STARTED 2026-08-01
+
+Deliberately not begun: each task is a new capture harness, and starting one without finishing
+and verifying it would have left a half-written gate behind. Nothing blocks these — the input
+wall is down and `options-roundtrip-test.mjs` is the working pattern to clone. This is the
+highest-value place to resume.
 
 These are filed as "needs a human in a live tab" **only because clicks did not work**. They are now
 drivable. Re-classifying them is part of the work.

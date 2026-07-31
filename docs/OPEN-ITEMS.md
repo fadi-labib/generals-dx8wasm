@@ -4,8 +4,10 @@ Living inventory of everything **not done, not tested, or parked** as of 2026-07
 after the persistence + MP-hardening session, then after the telemetry-and-verification
 program — see [`RESULTS-2026-07-31-telemetry-verification-program.md`](RESULTS-2026-07-31-telemetry-verification-program.md),
 which carries the evidence and the next experiment for each item added below), then after
-**Tier A** of [`close-the-backlog`](superpowers/plans/2026-07-31-close-the-backlog.md), which
-closed §4d entirely and the §4c heavy-path gap. Ordered by tier (unknown → missing → loose ends
+**Tiers A and B** of [`close-the-backlog`](superpowers/plans/2026-07-31-close-the-backlog.md) —
+see [`RESULTS-2026-08-01-close-the-backlog.md`](RESULTS-2026-08-01-close-the-backlog.md) for that
+session's narrative — which closed §4d entirely, the §4c heavy-path gap, and both §1d input
+defects, while filing one new §1d flake and blocking §4b on missing source archives. Ordered by tier (unknown → missing → loose ends
 → known-rough). Each item lists where it lives and how to verify. Update this file as items
 close; it is the single source of truth for "what's left" — and it drifted from the tree inside
 six hours the one time nobody did, so close items in the same commit that fixes them.
