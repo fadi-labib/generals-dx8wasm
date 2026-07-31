@@ -34,7 +34,7 @@ One JSON object per line, no envelope:
 
 ```
 {"seq":123,"k":"span","n":"frame.logic","ms":2.7}
-{"seq":124,"k":"counter","n":"d3d8.unhandled.render_state.36","v":1}
+{"seq":124,"k":"counter","n":"d3d8.unhandled.rstate.00000024","v":1}
 {"seq":125,"k":"log","n":"replay.crc_mismatch","d":"frame 4021 expected=... got=..."}
 ```
 
@@ -56,11 +56,25 @@ One JSON object per line, no envelope:
   implement. `<kind>` identifies the call family, `<hex>` the token value.
 - `replay.crc_mismatch` — logged when a replay's per-frame CRC does not match what was
   recorded, with the frame number and the two CRCs in `d`.
+- `tel.dropped` — emitted by `dx8wasm_tel_pump()` itself: the number of ring records lost
+  to overflow since the last flush, appended as a delta per flush and suppressed when
+  that delta is zero. Presence is the failure signal (records were lost between this
+  flush and the last); absence is healthy but ambiguous — it also matches "no producer
+  ran at all" (see "Known gaps" below).
+- `replay.crc_compared` — a counter emitted at the replay CRC comparator call site itself,
+  incremented once per frame the comparator actually runs. Its presence is positive proof
+  that playback comparison executed, unlike `frame.logic`, which also ticks on the
+  shell/menu map and so does not by itself prove playback ran. This is what closes a gate
+  hole where a boot that never entered playback could pass a "zero mismatches" check
+  vacuously — the fix is to require `replay.crc_compared > 0` alongside
+  `replay.crc_mismatch` being absent.
 
 Frame spans are the only keys guaranteed to appear in *every* capture that reaches the
 in-game state, because they are emitted unconditionally once per frame — unlike the
 D3D8-unhandled counters, which depend on which tokens a given scene actually exercises,
-or `replay.crc_mismatch`, which depends on a mismatch happening at all.
+`replay.crc_mismatch`, which depends on a mismatch happening at all, `tel.dropped`, which
+depends on the ring having overflowed, or `replay.crc_compared`, which only appears once
+playback comparison actually runs.
 
 ## How to read a capture
 
@@ -75,7 +89,7 @@ import { readFileSync } from 'node:fs';
 const lines = readFileSync('/tmp/frames.otel.ndjson', 'utf8').split('\n');
 const r = reduce(lines);
 console.log(r.summary);   // { "frame.logic": { count, total, max, mean }, ... }
-console.log(r.counters);  // { "d3d8.unhandled.render_state.36": 7, ... }
+console.log(r.counters);  // { "d3d8.unhandled.rstate.00000024": 7, ... }
 ```
 
 `reduce()` returns `{ spans, counters, logs, malformed, summary }`; `summary` is per-`n`
@@ -121,13 +135,13 @@ merely "a bit lossy".** Rerun rather than trying to correct for it.
 
 ## Known gaps
 
-1. **No producer publishes the drop count today.** `dx8wasm_tel_dropped()` exists and is
-   correct, but nothing calls it and pushes it into the ring as a record (doing so from
-   inside the telemetry module itself would need care to avoid the drop counter's own
-   record being what gets dropped under exactly the overflow condition it's reporting).
-   Until something does, no capture can currently assert "drops were zero" from the
-   NDJSON alone — you would need to add that plumbing, or check `dx8wasm_tel_dropped()`
-   in-process (e.g. from a debug build) before trusting a capture's counts.
+1. **Absence of `tel.dropped` is ambiguous.** `dx8wasm_tel_pump()` now publishes
+   `tel.dropped` as a delta-per-flush counter record, suppressed when the delta is zero
+   (see "Status as observed" below), so a capture *can* assert "drops were zero" from the
+   NDJSON alone — a non-zero `tel.dropped` is unambiguous proof of loss. But its absence
+   is not by itself proof of health: it also means "no drops", but it is indistinguishable
+   from "the producer/pump never ran at all" unless corroborated by other records (e.g.
+   `frame.logic`) arriving in the same capture.
 2. **The coverage layer's final tally can go unflushed.** The D3D8-unhandled-token
    coverage counters (`runtime/coverage/coverage.cpp`) flush on their own schedule; if
    token traffic stops before the next flush and nothing calls
@@ -213,8 +227,11 @@ Verification capture (Release, `CAPGPU=1`, real AMD GPU via system Chrome,
 `d3d8.unhandled.*` counters now arrive as well, for the same reason. The `frame.logic`
 maximum is a single map-load/first-frame outlier, not steady-state.
 
-One honesty gap remains open and is **not** fixed here: `dx8wasm_tel_dropped()` exists but
-nothing surfaces it, so a ring overflow would silently shrink a capture's counts with no
-record of it. Anything that treats these counts as complete — in particular a gate
-asserting *zero* records of some key — must also assert that the dropped count is zero,
-or it cannot distinguish "did not happen" from "was dropped".
+The honesty gap this used to leave open is now closed: `dx8wasm_tel_pump()` publishes
+`tel.dropped` as a counter record (a delta per flush, suppressed when the delta is zero),
+so a ring overflow is no longer silent — it shows up in the NDJSON as a non-zero
+`tel.dropped` value. Anything that treats these counts as complete — in particular a gate
+asserting *zero* records of some key — must assert `tel.dropped == 0` (or that it never
+appears) to distinguish "did not happen" from "was dropped"; that is exactly the gap
+"Known gaps" item 1 above describes now that publishing exists but absence still can't
+prove the pump ran.

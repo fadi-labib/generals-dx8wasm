@@ -60,12 +60,16 @@ default. Roughly 97% of measured hits would have sent the next SDK slice at noth
 
 **The replay-determinism gate passes.** `web-runtime/replay-determinism-test.mjs` records a
 skirmish, plays the `.rep` back and asserts on the telemetry stream: **zero
-`replay.crc_mismatch` records** over **4003** `frame.logic` frames, `tel.dropped` **absent**
-(so no mismatch record could have been silently dropped by the bounded ring), `seq`
-contiguous **0..9817** across 9818 records, `malformed = 0`. The simulation is deterministic
-across a full record → playback cycle, and this is the first automated divergence detector
-the port has ever had. It is one green pair, not a guarantee over time, and **OQ-06** lists
-what is still soft about the gate itself.
+`replay.crc_mismatch` records**, `replay.crc_compared = 8` — a counter emitted at the
+comparator call site itself, positive proof playback comparison actually ran, closing a
+hole where a boot that never entered playback could otherwise pass vacuously — over **4233**
+`frame.logic` frames, `tel.dropped` **absent** (so no mismatch record could have been
+silently dropped by the bounded ring), `seq` contiguous across every delivered record,
+`malformed = 0`. The simulation is deterministic across a full record → playback cycle, and
+this is the first automated divergence detector the port has ever had. These are the
+re-verified figures after the gate's own calibration and vacuity gaps were closed
+(`b232df6`); see **OQ-06** for the full before/after and what is still soft about the gate
+itself. It is one green pair, not a guarantee over time.
 
 **The integration repo now has CI.** `scripts/ci.sh` + `.github/workflows/ci.yml`:
 submodule-cleanliness, commit authorship, SPDX headers and two browser-free suites on the

@@ -8,7 +8,7 @@ exercises. `web-runtime/coverage-dump-test.mjs` boots three scenarios, reads the
 token the SDK does not implement that the game actually asked for, with an occurrence
 count. Re-run it to regenerate this file — it is not a one-shot transcript.
 
-Generated 2026-07-31T09:30:38.481Z. Live-captured this pass: (none). Reused from an earlier capture, not re-run this pass: menu, skirmish, campaign (each section states its own provenance).
+Generated 2026-07-31T15:57:48.578Z. Live-captured this pass: (none). Reused from an earlier capture, not re-run this pass: menu, skirmish, campaign (each section states its own provenance).
 
 Each scenario section below is either a fresh capture from this run, or explicitly marked as
 reused from an earlier one, carrying that capture's own timestamp and a provenance note saying
@@ -16,15 +16,16 @@ whether this harness captured and cached it itself or the entry was transcribed 
 run's stdout. Reused or not, every entry is put through the same assertions a fresh capture
 passes (spine alive, `malformed === 0`, contiguous `seq`) before it can appear here.
 
-## Two accuracy caveats (read before trusting a number in this file)
+## Three accuracy caveats (read before trusting a number in this file)
 
-1. **No true drop-count assertion.** `dx8wasm_tel_dropped()` (dx8wasm/runtime/telemetry/telemetry.cpp)
-   is never published as a telemetry record, so nothing in the NDJSON stream can directly
-   prove zero records were dropped. What this harness asserts instead is that each
+1. **`seq`-contiguity, not a drop-count assertion, is what this harness actually checks.**
+   `dx8wasm_tel_pump()` (dx8wasm/runtime/telemetry/telemetry.cpp) now publishes
+   `tel.dropped` as a delta-per-flush counter record, suppressed when the delta is zero —
+   so a non-zero `tel.dropped` in the NDJSON is unambiguous proof of loss. This harness does
+   not currently assert on that counter by name; what it asserts instead is that each
    scenario's delivered `seq` values form a contiguous range — proof nothing was dropped
    *between* the first and last delivered record, though it says nothing about anything
-   that might have been dropped before the first record; a producer that surfaces
-   `dx8wasm_tel_dropped()` as a record would close this gap.
+   that might have been dropped before the first record.
 2. **Possible unflushed tail.** The coverage layer coalesces occurrences per token and
    flushes on a roughly 1-second threshold (or when its table fills, or when
    `dx8wasm_get_coverage()` is called — nothing on the page calls the latter). The last
@@ -32,12 +33,26 @@ passes (spine alive, `malformed === 0`, contiguous `seq`) before it can appear h
    undercount by up to ~1s of activity. This is immaterial to "which tokens does the game
    hit" but means the counts are a floor, not an exact total.
 
-   Worth recording because it contradicts the SDK: `dx8wasm/runtime/coverage/coverage.cpp:89-90`
-   states that "Task 9's capture reducer calls `dx8wasm_get_coverage()` at its read points,
-   which is what actually bounds this in a real capture." This harness *is* that reducer, and
-   it does **not** call `dx8wasm_get_coverage()` — it only reads `[gxotel]` NDJSON off the
-   console. So that bound does not exist and the unflushed tail above is real. This file is
-   correct; that SDK comment is stale. Fixing the SDK comment is out of scope here.
+   This matches the SDK's own account: `dx8wasm/runtime/coverage/coverage.cpp:89-94`
+   states plainly that a real capture harness (this one) does **not** call
+   `dx8wasm_get_coverage()` — it only reads `[gxotel]` NDJSON off the console — so the
+   unflushed-tail bound above is the only one in effect. Both sides agree; there is no
+   stale claim to flag here anymore.
+3. **The coverage layer counts hits on the token *ID*, not the value written.** A counter
+   firing N times proves the engine set that render/texture-stage state N times; it does
+   not distinguish "the SDK lacks this behaviour" from "the game wrote our own default
+   value and the counter fired anyway". The `D3DRS_RANGEFOGENABLE` row below is the
+   clearest example (set twice at init, almost certainly to its own default of `FALSE`),
+   but the same caveat applies to every hit count in this file, not just that one row.
+
+This file opens by naming five previously-guessed gaps (second texture stage,
+`D3DFVF_SPECULAR`, multi-texcoord, per-stage alpha op, EXP/EXP2 fog) that this measurement
+was meant to replace, but never circles back to say what happened to each. The answers are
+the zero-hit findings in `dx8wasm/docs/CONFORMANCE.md` (search "Zero-hit findings"): no
+`texop` counter fired for bump mapping, no fog counter fired for EXP/EXP2 (though that
+result cannot distinguish "unused" from "the game relies on linear fog, which produces no
+counter either way" — see that doc's own caveat), and no unhandled-format counter fired at
+all across the three scenarios.
 
 ## How this was produced
 
@@ -196,7 +211,7 @@ independent samples of three different workloads.**
 
 ## What to do next
 
-Aggregated across every scenario that ran this pass. This is the decision this measurement exists to inform — the SDK's next fixed-function slice should come off this list rather than off a curated guess, but "off this list" is not the same as "off the top by hit count".
+Aggregated across every scenario in this file — none live-captured this pass; reused from an earlier capture: menu, skirmish, campaign. This is the decision this measurement exists to inform — the SDK's next fixed-function slice should come off this list rather than off a curated guess, but "off this list" is not the same as "off the top by hit count".
 
 A hit count says how often the game asks for a token. It does not say whether
 answering is worth doing — the most-hit token in this whole measurement is one the SDK should

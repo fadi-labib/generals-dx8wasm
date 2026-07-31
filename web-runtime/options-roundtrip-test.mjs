@@ -20,6 +20,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { clickAt } from '../scripts/cdp-input.mjs';
 import { withSession } from '../scripts/cdp-session.mjs';
+import { reduce } from '../../dx8wasm/web-runtime/otel/ndjson-to-otel.mjs';
 
 const url = process.argv[2] || 'http://127.0.0.1:8152/';
 const bootMs = Number(process.argv[3] || 90000);
@@ -245,13 +246,17 @@ async function main() {
         `stopped receiving synthetic clicks while push buttons still work.`);
 
       // ---- 7. Telemetry ---------------------------------------------------------------
-      // GAP, deliberately not asserted: nothing in either repo publishes a record named
-      // "tel.dropped". dx8wasm_tel_dropped() (dx8wasm/runtime/telemetry/telemetry.cpp:163)
-      // is read only by dx8wasm/runtime/test/telemetry_smoke.cpp and never emitted into the
-      // NDJSON stream, so a "no dropped records" assertion here would be structurally
-      // unfailable — it would imply drop coverage that does not exist. Gate on the drop
-      // count once a producer actually publishes it.
+      // dx8wasm_tel_pump() (dx8wasm/runtime/telemetry/telemetry.cpp) now publishes
+      // "tel.dropped" as a delta-per-flush counter, suppressed when the delta is zero, so
+      // a "no dropped records" assertion is no longer structurally unfailable. Presence is
+      // the failure signal (records were lost), not absence, so assert on presence rather
+      // than on a specific count.
       const otelLines = logs.filter((l) => l.startsWith('[gxotel] '));
+      const otel = reduce(otelLines.map((l) => l.slice('[gxotel] '.length)));
+      assert.ok(!otel.counters['tel.dropped'],
+        `telemetry ring dropped ${otel.counters['tel.dropped']} record(s) during this run ` +
+        `(tel.dropped present) — this run's counts are missing an unknown amount and must ` +
+        `not be trusted; rerun rather than treating them as a floor.`);
 
       finalPng = await screenshot();
       console.log(`options-roundtrip-test.mjs: PASS (menu -> Options -> toggle -> ACCEPT, ` +

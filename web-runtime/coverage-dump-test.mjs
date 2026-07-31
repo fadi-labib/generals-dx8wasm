@@ -221,15 +221,17 @@ function assertScenarioSane(r, { spineAlive, origin }) {
   assert.equal(r.malformed, 0,
     `${where} reducer saw ${r.malformed} malformed NDJSON line(s) — the pipeline is ` +
     `mis-parsing this capture, so its counters cannot be trusted.`);
-  // seq-contiguity: the strongest evidence available that nothing was dropped mid-capture
-  // (dx8wasm_tel_dropped() exists but nothing publishes it as a record — see docs/TELEMETRY.md
-  // "Known gaps" #1 — so a true drop-count assertion is not currently possible). `seq` is
-  // assigned only once a record is actually written to the drain buffer, so a contiguous
-  // range from first to last delivered record proves no gap opened up between them.
+  // seq-contiguity: the strongest evidence available that nothing was dropped mid-capture.
+  // dx8wasm_tel_pump() now publishes a `tel.dropped` counter record (a delta per flush,
+  // suppressed when zero — see docs/TELEMETRY.md "Keys emitted today"), so a true drop-count
+  // assertion is possible in principle, but this reducer does not currently read counters by
+  // name at this call site, so `seq` contiguity remains the check actually enforced here.
+  // `seq` is assigned only once a record is actually written to the drain buffer, so a
+  // contiguous range from first to last delivered record proves no gap opened up between them.
   //
   // This is asserted, not merely reported: computing seqContiguous and printing `false` while
   // still exiting 0 would leave the doc claiming a contiguity guarantee the run did not have,
-  // and this check is the whole substitute for the impossible drop-count assertion.
+  // and this check is the strongest one this reducer actually performs.
   assert.equal(r.seqContiguous, true,
     `${where} delivered seq values are NOT contiguous (${r.seqFirst}..${r.seqLast} over ` +
     `${r.recordCount} records) — records were dropped or reordered mid-capture, so these ` +
@@ -576,15 +578,16 @@ whether this harness captured and cached it itself or the entry was transcribed 
 run's stdout. Reused or not, every entry is put through the same assertions a fresh capture
 passes (spine alive, \`malformed === 0\`, contiguous \`seq\`) before it can appear here.
 
-## Two accuracy caveats (read before trusting a number in this file)
+## Three accuracy caveats (read before trusting a number in this file)
 
-1. **No true drop-count assertion.** \`dx8wasm_tel_dropped()\` (dx8wasm/runtime/telemetry/telemetry.cpp)
-   is never published as a telemetry record, so nothing in the NDJSON stream can directly
-   prove zero records were dropped. What this harness asserts instead is that each
+1. **\`seq\`-contiguity, not a drop-count assertion, is what this harness actually checks.**
+   \`dx8wasm_tel_pump()\` (dx8wasm/runtime/telemetry/telemetry.cpp) now publishes
+   \`tel.dropped\` as a delta-per-flush counter record, suppressed when the delta is zero —
+   so a non-zero \`tel.dropped\` in the NDJSON is unambiguous proof of loss. This harness does
+   not currently assert on that counter by name; what it asserts instead is that each
    scenario's delivered \`seq\` values form a contiguous range — proof nothing was dropped
    *between* the first and last delivered record, though it says nothing about anything
-   that might have been dropped before the first record; a producer that surfaces
-   \`dx8wasm_tel_dropped()\` as a record would close this gap.
+   that might have been dropped before the first record.
 2. **Possible unflushed tail.** The coverage layer coalesces occurrences per token and
    flushes on a roughly 1-second threshold (or when its table fills, or when
    \`dx8wasm_get_coverage()\` is called — nothing on the page calls the latter). The last
@@ -592,12 +595,26 @@ passes (spine alive, \`malformed === 0\`, contiguous \`seq\`) before it can appe
    undercount by up to ~1s of activity. This is immaterial to "which tokens does the game
    hit" but means the counts are a floor, not an exact total.
 
-   Worth recording because it contradicts the SDK: \`dx8wasm/runtime/coverage/coverage.cpp:89-90\`
-   states that "Task 9's capture reducer calls \`dx8wasm_get_coverage()\` at its read points,
-   which is what actually bounds this in a real capture." This harness *is* that reducer, and
-   it does **not** call \`dx8wasm_get_coverage()\` — it only reads \`[gxotel]\` NDJSON off the
-   console. So that bound does not exist and the unflushed tail above is real. This file is
-   correct; that SDK comment is stale. Fixing the SDK comment is out of scope here.
+   This matches the SDK's own account: \`dx8wasm/runtime/coverage/coverage.cpp:89-94\`
+   states plainly that a real capture harness (this one) does **not** call
+   \`dx8wasm_get_coverage()\` — it only reads \`[gxotel]\` NDJSON off the console — so the
+   unflushed-tail bound above is the only one in effect. Both sides agree; there is no
+   stale claim to flag here anymore.
+3. **The coverage layer counts hits on the token *ID*, not the value written.** A counter
+   firing N times proves the engine set that render/texture-stage state N times; it does
+   not distinguish "the SDK lacks this behaviour" from "the game wrote our own default
+   value and the counter fired anyway". The \`D3DRS_RANGEFOGENABLE\` row below is the
+   clearest example (set twice at init, almost certainly to its own default of \`FALSE\`),
+   but the same caveat applies to every hit count in this file, not just that one row.
+
+This file opens by naming five previously-guessed gaps (second texture stage,
+\`D3DFVF_SPECULAR\`, multi-texcoord, per-stage alpha op, EXP/EXP2 fog) that this measurement
+was meant to replace, but never circles back to say what happened to each. The answers are
+the zero-hit findings in \`dx8wasm/docs/CONFORMANCE.md\` (search "Zero-hit findings"): no
+\`texop\` counter fired for bump mapping, no fog counter fired for EXP/EXP2 (though that
+result cannot distinguish "unused" from "the game relies on linear fog, which produces no
+counter either way" — see that doc's own caveat), and no unhandled-format counter fired at
+all across the three scenarios.
 
 ## How this was produced
 
@@ -667,7 +684,11 @@ ${unnamedTokenSummary(results, nameTable)}
     crossScenarioSynthesis(results, nameTable);
 
   out += `\n## What to do next\n\n` +
-    `Aggregated across every scenario that ran this pass. This is the decision this ` +
+    `Aggregated across every scenario in this file — ${
+      ran.length ? `live-captured this pass: ${ran.join(', ')}` : 'none live-captured this pass'
+    }${ran.length < haveAny.length
+        ? `; reused from an earlier capture: ${haveAny.filter((n) => !ran.includes(n)).join(', ')}`
+        : ''}. This is the decision this ` +
     `measurement exists to inform — the SDK's next fixed-function slice should come off this ` +
     `list rather than off a curated guess, but "off this list" is not the same as "off the top ` +
     `by hit count".\n\n` +
@@ -710,8 +731,14 @@ async function main() {
     for (const s of scenarios) {
       const r = await runScenario(s.name, s.url, s.waitMs);
       freshResults.push(r);
-      cache[s.name] = { ...r, source: 'live-capture', capturedAt: new Date().toISOString(),
-        provenanceNote: `${cacheFilePath} (this session's own live capture)` };
+      const capturedAt = new Date().toISOString();
+      cache[s.name] = { ...r, source: 'live-capture', capturedAt,
+        // Deliberately not "this session's own live capture": this note is written once,
+        // here, and then read back verbatim by provenanceLine() on every later regeneration —
+        // including ones that reuse this entry from the cache long after this session ended.
+        // Anchor it to the timestamp, which stays true forever, not to "this session", which
+        // stops being true the moment a later run reads it back as a cached entry.
+        provenanceNote: `${cacheFilePath} (captured live by this harness at ${capturedAt})` };
     }
   }
 
