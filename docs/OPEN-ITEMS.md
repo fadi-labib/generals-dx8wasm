@@ -247,6 +247,16 @@ playing its reveal transition, so the session's first click is spent waking the 
 all the evidence — it explains why stationary hover does not help (no movement), why a priming
 click does (it moves), and why the second click always works.
 
+**Possible connection, not tested:** the check-box fix below turned up a mouse-event-vs-
+pointer-event asymmetry — a native CDP click produces both event families, while an in-page
+synthesized event produces only whichever one it constructs, and the engine's SDL3 backend
+reads pointer events, not mouse events. Every experiment run against the first-click question
+so far has used native CDP `Input.dispatchMouseEvent`, so it has never been in a position to
+show this asymmetry even if it were relevant. This does not resolve or explain the first-click
+defect — the reveal-transition hypothesis above still fits the evidence better — but it is an
+untested gap in the experiments run to date, worth ruling out before trusting them as
+conclusive. See `docs/RESULTS-2026-07-31-telemetry-verification-program.md` **EW-18**.
+
 **Check box — SOLVED 2026-07-31.** The cause was the event **type**, not its timing or trust:
 `touch-controls.js` dispatched `MouseEvent`s, and SDL3's Emscripten backend binds
 `pointerdown`/`pointermove`/`pointerup` only (`Emscripten_set_pointer_event_callbacks` in

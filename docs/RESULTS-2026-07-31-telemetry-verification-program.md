@@ -249,6 +249,33 @@ by a property only the real page sets) and attach then, rather than seeding `win
 eagerly. *Evidence:* `web/game-html.mjs`; [int] `aee817c`. This produced a *silent
 zero-signal* failure — see **TV-19**.
 
+**EW-18. SDL3's Emscripten backend binds pointer events, not mouse events — a
+synthesized-input layer that dispatches only `MouseEvent`s is invisible to the engine no
+matter how well its timing is tuned, and native CDP input hides this because it produces
+both event families at once.**
+`Emscripten_set_pointer_event_callbacks` in `SDL_emscriptenevents.c` wires
+`pointerdown`/`pointermove`/`pointerup` and never registers `mousedown`/`mouseup`, so a
+hand-constructed `new MouseEvent` fires zero engine-side listeners regardless of
+`isTrusted`, `detail`, or press/release timing. `web/touch-controls.js` dispatched
+`MouseEvent`s only, so every tap on a check box was dropped silently while push buttons
+kept working through an uncharacterised second path (SDL's own touch→mouse synthesis is
+ruled out — `touch-controls.js` calls `stopImmediatePropagation()` on the touch events
+precisely to suppress it). The reason a same-coordinate control test with native CDP input
+(`Input.dispatchMouseEvent`) always looked fine is that CDP's dispatch is native browser
+input, which the browser delivers as **both** a mouse event and a pointer event — so a
+native-input control can never surface a mouse-only defect at all; it needs an in-page,
+untrusted event of the same shape to be a valid control. Settled by a knob
+(`TOGGLE_VIA=mouseevent|pointerevent` in `web-runtime/options-roundtrip-test.mjs`) that
+actuates the same check box, same coordinate, same 40 ms nudge and 60 ms hold, varying only
+the event constructor: `mouseevent` fails, `pointerevent` passes. Fix: `emit()` in
+`web/touch-controls.js` now dispatches the pointer event *and* the mouse event, as real
+hardware input does — the engine reads the former, page-level listeners the latter.
+*Evidence:* [int] `5f64705`; regression gate `web-runtime/touch-gadget-test.mjs`.
+**Corrects CC-09 and retires TV-14's zero-gap-down/up hypothesis** — the nudge and hold
+were held constant across the `TOGGLE_VIA` arms, excluding timing as the cause. **Left
+open on purpose:** which second input path carried push-button taps while only
+`MouseEvent`s were being emitted is still uncharacterised.
+
 ---
 
 ## DG — D3D8 → WebGL2 graphics
@@ -684,6 +711,11 @@ shape activates a push button elsewhere. A browser tap-to-click layer needs an e
 tuned hold time matching what real hardware produces; and a failure like this must not be
 attributed to the target engine until a native-event control test at the same coordinate
 has ruled that out (**CC-09**). *Pointer:* `docs/INPUT-WALL-wasm.md`. See **OQ-02**.
+**Superseded, 2026-07-31:** the timing-shape hypothesis this entry states was retired once
+`TOGGLE_VIA` held timing constant across a mouse-event-vs-pointer-event A/B and the failure
+tracked the constructor, not the gap. The measured 60 ms-gap-vs-zero-gap behaviour was real,
+but the actual cause was that only the timed native control test emitted a pointer event at
+all. See **EW-18**, **CC-09**.
 
 **TV-15. Verify a build by inspecting the artifact — size, timestamp, `grep`/`strings` for
 an expected symbol — not by trusting a script's "BUILD OK" banner or exit code.**
@@ -990,6 +1022,21 @@ section or a `Files` table goes stale the moment a path changes and should be co
 dated session log describing what ran *at the time* is accurate as history, and rewriting
 it to the new path would falsify the record.
 
+**TP-16. An ambient credential environment variable can silently outrank an otherwise-correct
+keyring credential, and a private repo's 404 is an authentication symptom, not evidence the
+repo does not exist.**
+A push failed with `remote: Repository not found` against a private repo that existed and
+was reachable — for both a work-related token and the intended credential. Cause: an
+ambient token environment variable authenticates its own identity and becomes the CLI's
+*active* account, while the correct credential sits in the keyring, present but inactive, so
+every git/GitHub operation goes out under the wrong identity. GitHub deliberately answers a
+private repo with 404 rather than 403 for a caller it will not confirm the repo's existence
+to, so the failure reads as "the repo doesn't exist" rather than "you're signed in as the
+wrong account". Listing configured accounts is not enough to catch this — the tool can list
+every account it knows about and still be operating as the wrong one; the field that matters
+is which one is marked *active*. Fix: strip the ambient variable for the command
+(`env -u <VAR> <command>`) rather than trusting account-listing output alone.
+
 ---
 
 ## CC — Contradictions and corrections
@@ -1072,6 +1119,14 @@ green. So the engine's checkbox path works at that coordinate; the defect is the
 **shape** the touch layer synthesizes (untrusted `new MouseEvent`, `detail` unset, zero-gap
 down/up), in a file the implementer could have edited. *Settled by:* a same-coordinate,
 different-input-shape control test. See **TV-14**, **OQ-02**.
+**Corrected further, 2026-07-31:** the "event shape" diagnosis above named three candidate
+properties and was right about the file but wrong about which property. A same-coordinate
+native-input control test cannot rule out the zero-gap/`detail`/`isTrusted` candidates on its
+own, because CDP's native dispatch produces *both* a mouse and a pointer event at once — it
+was never a controlled comparison against a mouse-only event. The `TOGGLE_VIA` A/B (holding
+timing, `detail` and trust constant and varying only the constructor) isolated the actual
+cause: SDL3's Emscripten backend never listens for `mousedown`/`mouseup` at all. See
+**EW-18**, which retires the zero-gap hypothesis this entry and **TV-14** both relied on.
 
 **CC-10. "Audio is a stub" was a grep false alarm.**
 *Believed:* audio unimplemented, from a "FFmpeg decode deferred" comment. *Actually:* the
