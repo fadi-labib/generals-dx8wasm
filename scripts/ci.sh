@@ -18,6 +18,7 @@ fi
 echo "  clean"
 
 echo "== commit author guardrail =="
+# -20: a PR-sized push, not "check all history" -- deliberately a window, not a shortcut.
 if git log --format='%an <%ae>' -20 | grep -v '^Fadi Labib <github@fadilabib.com>$' | grep -q .; then
   echo "  FAIL: unexpected commit author in the last 20 commits"; exit 1
 fi
