@@ -539,6 +539,35 @@ click; two-finger scroll should drive the native scroll input as a **velocity** 
 per-event deltas, not an absolute displacement (which pins it at maximum speed).
 *Pointer:* `web/touch-controls.js`, `docs/STATUS.md`.
 
+**EI-12. A shell that boots its menu hidden and gates the reveal transition on pointer
+*movement*, not a click, makes a teleporting pointer's first click land on a UI that has not
+appeared yet — and this is a real user-facing defect, not only a test-rig artifact.**
+Three refuted hypotheses (insufficient hover frames, canvas focus, a per-click defect — see
+**CC-08**) left a fourth, previously untested: the main menu boots hidden and plays its
+reveal transition only after ~20px of pointer movement. Settled by a `PRIME_VIA` knob added
+to `web-runtime/options-roundtrip-test.mjs`'s first-click priming step, mirroring the
+`TOGGLE_VIA` design that settled **EW-18**/**CC-09** — same build, same coordinate, three
+arms, one variable:
+
+| `PRIME_VIA` | What it sends | Result |
+|---|---|---|
+| `none` | nothing | **FAIL** at the OPTIONS assertion — click only highlights the button |
+| `motion` | ~200px of travel in 20px steps, **no button press at all** | **PASS** |
+| `click` | the shipped throwaway priming click | PASS (baseline) |
+
+`motion` passing with zero presses proves movement alone is sufficient; `none` failing on the
+same build proves the defect still reproduces. Together they retire the "swallowed click"
+framing entirely: nothing consumes the first press, there is simply nothing revealed yet to
+receive it. **Consequence beyond the rig:** a real user's first click or tap on a freshly
+loaded page is in the same position as the `none` arm — no incidental priming motion has
+happened yet — so it is plausibly spent waking the UI rather than activating what was aimed
+at, worse on touch/mobile where there is no idle pointer motion before the first tap at all.
+The shipped workaround (a throwaway click) was deliberately left as-is; switching it to idle
+motion is separate reviewed work, not a byproduct of this result. *Evidence:* [int] `e28e9f8`;
+knob kept permanently in the gate (default `motion`) so the claim is re-runnable. *Pointer:*
+`docs/INPUT-WALL-wasm.md`, "CONFIRMED 2026-08-01: the reveal-gate hypothesis is right". See
+**CC-08**, **OQ-10**.
+
 ---
 
 ## TV — Testing and verification
@@ -815,6 +844,23 @@ against nothing. Two early-exit boots on this program were exactly that, and the
 recorded only in a workspace report — nothing a CI operator would read. A long-running
 harness needs per-request timeouts and an explicit liveness check on the server it spawned.
 See **OQ-06**.
+
+**TV-24. When a hypothesis has survived plain reasoning without being tested, build a
+single knob that holds every other variable constant and varies only the one thing the
+hypothesis is about — and leave the knob in the gate so the claim stays re-runnable, not a
+one-off screenshot of a passing run.**
+This is not a single lesson but a technique proven twice in this program, independently: the
+`TOGGLE_VIA=mouseevent|pointerevent` knob (**EW-18**, correcting **CC-09**/**TV-14**) held
+timing, `detail` and trust constant and varied only the event constructor, isolating that
+SDL3 never listens for `mousedown`/`mouseup` at all; the `PRIME_VIA=click|motion|none` knob
+(**EI-12**, correcting **CC-08**) held build, coordinate and GPU constant and varied only
+whether the priming step pressed a button, isolating that the shell's reveal gate responds
+to movement, not to a click. Both times, a plausible-sounding hypothesis had been asserted or
+half-tested by inspection first, and both times a three-arm A/B (one control, one arm that
+removes the suspected cause, one arm that reproduces the original failure on the same build)
+is what actually distinguished "fits the evidence" from "is the evidence." A knob that stays
+wired into the harness after it answers its question is what makes the answer a standing,
+citable, re-runnable fact rather than a claim resting on a workspace report that gets deleted.
 
 ---
 
@@ -1109,6 +1155,10 @@ list — it explains why a stationary 450 ms hover (~27 frames) did **not** help
 throwaway priming click does, and why the second click always works. The frame-count and
 canvas-focus hypotheses were both actively refuted. *Settled by:* noticing a test-only code
 path supplying uncontrolled motion, after the fact. *Pointer:* `docs/INPUT-WALL-wasm.md`.
+**Confirmed, 2026-08-01:** the "related lead, never tested" reveal-gate hypothesis above is no
+longer a lead — a `PRIME_VIA` knob A/B (`none` fails, `motion` passes with zero button
+presses) settled it. See **EI-12** for the evidence table and **OQ-10** for the unapplied
+real-user fix.
 
 **CC-09. The checkbox that ignored touch taps was blamed on the engine; the engine was
 fine.**

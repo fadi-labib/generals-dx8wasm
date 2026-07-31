@@ -410,6 +410,18 @@ videos saves essentially nothing.
 | `.tga` | 253.3 | uncompressed ← second lever |
 | `.mp3` | 183.1 | already compressed |
 
+- ⚠️ **BLOCKED on source data (found 2026-08-01): the retail `.big` archives no longer exist on
+  this machine.** `~/GeneralsX/GeneralsZH/` now contains only `Data`; a filesystem-wide search
+  finds no `*.big` at all. The packed `build/wasm-engine/GeneralsMD/assets.data` is the only
+  surviving copy of them, and it stores each archive verbatim, so a repacker must first
+  **extract the archives back out of the bundle** by the offsets in `assets.js`'s manifest
+  (demonstrated already — that is how `INIZH.big`/`WindowZH.big` were read during the
+  Detail=High investigation). That is an extra, unplanned stage before any transcoding.
+  - **The C1 experiment also cannot be self-verified.** Its gate is "boot a skirmish and
+    *listen*", which no headless harness can do. Either it needs a human at a speaker, or it
+    needs a different oracle — e.g. asserting the FFmpeg decoder opens and decodes a `.wav`-named
+    MP3 without falling back to silence, which would need an audio-path telemetry key that does
+    not exist yet.
 - ❌ **WAV → MP3** (~−720 MB) and **TGA → DDS** (~−200 MB): 2.1 GB → ~1.2 GB, using formats the
   engine already decodes. Not implemented. Needs a repacker plus a decision on filename handling
   (`.ini`/`.w3d` reference names, so either keep names and swap payloads — FFmpeg content-sniffs —
