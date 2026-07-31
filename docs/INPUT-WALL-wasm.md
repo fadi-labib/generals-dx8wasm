@@ -192,7 +192,7 @@ writes — `ScrollFactor`, `TextureFilter`, `MusicVolume`, `Gamma` — appearing
 where it had none beforehand). Two different push buttons, two different taps, both activated,
 no nudge required in `touch-controls.js`.
 
-**A separate, NEW finding: a check box never registers a tap at all.** The Options screen's
+**A separate finding, since RESOLVED (see below): a check box never registered a tap at all.** The Options screen's
 "Alternate Mouse Setup" check box (`UseAlternateMouse`, the same gadget the mouse gate flips)
 did not toggle in any of 4 attempts, including two `touch-controls.js` experiments:
 
@@ -227,18 +227,46 @@ evidence the coordinate and gadget are both right (hover fires) while the click 
 satisfied — coordinate drift and gesture misclassification are effectively excluded by that
 attempt plus the green mouse-path gate at the same coordinate.
 
-**The discriminating experiment, named but not run** (out of budget; would also mean editing
-`web/touch-controls.js` again, which this task's fix round did not attempt): call `clickAt()`
-(native `Input.dispatchMouseEvent`, with its 60ms hold) directly on the check box's coordinate
-**inside a `?touch=1` session**, bypassing `touch-controls.js`'s own event synthesis entirely.
-If that activates the check box, the defect is confirmed to be in the DOM-synthesized event
-shape (untrusted event, `detail`, or the zero-gap down/up), not in anything touch-specific in
-the engine — and the fix would be to give `touch-controls.js`'s tap-commit path the same
-down/up separation `clickAt()` uses. If it still fails inside a touch session specifically,
-that points at something `?touch=1` itself changes engine-side. This is UNRESOLVED and is a
-candidate for its own `docs/OPEN-ITEMS.md` row — if real on physical devices, it means check
-boxes (and possibly other non-push-button gadgets) may be untappable on real touchscreens,
-which is a live mobile UX defect distinct from the first-tap question above.
+### RESOLVED 2026-07-31: the cause was the event TYPE
+
+The named experiment was run, and then narrowed twice.
+
+**Step 1 — is touch mode itself to blame?** Ran the green mouse gate unchanged against
+`?touch=1`: `node web-runtime/options-roundtrip-test.mjs 'http://127.0.0.1:8152/?touch=1'`.
+**PASS** (`UseAlternateMouse no->yes`). So a `?touch=1` session activates check boxes perfectly
+well when driven by native input — touch mode is innocent, and the defect is in the events
+`touch-controls.js` synthesizes.
+
+**Step 2 — which property of those events?** The remaining candidates were the zero-gap
+down/up (already refuted above by the timed nudge), `isTrusted`, `detail`, and the event
+*constructor*. `options-roundtrip-test.mjs` gained a `TOGGLE_VIA` knob that actuates the same
+check box, at the same coordinate, with the same 40 ms nudge and 60 ms hold, dispatched
+**in-page** (so untrusted) with `detail: 1` — changing only the constructor:
+
+| `TOGGLE_VIA` | Result |
+|---|---|
+| `mouseevent` — what `touch-controls.js` emitted | **FAIL**, check box never toggles |
+| `pointerevent` | **PASS**, `UseAlternateMouse no->yes` |
+
+Both untrusted, both in-page, identical timing and coordinates. That isolates the constructor
+and simultaneously rules out `isTrusted`, `detail` and timing.
+
+**Why.** SDL3's Emscripten backend binds `pointerdown`/`pointermove`/`pointerup` only —
+`Emscripten_set_pointer_event_callbacks` in `SDL_emscriptenevents.c`, which stores its handlers
+as `target.sdlEventHandlerPointerGeneric`. It never listens for `mousedown`/`mouseup`. A bare
+`MouseEvent` is therefore invisible to the engine, no matter how well-shaped.
+
+**Fix.** `emit()` in `web/touch-controls.js` now dispatches the pointer event *and* the mouse
+event, the way real browser input does: the engine reads the former, page-level listeners
+(canvas focus, etc.) use the latter. `web-runtime/touch-gadget-test.mjs` now **gates** the
+check-box tap rather than reporting it as a diagnostic — a push button latches on DOWN and
+passes while a check box fails, which is exactly how this hid.
+
+**Left open on purpose.** Why push-button taps activated at all while this path emitted
+`MouseEvent`s only is *not* explained. SDL's own touch→mouse synthesis is the obvious
+candidate, but `touch-controls.js` calls `stopImmediatePropagation()` on the touch events
+precisely to suppress it, so it cannot be the answer. Some second input path is carrying those
+taps and nobody has characterised it — worth resolving before anything is built on it.
 
 Related: Task 8's test and report,
 `.superpowers/sdd/2026-07-30-telemetry-and-verification-program/task-8-report.md`.

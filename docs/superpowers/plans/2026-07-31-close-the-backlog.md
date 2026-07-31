@@ -167,26 +167,32 @@ Both defects are recorded in [`INPUT-WALL-wasm.md`](../../INPUT-WALL-wasm.md) wi
 a named next experiment. Run the experiment **first**; the fix depends on the answer, so writing
 one now would be a guess.
 
-### Task B1: the check box that never registers a touch tap
+### Task B1: the check box that never registers a touch tap — ✅ DONE 2026-07-31
+
+**Result:** cause was the event **type**, not timing or trust. `touch-controls.js` emitted
+`MouseEvent`s; SDL3's Emscripten backend binds pointer events only. Proven by the `TOGGLE_VIA`
+A/B now living in `options-roundtrip-test.mjs` (`mouseevent` fails, `pointerevent` passes, same
+coordinate/timing, both untrusted). Fixed in `web/touch-controls.js`; the check-box tap is now a
+gated assertion in `touch-gadget-test.mjs`. Commit `5f64705`.
 
 **Highest value in the program** — a hard mobile blocker with the bisect already done. Native
 `clickAt()` flips that same check box at the same coordinate (266, 372) and that gate is green, so
 this is not an engine check-box bug; it is the event *shape* `touch-controls.js` synthesizes
 (untrusted `new MouseEvent`, `detail` unset, **zero-gap** `mousedown`/`mouseup`).
 
-- [ ] **Step 1: Run the discriminating experiment**
+- [x] **Step 1: Run the discriminating experiment**
 
 Call native `clickAt()` (60 ms hold) on the check box's coordinate *inside* a `?touch=1` session.
 This separates "touch mode breaks the gadget" from "the synthesized event shape is wrong".
 
-- [ ] **Step 2: Branch on the result**
+- [x] **Step 2: Branch on the result**
   - **Check box toggles** → touch mode is innocent; the defect is the event shape. Fix
     `web/touch-controls.js` to hold the tap across frames (mirror `clickAt`'s 60 ms press→release
     gap) and set `detail: 1`. Add a `?touch=1` check-box case to the touch gate.
   - **Check box still fails** → touch mode itself changes gadget routing. Instrument the gadget
     (`GadgetCheckBox` input) with `MAIN_THREAD_EM_ASM` and bisect as with the push button.
 
-- [ ] **Step 3: Regression-test and commit**
+- [x] **Step 3: Regression-test and commit**
 
 Extend the touch gate so a check box toggle is asserted, not just a push button.
 
