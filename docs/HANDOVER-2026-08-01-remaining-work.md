@@ -72,42 +72,40 @@ Cost: one Release engine build (tens of minutes cold, ~16 s incremental if
 being available to the box (see "How to run the gates"). Unblocks: treating the heavy gate as a
 release gate at all.
 
-### 2. Run the eaten-first-click experiment — the rig is already written and uncommitted
+### 2. The eaten-first-click experiment — done; here is what's left
 
-`OPEN-ITEMS.md` §1d. Now that the checkbox is fixed, this is the highest remaining
-**user-facing** unknown: if a real player's first click on a freshly loaded page is eaten, then
-every session starts with "click once, nothing happens, click again."
+`OPEN-ITEMS.md` §1d. This was the highest remaining **user-facing** unknown coming into this
+handover. **It has been run and the question is settled** (commit `e28e9f8`, plus lessons-library
+entries and `INPUT-WALL-wasm.md`'s "RESOLVED 2026-08-01" section — read those for full detail).
+Do not re-run it; read the answer below instead.
 
-Three hypotheses were tested and refuted (insufficient hover frames — 450 ms/~27 frames of
-stationary hover still failed; canvas focus; a per-click defect). The surviving one, recorded
-but **never run**: the main menu boots **hidden** and waits for roughly 20 px of pointer
-*movement* before playing its reveal transition, so the session's first click is spent waking
-the UI. That fits every row of the A/B table in `INPUT-WALL-wasm.md`.
+**Answer: it is a hidden-menu reveal gate, not a swallowed click.** The shell boots its main menu
+hidden and only plays its reveal transition after roughly 20 px of pointer **movement**, so the
+session's first click is spent waking the UI rather than activating whatever it hit. A
+`PRIME_VIA` knob in `web-runtime/options-roundtrip-test.mjs` held everything else constant and
+varied only the priming action:
 
-**The harness rig for it already exists on disk, uncommitted** — a `PRIME_VIA` knob in
-`web-runtime/options-roundtrip-test.mjs` (`git diff` will show it). Read it before running it;
-it is the only uncommitted change in either repo, and leaving it there is itself a hazard.
+| arm | action | result |
+|---|---|---|
+| `click` | the shipped throwaway click | PASS (baseline) |
+| `motion` | ~200 px of travel in 20 px steps, **no button press** | **PASS** — movement alone suffices |
+| `none` | no priming at all | **FAIL** at the OPTIONS assertion — defect still reproduces |
 
-```bash
-cd /home/fla/projects/personal/generals-dx8wasm
-git diff web-runtime/options-roundtrip-test.mjs     # read the rig first
+This also *explains* the three previously refuted hypotheses rather than replacing them — do not
+re-test them if you meet them elsewhere in the docs: stationary 450 ms hover failed because the
+button needed **movement**, not dwell; the throwaway click has always worked because `clickAt`'s
+own `moveTo` supplies the reveal-triggering motion; and the second click has always worked
+because by then the menu has revealed.
 
-GX_BUILD_DIR=build/wasm-engine-release PORT=8152 node scripts/serve-game.mjs &
-# then, in the foreground:
-CAPGPU=1 PRIME_VIA=motion node web-runtime/options-roundtrip-test.mjs http://127.0.0.1:8152/
-CAPGPU=1 PRIME_VIA=none   node web-runtime/options-roundtrip-test.mjs http://127.0.0.1:8152/
-```
+**What genuinely remains, both still open:**
 
-Read it as: `motion` **passes** ⇒ movement alone is sufficient ⇒ it is a reveal gate, not a
-swallowed click, and the throwaway priming click can go. `none` **passes** ⇒ the defect has
-silently gone away and the whole workaround is obsolete. `motion` fails and `none` fails ⇒ the
-fourth hypothesis is refuted like the first three, and the next step is engine-side telemetry
-in `GadgetPushButtonInput` / `GameWindowManager::winProcessMouseEvent` on click #1 (use
-`dx8wasm_tel_log`, **not** `MAIN_THREAD_EM_ASM` — see `TELEMETRY.md`).
-
-Cost: two boots, ~10 min, no build. Commit the finding either way — a refuted hypothesis is
-worth the same as a confirmed one here, and three of the four already came from writing down
-negatives.
+- **The workaround was deliberately left unchanged** — it still primes via a throwaway click.
+  Switching it to idle motion instead is separate, reviewed work, and is still open.
+- **Whether this affects real users was not tested.** A real mouse may supply incidental travel
+  on its way to a button, and the touch path may nudge the cursor itself — either of which could
+  mask the defect for a human — but a tap on mobile is a teleport with no travel, so the concern
+  is plausible there. Treat this as **untested, do not assume either way**; see
+  `INPUT-WALL-wasm.md`'s "RESOLVED 2026-08-01" section, which flags the same open question.
 
 **A third, free action worth doing beside #1:** the determinism harness's own code
 (`web-runtime/replay-determinism-test.mjs`, 664 lines) is the **only** deliverable in the
@@ -121,6 +119,26 @@ no boot.
 ## Operational setup
 
 A newcomer cannot start without this section.
+
+### You are not the only writer
+
+Multiple autonomous sessions can be running against these repos **right now**, writing to the
+same `main` branch. This is not hypothetical: three `claude --dangerously-skip-permissions -r`
+processes were live simultaneously across 2026-07-31/08-01, and one session's commit swept up
+another session's *staged-but-uncommitted* edit alongside unrelated files. Commits and pushes can
+land between two consecutive `git log` checks.
+
+- **`git status` clean and `git log` matching what you expect are snapshots, not facts.** Both
+  can go stale in the seconds it takes you to read them and act. Do not build a plan on "the tree
+  is clean" or "nothing is unpushed" persisting past the moment you checked.
+- **Stage only the files you touch, by name.** Never `git add -A`, `git add .`, or `git commit -a`
+  — any of them can sweep a peer session's staged work into your commit.
+- **Commit promptly.** Do not leave edits staged or uncommitted while you go do something else;
+  that gap is exactly how the commingled commit above happened.
+- **If a file changes underneath you, re-read it before editing it.** Do not edit or overwrite
+  from a copy you read a few minutes ago — diff or re-read first.
+- The port/cache collisions called out in Tier 1c (`8196`/`8197`,
+  `/tmp/replay-determinism-cache.json`) are a symptom of this same fact, not a separate hazard.
 
 ### Three git roots
 
@@ -309,7 +327,8 @@ record→playback pair. Two residual soft spots, neither blocking:
   record queued and Chrome is killed at the end of the wait), so a mismatch in the final seconds
   may never reach the console;
 - concurrent sessions still collide on the default ports (`8196`/`8197`) and the default cache
-  file (`/tmp/replay-determinism-cache.json`).
+  file (`/tmp/replay-determinism-cache.json`) — see "You are not the only writer" above; this is
+  the same hazard, not a separate one.
 
 **Accuracy note that keeps re-breaking:** the playback covered **~6 CRC comparisons, not 40**.
 This build multiplies the CRC interval by 6 under `__EMSCRIPTEN__` (`GameLogic.cpp:3856`), so
@@ -384,11 +403,11 @@ C++ construct. **Cost:** the test is a day-plus of build-system work; knowing th
 
 ## Tier 2 — defects found but not fixed
 
-### 2a. The first click of a fresh session is eaten
-See **Start here #2**. `OPEN-ITEMS.md` §1d, `INPUT-WALL-wasm.md` §"Open observation" and
-lesson `CC-08`. **Impact:** medium-to-high if it reproduces for a human — it is per *session*,
-not per click, which is exactly why it may not be a rig artifact. **Cost:** two boots, rig
-already written.
+### 2a. The first click of a fresh session is eaten — RESOLVED, see Start here #2
+`OPEN-ITEMS.md` §1d, `INPUT-WALL-wasm.md` §"RESOLVED 2026-08-01", lesson `CC-08`. Root cause: a
+hidden-menu reveal gate needing ~20 px of pointer movement, not a swallowed click and not a
+per-click defect. Settled in `e28e9f8` — see Start here #2 for the full A/B result. What remains
+(the unapplied workaround change and the untested real-user question) is listed there too.
 
 ### 2b. Why push-button taps ever worked is still unexplained
 The checkbox fix (`5f64705`) closed the user-facing defect but left a question open: while
@@ -483,8 +502,9 @@ reload → read. What is missing is only the specific click sequence through the
 toggle → Back, driven by CDP-synthesized clicks and asserted from `Options.ini`. Copy its
 pattern onto the Save/Load and Replay buttons; the input wall that made this impossible is down.
 **Cost:** a day each, mostly coordinate discovery against real 1280×800 captures.
-**Depends on:** knowing about the eaten first click (2a) — that harness fires a throwaway priming
-click first, and yours will need to as well until 2a is resolved.
+**Depends on:** 2a — resolved, see Start here #2. The cause is known and the existing workaround
+(a throwaway priming click) was deliberately left in place, so copy that same priming click into
+your harness too.
 
 ### 3d. Late-game performance
 `OPEN-ITEMS.md` §5. Per-frame logic scales with unit count: ~2 ms → ~6 ms in the `-stress` repro.
