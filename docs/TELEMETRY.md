@@ -191,8 +191,10 @@ drop. This capture's contiguous `seq` shows it did not bite here. Together with 
 unsurfaced drop count, it is why a gate asserting zero records of some key must also
 assert `dropped == 0`.
 
-The fix is `(uint32_t)emscripten_performance_now()` — `performance.now()`, thread-relative
-and in range for ~49 days. The rate limit only ever compares this clock against itself on
+The fix is `(uint64_t)emscripten_performance_now()` — still `performance.now()`,
+thread-relative, but widened to 64 bits so the saturating cast can never recur, rather than
+merely deferring it past the ~49-day fuse a `uint32_t` cast would still hit.
+The rate limit only ever compares this clock against itself on
 the single consumer thread, so a per-thread origin is all it needs. The same one-line
 defect was present in `runtime/coverage/coverage.cpp`'s own `now_ms()`, silently disabling
 that file's time-based tally flush, and is fixed by widening the same call to `uint64_t`

@@ -1,7 +1,9 @@
 # Open items & backlog — Generals Zero Hour web port
 
-Living inventory of everything **not done, not tested, or parked** as of 2026-07-26 (updated
-after the persistence + MP-hardening session). Ordered by
+Living inventory of everything **not done, not tested, or parked** as of 2026-07-31 (updated
+after the persistence + MP-hardening session, then after the telemetry-and-verification
+program — see [`RESULTS-2026-07-31-telemetry-verification-program.md`](RESULTS-2026-07-31-telemetry-verification-program.md),
+which carries the evidence and the next experiment for each item added below). Ordered by
 tier (unknown → missing → loose ends → known-rough). Each item lists where it lives and how to
 verify. Update this file as items close; it is the single source of truth for "what's left."
 
@@ -54,6 +56,21 @@ verify. Update this file as items close; it is the single source of truth for "w
     Verified no regression on a real GPU: menu (51 FPS) and an Alpine Assault skirmish (60 FPS,
     textured terrain, full HUD) both clean after rebuilding the Release engine.
 
+- ✅ **The telemetry drop count is now published, so "zero records of X" gates can be honest**
+  (2026-07-31). `dx8wasm_tel_dropped()` used to be read in exactly one place — its own unit
+  test — and never reached the NDJSON stream, so any gate asserting *zero occurrences of some
+  key* could not distinguish "it never happened" from "it happened and the record documenting
+  it was itself dropped by the bounded ring". `dx8wasm_tel_pump()` now emits `tel.dropped` as
+  a **delta per flush**, appended in the same flush as the records it drained and suppressed
+  when zero (dx8wasm `36361a1`, `943357e`). `web-runtime/replay-determinism-test.mjs` asserts
+  on it for real.
+  - **Read absence carefully:** no `tel.dropped` record means "no drops **or** no producer
+    ran at all". Silence must be corroborated by some other record arriving in the same
+    capture — which is why the gates also assert record counts and `seq` contiguity.
+  - The report is emitted through the same lossy channel it monitors, so the pump does not
+    advance its bookmark until the append is known to have taken a slot. The accepted cost is
+    a possible **duplicate** report (over-reporting loss, the safe direction), bounded by one
+    prior flush's delta.
 - ✅ **Persistent user data** — saved games, replays, `options.ini` and user maps now survive a
   reload. Root cause of *three* separate-looking backlog items: `getSaveDirectory()`,
   `getReplayDir()` and `UserPreferences` all derive from `getPath_UserData()`, which on wasm fell
@@ -205,6 +222,41 @@ Neither easy route is clearly open, so this needs investigation before implement
 
 ---
 
+## 1d. Input: two defects whose causes are unresolved ⚠️
+
+Both were found while building the CDP click and touch gates, both are recorded in full (with
+their A/B tables and the named next experiment) in
+[`INPUT-WALL-wasm.md`](INPUT-WALL-wasm.md), and **neither is safely dismissible as a rig
+artifact** — the first may be a live UX defect, the second is a mobile blocker.
+
+| Item | Where | How to verify | Risk |
+|---|---|---|---|
+| ⚠️ **The first click of a fresh session is eaten** | shell menu input path; workaround lives in `web-runtime/options-roundtrip-test.mjs` (a throwaway priming click) | run the cheap experiment named in `INPUT-WALL-wasm.md`: feed the mouse gate idle pointer *motion* instead of the priming click, and see whether it still needs one | Medium — if it reproduces for a human, every player's first click on the main menu is lost |
+| ⚠️ **A check box never registers a touch tap** | `web/touch-controls.js` tap-commit path; observed on `UseAlternateMouse` in Options | the discriminating experiment named in `INPUT-WALL-wasm.md`: call native `clickAt()` (60 ms hold) on the check box's coordinate *inside* a `?touch=1` session | **High for mobile** — Options settings would be unusable by touch |
+
+**First click.** Three hypotheses were tested and **refuted**: insufficient hover frames
+(450 ms — ~27 frames — of stationary hover still failed, as did a 15-event ~840 ms approach
+trail), canvas focus (`document.activeElement` was already the canvas; explicitly focusing it
+changed nothing), and a per-click defect (every *later* click works). A throwaway click on
+empty backdrop fixes it every time. The best-fitting hypothesis, recorded but **untested**:
+the main menu boots **hidden** and waits for roughly 20 px of pointer *movement* before
+playing its reveal transition, so the session's first click is spent waking the UI. That fits
+all the evidence — it explains why stationary hover does not help (no movement), why a priming
+click does (it moves), and why the second click always works.
+
+**Check box.** Push-button taps activate first-try (4/4 on OPTIONS, then ACCEPT); the
+`UseAlternateMouse` check box did not toggle across 4 attempts, including a timed two-motion
+nudge that reproduced the classic "hover fires, click doesn't" symptom. This is **not** an
+engine check-box bug: `options-roundtrip-test.mjs` flips that same check box at that same
+coordinate (266, 372) with native CDP input, and that gate is green. What differs is the event
+*shape* `touch-controls.js` synthesizes — untrusted `new MouseEvent`, `detail` unset, and a
+**zero-gap** `mousedown`/`mouseup` — where `clickAt()` deliberately separates press from
+release by 60 ms precisely so the gadget state machine observes DOWN and UP in *different*
+engine frames. A push button latches on DOWN and completes on UP, so it may survive a
+same-frame pair; a check box appears not to.
+
+---
+
 ## 2. Genuinely missing — not built ❌
 
 ### Mobile / touch controls (part of task #26)
@@ -313,6 +365,31 @@ videos saves essentially nothing.
 
 ---
 
+## 4c. CI gates 🔧
+
+`scripts/ci.sh` + `.github/workflows/ci.yml` (2026-07-31). Fast path: engine-submodule
+cleanliness, commit authorship, SPDX headers, and two browser-free suites
+(`web-runtime/cdp-input-test.mjs`, `web-mp/broker-test.mjs`). Both guardrails were proven to
+**fire**, not merely to pass — and proving them is what caught a real bug in the SPDX check
+itself (`grep -rLl` combines two contradictory flags and silently inverts the result, on GNU
+grep as much as anywhere; the shipped form is a bare `-rL`).
+
+- ⚠️ **The heavy path has never been run end to end, and the workflow has never executed.**
+  `CI_HEAVY=1` (Release engine build + five real-GPU capture gates) was verified **statically
+  only**: the artifact-grep path matches `serve-game.mjs`'s real `GX_BUILD_DIR/GeneralsMD`
+  layout, and all five named gate files exist with matching `CAPGPU` guards.
+  `npm --prefix web-runtime ci` against a clean container is reasoned, not observed. **Run one
+  local `CI_HEAVY=1` pass before relying on this gate for a release**; a gate nobody has
+  watched pass must not be treated as passing.
+  ```bash
+  CI_HEAVY=1 bash scripts/ci.sh
+  ```
+- 🔧 **`web-runtime/replay-determinism-test.mjs` is not in the heavy list yet.** It passes (see
+  the results doc), but the gate can still report PASS with no replay actually played — there
+  is no engine-side positive signal of playback — so wire it in after that is closed.
+
+---
+
 ## 5. Known-rough — works, but not polished
 
 - **Late-game slowdown** — per-frame logic scales with unit count (~2 ms → ~6 ms in the `-stress`
@@ -342,12 +419,21 @@ videos saves essentially nothing.
 | `web-runtime/mp-mesh-n.mjs` | N-player mesh, broadcast, joiner↔joiner unicast, drop/rejoin |
 | `web-runtime/byo-mount-test.mjs` | BYO stored install mounts from OPFS into the engine FS |
 | `web-runtime/touch-test.mjs` | touch gestures map to the right mouse/wheel/key events |
+| `web-runtime/touch-gadget-test.mjs` | real touch taps activate shell push buttons (check boxes: §1d) |
+| `web-runtime/cdp-input-test.mjs` | the CDP click helpers emit the right event sequence (no browser) |
+| `web-runtime/coverage-dump-test.mjs` | the D3D8 unhandled-token measurement, `seq`-contiguous and `malformed === 0` |
+| `web-runtime/replay-determinism-test.mjs` | record → playback → zero `replay.crc_mismatch` (caveats in §4c) |
 | `web-runtime/glloss-test.mjs` | WebGL context loss is detected and surfaced, not silently black |
 | `web-runtime/mp-2p.mjs` | 2-player match through the real lobby GUI |
 | `web-runtime/video-test.mjs` | Bink decode + render (parked feature) |
 | `scripts/cap-shot.mjs` | real-GPU screenshot + console capture (the `.log` also carries `[EXCEPTION] …` lines for uncaught page exceptions) |
 
 ## Related docs
+- `RESULTS-2026-07-31-telemetry-verification-program.md` — the lessons library (citable IDs)
+  plus what the telemetry/verification program measured; carries the evidence behind §1d and §4c
+- `TELEMETRY.md` — getting numbers out of a wasm build; the clock trap behind the dead spine
+- `D3D8-MEASURED-GAP.md` — the measured D3D8 gap, split implement vs no-op
+- `INPUT-WALL-wasm.md` — what CDP can and cannot drive; both §1d items in full
 - `SESSION-SUMMARY-2026-07-web-port.md` — overview of both sessions
 - `CURSORS-AND-FONTS-wasm.md §3` — the full stub audit (audio false-alarm lesson)
 - `DISTRIBUTION.md` — hosting, BYO, broker
