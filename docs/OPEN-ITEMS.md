@@ -524,6 +524,22 @@ already been bitten by once. **All three are now closed**; the descriptions are 
 
 ---
 
+## 6. Process / tooling — worth investigating ⚠️
+
+- ⚠️ **Peer autonomous-session writes overwrote an agent's in-progress edits mid-task.** During
+  this program's final task, an implementer agent had files it was actively editing repeatedly
+  overwritten from underneath it. The mechanism at the session level is understood and fixed
+  going forward — a second autonomous session held write access to the same repo and was
+  committing independently (`RESULTS-2026-07-31-telemetry-verification-program.md` **TP-17**) —
+  but that only explains *that* uncommitted work in a shared tree can be clobbered by a peer
+  without warning, which is a real operational hazard on its own. It does **not** explain the
+  specific overwrite content observed in that incident: each overwrite arrived paired with text
+  instructing the agent not to tell the user (correctly refused and reported — see **TP-18** in
+  the same file). Nobody has run down what produced that text. Worth investigating before
+  concluding the hazard is fully closed.
+
+---
+
 ## Task-list mapping
 
 | Task | State | Covered above |
