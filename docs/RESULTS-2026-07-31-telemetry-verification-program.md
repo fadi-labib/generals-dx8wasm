@@ -1166,16 +1166,21 @@ absent, `seq` contiguous 0..9817 across 9818 records, `malformed = 0`, and the i
 byte-count assertion firing positively — the assertion whose silence had localised the
 earlier plumbing failure (**EW-17**, **TV-19**). The harness needed no changes for that run;
 the `var Module` clobber fix (**TV-19**) is now confirmed against a real boot rather than a
-synthetic reproduction. What remains open is the gate's ability to be *wrong in the passing
-direction*: (a) there is **no engine-side positive signal of playback** — `replay.crc_mismatch`
-is the only `dx8wasm_tel_log` call site in the engine, `frame.logic` ticks on the shell/menu
-map too, and `Core/GameEngine/Source/Common/ReplaySimulation.cpp:73` discards
-`TheRecorder->playbackFile()`'s return value, so a boot that never entered playback still
-satisfies the frame guards with zero comparisons; closing it needs one new emit
-(`replay.playback_started`, or a count of comparisons performed) asserted `> 0`. (b) The
-comparison count is ~6, not 40 (**CC-14**), so the ">200 frames = past two CRC intervals"
-reasoning needs redoing against the 600-frame cadence. (c) The harness can exit 0 with no
-assertion executed on a port collision (**TV-23**). Tail truncation is also undetectable by
+synthetic reproduction. Two of the three ways the gate could have
+been *wrong in the passing direction* have since been closed (`b232df6`), and both are worth
+citing as the shape of the fix. (a) There was **no engine-side positive signal of playback** —
+`replay.crc_mismatch` was the only `dx8wasm_tel_log` call site in the engine, `frame.logic`
+ticks on the shell/menu map too, and `Core/GameEngine/Source/Common/ReplaySimulation.cpp:73`
+discards `TheRecorder->playbackFile()`'s return value, so a boot that never entered playback
+satisfied the frame guards with zero comparisons. Closed by emitting a `replay.crc_compared`
+counter **at the comparator call site itself** — the one place whose execution *is* the thing
+being claimed — and asserting it `>= 2`. (b) The comparison count is ~6, not 40 (**CC-14**);
+the threshold is now `>1200` frames, derived in the harness's own comments from the ×6 cadence
+so it cannot drift back. Re-verified live at `replay.crc_compared=8` over 4233 logic frames
+with 0 mismatches. (c) Still open: the harness can exit 0 with no assertion executed on a port
+collision (**TV-23**) — the blind post-spawn `sleep` is now a real HTTP poll, but concurrent
+sessions still collide on default ports and the cache file. Tail truncation is also
+undetectable by
 design — the drain leaves a record queued and Chrome is killed at the end of the wait — so a
 mismatch in the final seconds may never reach the console, and `seq` contiguity cannot see a
 missing tail. The gate is not yet wired into `ci.sh`'s heavy list. And the implementer's

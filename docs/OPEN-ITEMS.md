@@ -384,9 +384,15 @@ grep as much as anywhere; the shipped form is a bare `-rL`).
   ```bash
   CI_HEAVY=1 bash scripts/ci.sh
   ```
-- 🔧 **`web-runtime/replay-determinism-test.mjs` is not in the heavy list yet.** It passes (see
-  the results doc), but the gate can still report PASS with no replay actually played — there
-  is no engine-side positive signal of playback — so wire it in after that is closed.
+- 🔧 **`web-runtime/replay-determinism-test.mjs` is not in the heavy list yet**, though it now
+  passes for the right reasons. Its two silent-pass holes are closed (`b232df6`): the engine
+  publishes a `replay.crc_compared` counter at the comparator call site, which the gate asserts
+  `>= 2` so a boot that never entered playback cannot go green, and the frame threshold is
+  corrected from `>200` to `>1200` for the ×6 CRC cadence wasm actually compiles. Verified live
+  at `replay.crc_compared=8` over 4233 logic frames, 0 mismatches. Remaining before it belongs
+  in a release gate: it needs a couple of green runs in a row (a mid-run tail truncation is
+  invisible to `seq` contiguity by design), and concurrent sessions still collide on default
+  ports and the cache file.
 
 ---
 
