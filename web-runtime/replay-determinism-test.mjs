@@ -6,8 +6,8 @@
 // via telemetry (Recorder.cpp, ~line 1151). That check has existed for years — it was simply
 // unobservable on wasm, because the report went to a stderr the browser cannot see. So the
 // assertion here is: zero mismatch records, over a playback long enough to have compared
-// anything at all, with three independent guards against a gate that would pass by having
-// checked nothing (see the three assertScenarioSane-style checks below).
+// anything at all, with four independent guards against a gate that would pass by having
+// checked nothing (see assertSpineSane()/assertPhase2Sane() below).
 //
 // Phase 1 (record): boot a skirmish directly (`-file <map>`, no -skirmishonly needed — see
 // coverage-dump-test.mjs's own `skirmish` scenario, which this borrows MAP/waitMs from
@@ -44,8 +44,10 @@
 // window.gxUserDataState to leave 'pending' before writing the file, so it never races the
 // IDBFS mount taking over the /gxuser subtree. See web/user-data.js for that state machine.
 //
-// Phase 3 (assert): see assertPhase2Sane() below for the exact three-way guard against a false
-// pass (dropped==0 via absence of tel.dropped, seq contiguity, and playback frame count).
+// Phase 3 (assert): see assertSpineSane()/assertPhase2Sane() below for the exact four-way guard
+// against a false pass (malformed==0, dropped==0 via absence of tel.dropped, seq contiguity,
+// and frame.logic/frame.client presence + count -- the last leg exists because absence of
+// tel.dropped only proves no loss was pending, never that the pump ran at all).
 //
 // Usage:
 //   CAPGPU=1 node web-runtime/replay-determinism-test.mjs
