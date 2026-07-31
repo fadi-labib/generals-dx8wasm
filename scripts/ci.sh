@@ -65,10 +65,48 @@ grep -q gxTelemetry build/wasm-engine-release/GeneralsMD/*.js || {
 
 echo "== capture gates (real GPU) =="
 export CAPGPU=1 GX_BUILD_DIR=build/wasm-engine-release
+
+# The gates are not uniform about this. user-data-test, mp-mesh-n and replay-determinism each
+# spawn their own serve-game.mjs; options-roundtrip and touch-gadget instead expect one to be
+# ALREADY RUNNING on :8152, and nothing here ever started it. So the heavy path could only pass
+# on a box where someone happened to be serving that port by hand -- which is exactly why it had
+# never actually completed end to end. Start it here and take it down on the way out.
+CI_SERVE_PIDS=""
+trap 'for p in $CI_SERVE_PIDS; do kill "$p" 2>/dev/null || true; done' EXIT
+
+# PORT is scoped to the server command on purpose: exporting it would override the per-gate
+# defaults the self-contained harnesses rely on (user-data-test 8131, mp-mesh-n 8133).
+# Polls for readiness rather than sleeping a guessed interval -- a fixed sleep is either flaky
+# or slow, and it is the difference between a gate that fails honestly and one that fails
+# because the server had not finished binding.
+serve_on() {
+  local port="$1"
+  PORT="$port" node scripts/serve-game.mjs >"/tmp/ci-serve-$port.log" 2>&1 &
+  CI_SERVE_PIDS="$CI_SERVE_PIDS $!"
+  local _
+  for _ in $(seq 1 40); do
+    if curl -sf -o /dev/null "http://127.0.0.1:$port/"; then return 0; fi
+    sleep 0.25
+  done
+  echo "  FAIL: game server never came up on :$port"
+  return 1
+}
+
+serve_on 8152
 node web-runtime/options-roundtrip-test.mjs
 node web-runtime/touch-gadget-test.mjs
 node web-runtime/user-data-test.mjs
-node web-runtime/coverage-dump-test.mjs
+# coverage-dump is a per-scenario documentation regenerator, not a single-shot gate: MAP/EXTRA
+# are read once at server startup, so its three scenarios need three separate servers. CI
+# live-captures the cheapest one (menu, no -file) and lets the other two come from CACHE_FILE --
+# which is not a loophole, because every cached entry is re-checked against the same
+# assertScenarioSane() gate a live capture passes and carries a provenance note into the doc.
+serve_on 8190
+MENU_URL=http://127.0.0.1:8190/ SCENARIOS=menu node web-runtime/coverage-dump-test.mjs
 node web-runtime/mp-mesh-n.mjs
+# Needs the built engine above: it drives a replay and asserts on the telemetry stream,
+# including tel.dropped. Without it in this list the drop-count gate -- the thing that lets a
+# "zero records of X" claim be honest -- was only ever run by hand.
+node web-runtime/replay-determinism-test.mjs
 
 echo "ALL GREEN"

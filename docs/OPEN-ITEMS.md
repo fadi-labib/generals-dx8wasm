@@ -3,9 +3,12 @@
 Living inventory of everything **not done, not tested, or parked** as of 2026-07-31 (updated
 after the persistence + MP-hardening session, then after the telemetry-and-verification
 program — see [`RESULTS-2026-07-31-telemetry-verification-program.md`](RESULTS-2026-07-31-telemetry-verification-program.md),
-which carries the evidence and the next experiment for each item added below). Ordered by
-tier (unknown → missing → loose ends → known-rough). Each item lists where it lives and how to
-verify. Update this file as items close; it is the single source of truth for "what's left."
+which carries the evidence and the next experiment for each item added below), then after
+**Tier A** of [`close-the-backlog`](superpowers/plans/2026-07-31-close-the-backlog.md), which
+closed §4d entirely and the §4c heavy-path gap. Ordered by tier (unknown → missing → loose ends
+→ known-rough). Each item lists where it lives and how to verify. Update this file as items
+close; it is the single source of truth for "what's left" — and it drifted from the tree inside
+six hours the one time nobody did, so close items in the same commit that fixes them.
 
 **Legend:** ❌ not built · ⏸️ parked/deprioritized · ⚠️ untested (may already work or be broken) ·
 🔧 partially done · ✅ done (kept briefly for context, then removed)
@@ -374,36 +377,44 @@ cleanliness, commit authorship, SPDX headers, and two browser-free suites
 itself (`grep -rLl` combines two contradictory flags and silently inverts the result, on GNU
 grep as much as anywhere; the shipped form is a bare `-rL`).
 
-- ⚠️ **The heavy path has never been run end to end, and the workflow has never executed.**
-  `CI_HEAVY=1` (Release engine build + five real-GPU capture gates) was verified **statically
-  only**: the artifact-grep path matches `serve-game.mjs`'s real `GX_BUILD_DIR/GeneralsMD`
-  layout, and all five named gate files exist with matching `CAPGPU` guards.
-  `npm --prefix web-runtime ci` against a clean container is reasoned, not observed. **Run one
-  local `CI_HEAVY=1` pass before relying on this gate for a release**; a gate nobody has
-  watched pass must not be treated as passing.
+- ✅ **The heavy path has now run end to end** (2026-07-31, first full local pass). Running it
+  is what exposed why it never had: the gates are **not uniform** about who starts the game
+  server. `user-data-test`, `mp-mesh-n` and `replay-determinism` each spawn their own
+  `serve-game.mjs`, but `options-roundtrip` and `touch-gadget` expect one to be **already
+  running** on `:8152` — and nothing in `ci.sh` ever started it. The heavy path could therefore
+  only have passed on a box where someone happened to be serving that port by hand. `ci.sh` now
+  starts servers itself via a `serve_on()` helper that **polls for readiness** rather than
+  sleeping a guessed interval, and reaps them on `EXIT`. `coverage-dump-test` is additionally
+  pinned to its cheapest scenario (`SCENARIOS=menu`), because `MAP`/`EXTRA` are read once at
+  server startup and its three scenarios need three separate servers.
   ```bash
   CI_HEAVY=1 bash scripts/ci.sh
   ```
-- 🔧 **`web-runtime/replay-determinism-test.mjs` is not in the heavy list yet**, though it now
-  passes for the right reasons. Its two silent-pass holes are closed (`b232df6`): the engine
-  publishes a `replay.crc_compared` counter at the comparator call site, which the gate asserts
-  `>= 2` so a boot that never entered playback cannot go green, and the frame threshold is
-  corrected from `>200` to `>1200` for the ×6 CRC cadence wasm actually compiles. Verified live
-  at `replay.crc_compared=8` over 4233 logic frames, 0 mismatches. Remaining before it belongs
-  in a release gate: it needs a couple of green runs in a row (a mid-run tail truncation is
-  invisible to `seq` contiguity by design), and concurrent sessions still collide on default
-  ports and the cache file.
+  Still only **reasoned, not observed**: `.github/workflows/ci.yml` has never executed on a
+  runner, and `npm --prefix web-runtime ci` against a clean container is untested.
+- ✅ **`web-runtime/replay-determinism-test.mjs` is in the heavy list.** Its two silent-pass
+  holes were closed first (`b232df6`): the engine publishes a `replay.crc_compared` counter at
+  the comparator call site, which the gate asserts `>= 2` so a boot that never entered playback
+  cannot go green, and the frame threshold is corrected from `>200` to `>1200` for the ×6 CRC
+  cadence wasm actually compiles. Verified live at `replay.crc_compared=8` over 4233 logic
+  frames, 0 mismatches. Two caveats remain, neither blocking: it wants a couple of green runs in
+  a row (a mid-run tail truncation is invisible to `seq` contiguity by design), and concurrent
+  sessions still collide on default ports and the cache file.
 
 ---
 
-## 4d. Latent build/config defects (found by whole-program review, not yet exercised)
+## 4d. Latent build/config defects — all fixed 2026-07-31 ✅
 
-Text/config only — no code logic changed. Each is a repeat of a bug class this program has
-already been bitten by once; filed so the next person who touches these files does not
-have to rediscover the trap.
+Text/config only — no code logic changed. Each was a repeat of a bug class this program had
+already been bitten by once. **All three are now closed**; the descriptions are kept because the
+*trap* is what's worth remembering, not the fix.
 
-- ❌ **`dx8wasm_backend` misses three link flags from an include-order bug.** Engine
-  `CMakeLists.txt` does `include(cmake/dx8.cmake)` (line 71, defines `dx8wasm_backend`)
+- ✅ **`dx8wasm_backend` missed three link flags from an include-order bug** — fixed in engine
+  `9ee6df596` by giving the three flags the same explicit `target_compile_options`/
+  `target_link_options` treatment `-pthread` already had (`dx8.cmake:295-296`), rather than
+  reordering the includes, so a future reorder cannot silently break it again.
+
+  *The trap:* engine `CMakeLists.txt` does `include(cmake/dx8.cmake)` (line 71, defines `dx8wasm_backend`)
   *before* `include(cmake/emscripten.cmake)` (line 74, which calls `add_compile_options`/
   `add_link_options` for `-fwasm-exceptions`, `-sUSE_ZLIB=1`, `-sUSE_FREETYPE=1`). CMake
   snapshots a directory's compile/link-options property onto a target at the moment the
@@ -411,32 +422,31 @@ have to rediscover the trap.
   inherit them — exactly the mechanism `dx8.cmake:280-286` already documents and fixes for
   `-pthread` (added via an explicit `target_compile_options(dx8wasm_backend PRIVATE
   -pthread)`, with a comment explaining why). The other three flags were never given the
-  same explicit treatment. Unexercised today because `dx8wasm_backend`'s current sources
-  don't throw C++ exceptions or call zlib/FreeType directly, so nothing has failed to link
-  yet — but this is a latent repeat of the same trap the `-pthread` comment already warns
-  about. Fix is one `include()` reorder (move `dx8.cmake` after `emscripten.cmake`) or three
-  more explicit `target_compile_options`/`target_link_options` lines matching the
-  `-pthread` pattern.
-- ❌ **The telemetry pump sits after the context-loss early return.** The generated platform
-  seam in `engine/GeneralsX/cmake/dx8.cmake` (~line 251) does:
+  same explicit treatment. It went unexercised because `dx8wasm_backend`'s sources don't throw
+  C++ exceptions or call zlib/FreeType directly, so nothing had failed to link yet — a latent
+  repeat of the same trap the `-pthread` comment already warned about.
+- ✅ **The telemetry pump sat after the context-loss early return** — fixed in engine
+  `9ee6df596`; the pump is now hoisted above the bail-out (`dx8.cmake:256-257`) with a comment
+  saying why, so a future edit does not quietly move it back.
+
+  *The trap:* the generated platform seam in `engine/GeneralsX/cmake/dx8.cmake` (~line 251) did:
   ```
   if (s_lost) return;
   // Telemetry rides the frame boundary: ...
   dx8wasm_tel_pump();
   ```
-  So the one flush-per-frame call site that drains the ring is skipped for every frame after
-  a WebGL context loss is detected — telemetry dies at exactly the incident (`gxContextLost`)
-  most worth having records for, including whatever is still queued in the ring at the
-  moment of loss. `dx8wasm_tel_pump()` touches no GPU state (it only reads the ring and calls
-  `MAIN_THREAD_EM_ASM`/`gxTelemetry`), so hoisting it above the `if (s_lost) return;` is safe
-  and should be a one-line move.
-- ❌ **A dead `.gitignore` rule in the SDK.** `dx8wasm/.gitignore:16` still has
-  `web-runtime/_*.mjs`, left over from when the 15 harnesses now living in this repo were
-  underscore-prefixed and untracked in the SDK. Those files moved into this repo and were
-  renamed without the underscore, so the rule currently matches nothing — but it would
-  silently swallow any future `_*.mjs` file added back to the SDK's `web-runtime/`, which is
-  the exact mechanism that made four harnesses invisible to `git status` in the first place
-  earlier in this program. Delete the line.
+  So the one flush-per-frame call site that drains the ring was skipped for every frame after
+  a WebGL context loss was detected — telemetry died at exactly the incident (`gxContextLost`)
+  most worth having records for, including whatever was still queued in the ring at the moment
+  of loss. `dx8wasm_tel_pump()` touches no GPU state (it only reads the ring and calls
+  `MAIN_THREAD_EM_ASM`/`gxTelemetry`), so hoisting it was safe.
+- ✅ **A dead `.gitignore` rule in the SDK** — deleted in SDK `bc7ae37`.
+
+  *The trap:* `dx8wasm/.gitignore:16` had `web-runtime/_*.mjs`, left over from when the 15
+  harnesses now living in this repo were underscore-prefixed and untracked in the SDK. Those
+  files moved here and lost the underscore, so the rule matched nothing — but it would have
+  silently swallowed any future `_*.mjs` added back to the SDK's `web-runtime/`, which is the
+  exact mechanism that made four harnesses invisible to `git status` earlier in this program.
 
 ---
 
