@@ -79,12 +79,36 @@ trap 'for p in $CI_SERVE_PIDS; do kill "$p" 2>/dev/null || true; done' EXIT
 # Polls for readiness rather than sleeping a guessed interval -- a fixed sleep is either flaky
 # or slow, and it is the difference between a gate that fails honestly and one that fails
 # because the server had not finished binding.
+#
+# A curl success alone does not prove *our* process answered: if something was already bound
+# to the port (a leftover from an aborted run, or a second concurrent ci.sh), our
+# `node scripts/serve-game.mjs` dies immediately with EADDRINUSE (its tryListen calls
+# process.exit(1) with AUTO_PORT unset) while curl happily talks to the stale squatter. That
+# would mean silently running the capture gates against whatever build the stale server
+# happens to be serving -- possibly Debug, a stale GX_BUILD_DIR, or a pre-fix engine -- which is
+# exactly the kind of silent invalidation this whole function exists to prevent. So the PID we
+# spawned is checked FIRST on every poll, before curl: a squatter answers curl instantly, on the
+# very first iteration, which would otherwise race ahead of our own child noticing EADDRINUSE and
+# exiting (node needs a moment after fork to attempt the bind and error out). Checking the PID
+# first means a dead child is caught even when curl would have looked like success.
 serve_on() {
   local port="$1"
-  PORT="$port" node scripts/serve-game.mjs >"/tmp/ci-serve-$port.log" 2>&1 &
-  CI_SERVE_PIDS="$CI_SERVE_PIDS $!"
+  PORT="$port" node scripts/serve-game.mjs >"/tmp/ci-serve-$port.$$.log" 2>&1 &
+  local pid=$!
+  CI_SERVE_PIDS="$CI_SERVE_PIDS $pid"
+  # Give node a moment to attempt the bind and, on EADDRINUSE, exit -- measured at ~80ms on
+  # this box. Without this, the very first poll below can catch the child mid-startup (still
+  # alive) while curl already gets an instant reply from a squatter, and would wrongly declare
+  # success one iteration before the child's own failure became observable.
+  sleep 0.2
   local _
   for _ in $(seq 1 40); do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      echo "  FAIL: port $port already in use by another process; the heavy path refuses to" \
+           "run against a server it did not start (our server, pid $pid, exited immediately --" \
+           "see /tmp/ci-serve-$port.$$.log)"
+      return 1
+    fi
     if curl -sf -o /dev/null "http://127.0.0.1:$port/"; then return 0; fi
     sleep 0.25
   done
