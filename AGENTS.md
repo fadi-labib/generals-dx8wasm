@@ -12,6 +12,8 @@ Integration project: **C&C Generals: Zero Hour in the browser via the clean-room
 - **Layout**: `engine/GeneralsX/` (the GeneralsX engine submodule, `wasm-build` branch — the actual
   game tree), `web-mp/` (multiplayer JS bridge + signaling broker), `bringup/` (the standalone SDK
   harness), `cmake/`, `docs/`, `scripts/`, `PLAN.md`.
+- **Picking this up cold**: [`docs/HANDOVER-2026-08-01.md`](docs/HANDOVER-2026-08-01.md) — state,
+  build/verify commands, what's left, and the traps that have already cost time. Start there.
 - **Subsystem docs**: [`docs/STATUS.md`](docs/STATUS.md) (current state),
   [`docs/MULTIPLAYER.md`](docs/MULTIPLAYER.md), [`docs/VIDEO.md`](docs/VIDEO.md), and the dated
   `docs/RESULTS-*.md` session records.

@@ -521,6 +521,8 @@ already been bitten by once. **All three are now closed**; the descriptions are 
 | `scripts/cap-shot.mjs` | real-GPU screenshot + console capture (the `.log` also carries `[EXCEPTION] …` lines for uncaught page exceptions) |
 
 ## Related docs
+- `HANDOVER-2026-08-01.md` — read-cold handover: state, build/verify commands, what's left
+  (this file remains the authority on *what*), and the environment traps
 - `RESULTS-2026-07-31-telemetry-verification-program.md` — the lessons library (citable IDs)
   plus what the telemetry/verification program measured; carries the evidence behind §1d and §4c
 - `TELEMETRY.md` — getting numbers out of a wasm build; the clock trap behind the dead spine
