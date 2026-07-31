@@ -1083,6 +1083,21 @@ every account it knows about and still be operating as the wrong one; the field 
 is which one is marked *active*. Fix: strip the ambient variable for the command
 (`env -u <VAR> <command>`) rather than trusting account-listing output alone.
 
+**TP-17. When more than one autonomous agent has write access to a repository, the git index
+is not a mutex you control — check for peer processes before theorizing about your own.**
+Serialising your own workers against each other is insufficient, because a peer process
+outside your control can stage, commit, and push between any two of your own commands. The
+observable symptoms are indistinguishable from an agent overreaching its brief (**TP-07**):
+work appears that nobody assigned, files declared off-limits land in a commit anyway, and
+`git status` or `git log` disagree with themselves moments apart. In this program one
+session's commit swept another session's *staged* edit into its own commit alongside
+unrelated files — and that evidence was mis-diagnosed as "an agent overreached" four separate
+times before anyone thought to check for a peer. The cheap diagnostic, and the one that
+should run *first* the moment unexplained work appears, is `pgrep -af claude`: if more than
+one session is live, treat every git-state observation as a snapshot with a very short shelf
+life, not a fact — stage only the files you touch, by name, commit promptly, and re-read any
+file that may have changed underneath you before editing it.
+
 ---
 
 ## CC — Contradictions and corrections
