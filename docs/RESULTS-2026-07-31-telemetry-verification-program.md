@@ -15,6 +15,66 @@ Moving them into version control is the point of this document.
 
 ---
 
+## What the program achieved and measured
+
+The lessons below are the by-product; these are the results. Read this section as the
+report, the rest as the library.
+
+**The telemetry spine went from silently delivering nothing to 10360 records.** The port had
+a lock-free ring, producers, a pump and a JS sink, all of which "worked" in isolation, and
+the whole path delivered **zero** records under real load — the pump's rate-limit gate
+latched shut on frame one and stayed shut (**EW-01**). After the fix, one real-GPU in-game
+skirmish capture:
+
+| key | count | mean | max |
+|---|---|---|---|
+| `frame.client` | 6748 | 7.454 ms | 98.825 ms |
+| `frame.logic` | 3376 | 1.203 ms | 1675.650 ms |
+
+10360 records, `seq` contiguous 0..10359 — no gaps in the delivered stream. The same command
+had previously reported `spans=0`. (The `frame.logic` maximum is a single map-load
+first-frame outlier, not steady state.) The pump now also publishes its own loss count as a
+`tel.dropped` counter record, so a gate asserting "zero records of key X" can finally
+distinguish *X did not happen* from *X was dropped* (**TV-05**, **TV-06**).
+
+**The input wall came down, with a gate that discriminates the setting it toggles.**
+`web-runtime/options-roundtrip-test.mjs` drives Main Menu → Options → toggle → ACCEPT
+entirely through CDP-synthesized input on a real GPU, and asserts on the one settings key
+the control under test owns (`UseAlternateMouse` flipping `no`→`yes`), absent before and
+present after — not on "the file changed", which ACCEPT satisfies unconditionally by writing
+~8 unrelated keys (**TV-12**). Touch taps activate push buttons first-try; a check box still
+does not (**OQ-02**).
+
+**The D3D8 gap is now measured rather than guessed.** Three scenarios (menu, skirmish,
+campaign), all `seq`-contiguous with `malformed = 0`: **12 distinct unhandled tokens**,
+identically 12 in each, with per-scenario counts differing substantially — so the figure is
+real, not an accumulator nobody reset. **None of the five gaps the plan had guessed at**
+(second texture stage, `D3DFVF_SPECULAR`, multi-texcoord, per-stage alpha op, EXP/EXP2 fog)
+appears in the hits at all. And the headline number inverts the obvious reading: the top
+token is `D3DRS_PATCHSEGMENTS` at **40138 hits**, which the SDK should **no-op deliberately,
+not implement** — W3D smuggles a float bit-pattern through `SetRenderState` on the
+per-shader-apply path, and GeneralsX greps it out of its own logs as known noise. Second is
+`D3DRS_FILLMODE` at 19392, set unconditionally to `D3DFILL_SOLID`, already the WebGL
+default. Roughly 97% of measured hits would have sent the next SDK slice at nothing
+(**DG-09**, **DG-10**).
+
+**The replay-determinism gate passes.** `web-runtime/replay-determinism-test.mjs` records a
+skirmish, plays the `.rep` back and asserts on the telemetry stream: **zero
+`replay.crc_mismatch` records** over **4003** `frame.logic` frames, `tel.dropped` **absent**
+(so no mismatch record could have been silently dropped by the bounded ring), `seq`
+contiguous **0..9817** across 9818 records, `malformed = 0`. The simulation is deterministic
+across a full record → playback cycle, and this is the first automated divergence detector
+the port has ever had. It is one green pair, not a guarantee over time, and **OQ-06** lists
+what is still soft about the gate itself.
+
+**The integration repo now has CI.** `scripts/ci.sh` + `.github/workflows/ci.yml`:
+submodule-cleanliness, commit authorship, SPDX headers and two browser-free suites on the
+fast path; five real-GPU capture gates behind `CI_HEAVY=1`. Both fast-path guardrails were
+proven to **fire**, not merely to pass — and proving them caught a real bug in the check
+itself (**TV-10**). The heavy path has never run end to end (**OQ-07**).
+
+---
+
 ## How to use this document
 
 - **An ID is a citation handle.** `TV-09`, `EW-01`, `CC-04`. Cite them from commit
@@ -706,6 +766,20 @@ self-checking in prose: `dx8wasm/docs/ROADMAP.md:93` now says "31 smokes … eve
 CMakeLists.txt executable target except conformance, minigame, and spin_demo".
 *Evidence:* [sdk] `f9a1781`.
 
+**TV-23. A harness whose request helper has no reject and no timeout can exit 0 with no
+assertion having executed — and a CI runner scores that green.**
+`scripts/cdp-session.mjs` builds `send()` as `new Promise((res) => …)` with no `reject` and
+no timer. If Chrome or the socket dies, every later send hangs forever, the `finally`
+teardown never runs, and once node has no handles left it **exits 0**. The trigger is not
+hypothetical: the replay harness defaults to fixed ports (8196/8197) and a fixed cache path,
+`scripts/serve-game.mjs` `process.exit(1)`s on `EADDRINUSE` unless `AUTO_PORT` is set (which
+the harness never sets), and the harness then `sleep`s, ignores the child's exit status, and
+never prints or asserts the server lines it collected. So a port collision becomes a run
+against nothing. Two early-exit boots on this program were exactly that, and the flake was
+recorded only in a workspace report — nothing a CI operator would read. A long-running
+harness needs per-request timeouts and an explicit liveness check on the server it spawned.
+See **OQ-06**.
+
 ---
 
 ## AP — Asset pipeline
@@ -1027,10 +1101,11 @@ grep, so we're fine".
 
 **CC-14. The replay-determinism playback covered roughly 6 CRC comparisons, not 40.**
 *Believed (in the task report and in the program ledger's own closing line):* playback
-reached 4066 logic frames, "i.e. >40 CRC intervals against a 200-frame minimum".
-*Actually:* this build multiplies the CRC interval by 6 under `__EMSCRIPTEN__`
-(`GeneralsMD/…/GameLogic.cpp:3856`), so comparisons occur every **600** logic frames.
-4066 frames is therefore about **6** comparisons. *Settled by:* reading the cadence the
+reached 4066 logic frames (4003 in the final verifying run), "i.e. >40 CRC intervals against
+a 200-frame minimum". *Actually:* this build multiplies the CRC interval by 6 under
+`__EMSCRIPTEN__` (`GeneralsMD/…/GameLogic.cpp:3856`), so comparisons occur every **600**
+logic frames. Four thousand frames is therefore about **6–7** comparisons, and the correct
+threshold for "past two intervals" is >1200, not >200. *Settled by:* reading the cadence the
 build actually compiles rather than the stock 100-frame interval the assertion's arithmetic
 assumed. This is the ledger being wrong, not merely the digest — see **EI-07**, and
 **OQ-06** for the gate's live status.
@@ -1084,19 +1159,27 @@ archive to MP3 while keeping the original `.wav` filenames — relying on FFmpeg
 content-sniffing — and confirm a skirmish still loads and plays audio, before committing to
 a full repacker.
 
-**OQ-06. The replay-determinism gate is not yet trustworthy, as of this document.**
-It passes: one live run reached 4066 logic frames of playback with zero
-`replay.crc_mismatch` records, `tel.dropped === undefined`, contiguous `seq`, `malformed
-=== 0`, and the injector's own byte-count assertion firing positively — the assertion whose
-silence had localised the earlier plumbing failure (**EW-17**, **TV-19**). But a review
-found it **can report PASS with no replay played at all**: `frame.logic` ticks whether or
-not a game is in progress, and `Core/GameEngine/Source/Common/ReplaySimulation.cpp:73`
-discards `TheRecorder->playbackFile()`'s return value, so a failed playback is
-indistinguishable from a successful one to the harness. A fix round is in progress and its
-outcome is not recorded here. Also unresolved by that fix: the comparison count is ~6, not
-40 (**CC-14**), so the "≥ 2 CRC intervals" reasoning behind the >200-frame assertion needs
-redoing against the 600-frame cadence. And the standing caveat from the implementer holds
-regardless: this is **one** green record→playback pair, not a guarantee over time.
+**OQ-06. The replay-determinism gate passes; three things about the gate itself are still
+soft.** The result is real and verified live (see the results section above): 4003
+`frame.logic` frames of playback, zero `replay.crc_mismatch` records, `tel.dropped`
+absent, `seq` contiguous 0..9817 across 9818 records, `malformed = 0`, and the injector's own
+byte-count assertion firing positively — the assertion whose silence had localised the
+earlier plumbing failure (**EW-17**, **TV-19**). The harness needed no changes for that run;
+the `var Module` clobber fix (**TV-19**) is now confirmed against a real boot rather than a
+synthetic reproduction. What remains open is the gate's ability to be *wrong in the passing
+direction*: (a) there is **no engine-side positive signal of playback** — `replay.crc_mismatch`
+is the only `dx8wasm_tel_log` call site in the engine, `frame.logic` ticks on the shell/menu
+map too, and `Core/GameEngine/Source/Common/ReplaySimulation.cpp:73` discards
+`TheRecorder->playbackFile()`'s return value, so a boot that never entered playback still
+satisfies the frame guards with zero comparisons; closing it needs one new emit
+(`replay.playback_started`, or a count of comparisons performed) asserted `> 0`. (b) The
+comparison count is ~6, not 40 (**CC-14**), so the ">200 frames = past two CRC intervals"
+reasoning needs redoing against the 600-frame cadence. (c) The harness can exit 0 with no
+assertion executed on a port collision (**TV-23**). Tail truncation is also undetectable by
+design — the drain leaves a record queued and Chrome is killed at the end of the wait — so a
+mismatch in the final seconds may never reach the console, and `seq` contiguity cannot see a
+missing tail. The gate is not yet wired into `ci.sh`'s heavy list. And the implementer's
+standing caveat holds: this is **one** green record→playback pair, not a guarantee over time.
 
 **OQ-07. The heavy CI gate has never been demonstrated green.**
 `CI_HEAVY=1` was verified statically (the artifact-grep path matches `serve-game.mjs`'s
