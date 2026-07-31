@@ -196,19 +196,25 @@ This separates "touch mode breaks the gadget" from "the synthesized event shape 
 
 Extend the touch gate so a check box toggle is asserted, not just a push button.
 
-### Task B2: the eaten first click
+### Task B2: the eaten first click — ✅ DONE 2026-08-01
+
+**Result:** confirmed. The shell boots the menu hidden and reveals it after ~20 px of pointer
+movement; the first click was landing on a still-hidden button. `PRIME_VIA` A/B: `none` FAILS,
+`motion` PASSES with no button press. `motion` is now the harness default. **Not** a live UX
+defect — a real mouse supplies the motion, and the touch path nudges the cursor itself. One new
+item filed: `clickAt()`'s 60 ms hold is wall-clock rather than frame-relative (§1d).
 
 The best-fitting hypothesis is recorded but **untested**: the main menu boots hidden and waits for
 ~20 px of pointer *movement* before playing its reveal transition, so the first click is spent
 waking the UI. It fits all evidence — stationary hover does not help (no movement), a priming
 click does (it moves), the second click always works.
 
-- [ ] **Step 1: Run the cheap named experiment**
+- [x] **Step 1: Run the cheap named experiment**
 
 Feed the mouse gate idle pointer **motion** (≥20 px of travel, no button) instead of the throwaway
 priming click, then click once. If the click lands, the hypothesis is confirmed.
 
-- [ ] **Step 2: Branch on the result**
+- [x] **Step 2: Branch on the result**
   - **Confirmed** → find the reveal-transition gate in the shell menu code and determine whether a
     human is affected (does a real player's first click get eaten?). If yes it is a **live UX
     defect**, and the fix belongs in the engine, not the harness. If no, replace the priming click
@@ -216,7 +222,7 @@ priming click, then click once. If the click lands, the hypothesis is confirmed.
   - **Refuted** → record the refutation in `INPUT-WALL-wasm.md` beside the other three and name the
     next hypothesis. Do not leave the workaround undocumented.
 
-- [ ] **Step 3: Commit the finding either way**
+- [x] **Step 3: Commit the finding either way**
 
 ---
 

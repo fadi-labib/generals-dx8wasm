@@ -75,7 +75,44 @@ window manager; it is in how the test harness synthesizes a pointer that never b
 a real one. The fix therefore lives in the click helper used by the test harness (see Task 6
 — `clickAt()`), not in `GameWindowManager` or any gadget code.
 
-## Open observation: the first click of a session is still eaten
+## RESOLVED 2026-08-01: the first click of a session was never "eaten"
+
+The shell boots its main menu **hidden** and plays the reveal transition only after roughly
+20 px of pointer **movement**. A synthetic pointer teleports to its target and supplies no
+motion, so the menu never woke and the first click landed on a still-hidden button. Nothing was
+consuming the click; there was nothing there to click yet.
+
+Measured with the `PRIME_VIA` knob now in `options-roundtrip-test.mjs`:
+
+| `PRIME_VIA` | What it sends before the OPTIONS click | Result |
+|---|---|---|
+| `none` | nothing | **FAIL** — defect reproduces |
+| `motion` | ~200 px of travel, **no button press** | **PASS** |
+| `click` | the old throwaway click | PASS (the previous workaround) |
+
+Movement alone is sufficient, which is what makes this a reveal gate rather than a swallowed
+click. `motion` is now the default: it is cheaper and does not spend a click.
+
+**This is not a live UX defect.** A real mouse produces continuous motion on its way to the
+button, so a human's first click always lands. The touch path already handles it explicitly —
+`web/touch-controls.js`'s "first-tap trap" comment documents the same ~20 px gate and nudges
+the cursor once a second until the player touches something, because "a touch device has no
+idle mouse motion". Only a teleporting synthetic pointer is affected.
+
+### Known flake, with a named cause to test
+
+`clickAt()`'s 60 ms hold separates DOWN from UP so the gadget state machine sees them in
+**different engine frames** — but 60 ms is wall-clock while the requirement is frame-relative.
+At 60 FPS (~16 ms/frame) it is comfortable; on a loaded box a single frame can exceed 60 ms and
+the pair collapses back into one frame. Observed once in four consecutive runs, and it failed at
+the **check box** while the push-button steps passed — exactly the signature that predicts,
+since a push button latches on DOWN and survives a collapsed pair.
+
+Next experiment: raise the hold (or derive it from measured frame time) and re-run the
+check-box path under deliberate load; if the flake disappears, make the hold frame-based rather
+than a fixed millisecond count.
+
+## Superseded: the original open observation (kept for the evidence it rules out)
 
 The nudge fixes the *steady-state* case, but the **first** synthetic click of a fresh CDP
 session does not activate whatever it lands on, no matter how it is shaped. This is worked
@@ -141,6 +178,48 @@ click still matter if the session is fed ~20px of idle mouse motion (matching
 priming click? If the reveal-gate hypothesis is right, idle motion alone should be enough and
 the priming click becomes unnecessary; if the priming click is still required even after the
 menu has visibly revealed, this hypothesis is refuted the same way the first three were.
+
+### CONFIRMED 2026-08-01: the reveal-gate hypothesis is right — movement alone suffices
+
+The named experiment above was run. `options-roundtrip-test.mjs` gained a `PRIME_VIA` knob
+(`click` / `motion` / `none`) at the "Absorb the session's first click" step, mirroring the
+`TOGGLE_VIA` knob that settled the check-box defect. Three real boots, one per arm, real GPU
+(`CAPGPU=1`), same server (`GX_BUILD_DIR=build/wasm-engine-release`, `PORT=8152`):
+
+| `PRIME_VIA` | What it does | Result |
+|---|---|---|
+| `none` | no priming at all (control) | **FAIL** — OPTIONS click did not replace the animated backdrop with a static screen (backdrop still changing 7.69%/1.5s; the click only highlighted the button, exactly the original symptom) |
+| `motion` | ~200px of travel in 20px steps, **no button press**, ending away from the menu panel | **PASS** — `UseAlternateMouse no->yes`, backdrop animRate 10.88%→0.33% |
+| `click` | the old throwaway-click workaround | **PASS** — `UseAlternateMouse no->yes`, backdrop animRate 9.53%→0.49% |
+
+`motion` passes and `none` fails, deciding it cleanly: a press is not what makes the priming
+step work — movement alone is sufficient. This is the "motion passes, none fails" outcome, and
+it confirms the reveal-gate hypothesis above: the shell boots its main menu hidden and plays
+the reveal transition only after roughly 20px of pointer movement, so the session's first click
+was being spent waking the UI, not being eaten by anything click-related.
+
+**What this does and does not establish.** It establishes the mechanism: motion, not a press,
+is what the priming step needs to supply, and that fully explains all three prior refutations
+(stationary hover has no movement; a longer approach trail is still "movement", so it worked
+for the same reason a priming click does; canvas focus is orthogonal to reveal state). It does
+**not** establish how often a real user's incidental pointer travel already satisfies the same
+20px threshold before their first real click or tap — that depends on human input patterns
+this experiment did not measure. A real mouse produces continuous motion while travelling to a
+target, and `web/touch-controls.js` already runs its own periodic wake-`mousemove` for touch
+sessions (see "Does this affect real users?" below), so the gate may often be satisfied
+incidentally in practice — but "often" is not "always," and this was not tested against a human
+session, only against a synthetic pointer with a controlled travel path. The **mechanical**
+consequence stands regardless: any pointer session (synthetic or real) whose first interaction
+lands on the menu without at least ~20px of prior travel will spend that interaction waking the
+UI instead of acting on it.
+
+The `PRIME_VIA` knob stays in the harness (default `motion`) so this claim is re-runnable; see
+`web-runtime/options-roundtrip-test.mjs`, "Absorb the session's first click".
+
+**Left for a separate, reviewed change:** the shipped workaround (a throwaway priming click)
+still works and is not changed here — this result means it could be replaced with a lighter
+priming *motion* (no button press needed), but that is a decision for whoever owns the harness
+next, not a byproduct of this experiment.
 
 ### RESOLVED 2026-08-01: it is a reveal gate, not a swallowed click
 

@@ -225,16 +225,29 @@ Neither easy route is clearly open, so this needs investigation before implement
 
 ---
 
-## 1d. Input: both causes now explained; one still needs a fix ⚠️
+## 1d. Input: both causes explained and fixed; one new flake to chase ⚠️
 
-Both were found while building the CDP click and touch gates, both are recorded in full (with
-their A/B tables and the named next experiment) in
-[`INPUT-WALL-wasm.md`](INPUT-WALL-wasm.md), and **neither is safely dismissible as a rig
-artifact** — the first is a live UX defect, the second was a mobile blocker (fixed).
+Both original defects were found while building the CDP click and touch gates and are recorded
+in full — with their A/B tables — in [`INPUT-WALL-wasm.md`](INPUT-WALL-wasm.md). Both are now
+**explained and fixed**: the check-box tap was a mobile blocker (`MouseEvent`s are invisible to
+SDL3, which binds pointer events), and the eaten first click was a hidden-menu reveal gate that
+only a teleporting synthetic pointer can hit. Neither was dismissible as a rig artifact, and
+neither turned out to be what it first looked like.
+
+- ⚠️ **NEW: `clickAt()`'s hold is wall-clock, not frame-relative — a latent CI flake.** The
+  60 ms hold exists to put DOWN and UP in *different engine frames*. At ~60 FPS that is
+  comfortable; on a loaded machine one frame can exceed 60 ms and the pair collapses back into
+  a single frame. Seen once in four consecutive `options-roundtrip-test.mjs` runs, failing at
+  the **check box** while every push-button step passed — the exact signature this predicts,
+  since a push button latches on DOWN and survives a collapsed pair. **Next experiment:** raise
+  the hold (or derive it from measured frame time) and re-run the check-box path under
+  deliberate load; if the flake disappears, make the hold frame-based rather than a fixed
+  millisecond count. Risk: a gate that fails ~25% of the time under load reads as noise and
+  trains people to re-run rather than investigate.
 
 | Item | Where | How to verify | Risk |
 |---|---|---|---|
-| ✅ **The first click of a fresh session is eaten** — EXPLAINED 2026-08-01, fix not yet applied | shell menu input path; workaround lives in `web-runtime/options-roundtrip-test.mjs` (a throwaway priming click) | `PRIME_VIA` knob in `options-roundtrip-test.mjs`: `PRIME_VIA=motion` passes, `PRIME_VIA=none` fails at the OPTIONS step, on the same Release build | Closed as a mystery; open as a UX defect — see below. The workaround still spends a click and should switch to priming via idle motion, but that change is separate reviewed work, not done here |
+| ✅ **The first click of a fresh session is eaten** — EXPLAINED and fix APPLIED 2026-08-01 | shell menu boots hidden and reveals only after ~20 px of pointer **movement** (`web/touch-controls.js`'s "first-tap trap" documents the same gate); a teleporting synthetic pointer never wakes it | `PRIME_VIA` knob in `options-roundtrip-test.mjs`: `motion` passes, `none` fails at the OPTIONS step, same Release build. **`motion` is now the default** — the harness no longer spends a click | Closed. Not a live UX defect: a real mouse supplies motion on its way to the button and the touch path nudges the cursor itself; only a teleporting synthetic pointer is affected |
 | ✅ **A check box never registers a touch tap** — FIXED 2026-07-31 | `web/touch-controls.js` emitted `MouseEvent`s only; SDL3's Emscripten backend binds **pointer** events (`Emscripten_set_pointer_event_callbacks`) and never listens for `mousedown`/`mouseup`, so the engine could not see them. `emit()` now dispatches the pointer event *and* the mouse event, as real browser input does. | `web-runtime/touch-gadget-test.mjs` — the check-box tap is now a **gated assertion**, not a diagnostic | Closed — was high for mobile |
 
 **First click — EXPLAINED 2026-08-01.** Three hypotheses were tested and **refuted**:

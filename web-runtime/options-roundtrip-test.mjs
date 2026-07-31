@@ -33,10 +33,13 @@ const OPTIONS_BUTTON = { x: 1029, y: 301 };  // main menu: "OPTIONS" row
 const TOGGLE         = { x: 266, y: 372 };   // Options screen: "Alternate Mouse Setup" check box
 const BACK_BUTTON    = { x: 625, y: 645 };   // Options screen: "ACCEPT" (saves + returns to menu)
 
-// The first synthetic click of a fresh CDP session is consumed wherever it lands; a
-// throwaway click absorbs it so the OPTIONS click below is click #2. The cause is not yet
-// known — hover-frame count and canvas focus were both tested and ruled out; see
-// docs/INPUT-WALL-wasm.md, "The first click of a session". Because the shell's own window
+// The shell boots its main menu HIDDEN and reveals it only after ~20px of pointer MOVEMENT,
+// so a teleporting synthetic pointer never wakes it and the session's first click lands on a
+// still-hidden button. Cause established 2026-08-01 via the PRIME_VIA A/B in step 3 (motion
+// alone, with no button press, is sufficient) — see docs/INPUT-WALL-wasm.md. Not a live UX
+// defect: a real mouse supplies that motion on its way to the button, and the touch path nudges
+// the cursor itself. PRIME_POINT is where the legacy PRIME_VIA=click variant clicks and where
+// the motion sweep begins. Because the shell's own window
 // covers the whole canvas there is no point that is provably not a gadget, so instead of
 // trusting the coordinate, step 3 below *asserts* this click activated nothing. Bottom-left
 // backdrop: away from the menu panel (x > 850) and from the #mpbar DOM overlay (top right,
@@ -184,22 +187,31 @@ async function main() {
       const STATIC_MAX = menuRate / 3;   // "no longer the animated backdrop"
 
       // ---- 3. Absorb the session's first click ----------------------------------------
-      // RESOLVED 2026-08-01: the session's first click was never "eaten" by click handling. The
-      // shell boots its main menu HIDDEN and plays the reveal transition only after ~20px of
-      // pointer MOVEMENT (web/touch-controls.js documents the same gate in its "first-tap trap"
-      // comment, and works around it by nudging the cursor until the player touches something).
-      // A synthetic pointer teleports, supplies no motion, and so never wakes the menu — the
-      // first click landed on a still-hidden button.
+      // CONFIRMED 2026-08-01: the session's first click was never "eaten" by click handling.
+      // The shell boots its main menu HIDDEN and plays the reveal transition only after ~20px
+      // of pointer MOVEMENT (web/touch-controls.js documents the same gate in its "first-tap
+      // trap" comment, and works around it by nudging the cursor until the player touches
+      // something). A synthetic pointer teleports, supplies no motion, and so never wakes the
+      // menu — the first click landed on a still-hidden button.
       //
-      // Measured here, which is why `motion` is now the default: PRIME_VIA=none FAILS at the
-      // OPTIONS step (defect reproduces), PRIME_VIA=motion PASSES with no button press at all.
-      // Movement alone is sufficient, so the harness no longer spends a whole click on it.
-      //   PRIME_VIA=click -> the old workaround, kept so the A/B stays re-runnable.
+      // This is the fourth hypothesis from docs/INPUT-WALL-wasm.md, and the first to survive a
+      // real test: three real boots on the real GPU (CAPGPU=1), one per arm —
+      //   PRIME_VIA=none   -> FAIL at the OPTIONS-open assertion (defect reproduces, no priming)
+      //   PRIME_VIA=motion -> PASS (~200px of travel in 20px steps, no button press at all)
+      //   PRIME_VIA=click  -> PASS (the old workaround, kept so the A/B stays re-runnable)
+      // Movement alone is sufficient to wake the menu; a press is not part of what's needed.
+      // `motion` is now the default so the harness spends motion, not a whole throwaway click.
+      //
+      // Consequence beyond this rig: a real pointer's first tap or click on a freshly-loaded
+      // page is, mechanically, spent waking the UI rather than acting on it — the same gate a
+      // human hits, not merely this harness's synthetic one. Whether that is masked in practice
+      // depends on how much incidental pointer travel precedes the first real click/tap in
+      // typical use (real mouse hardware supplies a continuous motion trail while travelling to
+      // a target, and web/touch-controls.js already runs its own periodic wake-mousemove for
+      // touch sessions) — that incidental-coverage question was not tested here and should not
+      // be assumed either way before someone checks it against a human session.
       //   PRIME_VIA=none  -> control; expected to FAIL. If it ever PASSES the reveal gate is
       //                      gone and this step can be deleted outright.
-      // Not a live UX defect: a real mouse produces continuous motion on its way to the button,
-      // and the touch path supplies its own wake motion. Only a teleporting synthetic pointer
-      // hits it.
       const primeVia = process.env.PRIME_VIA || 'motion';
       if (primeVia === 'click') {
         await clickAt(send, sessionId, PRIME_POINT.x, PRIME_POINT.y);
