@@ -37,7 +37,10 @@ const gapDocPath = join(repo, 'docs', 'D3D8-MEASURED-GAP.md');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-if (!process.env.CAPGPU && !process.env.GX_ALLOW_SWIFTSHADER) {
+// REGEN_ONLY boots nothing (see main()), so the GPU-vs-SwiftShader concern this gate exists
+// for does not apply — skip it rather than forcing a no-op CAPGPU=1 on a doc-only rebuild.
+if (!process.env.CAPGPU && !process.env.GX_ALLOW_SWIFTSHADER &&
+    !/^(1|true|yes|on)$/i.test(process.env.REGEN_ONLY || '')) {
   console.error('coverage-dump-test.mjs: refusing to run without CAPGPU=1 — SwiftShader ' +
     'hides render-path bugs and would change which D3D8 tokens actually get exercised. ' +
     'Set GX_ALLOW_SWIFTSHADER=1 to override deliberately.');
@@ -192,6 +195,35 @@ function buildWorklist(results, nameTable) {
   return `| key | name | total hits | by scenario |\n|---|---|---|---|\n${rows.join('\n')}\n`;
 }
 
+// Several measured tokens have no entry in d3d8.h at all — that d3d8.h is a clean-room,
+// partial reimplementation, so a token the game actively sets can legitimately be absent
+// from it. This is itself a result (the SDK's header is missing names for tokens the game
+// exercises), not a gap in this measurement's own work, so it gets its own section rather
+// than being buried in three per-scenario tables.
+//
+// Deliberately does NOT attempt to name these from memory or from the LGPL-2.1 Wine-derived
+// d3d8types.h/d3d9types.h vendored at
+// ~/projects/personal/Generals-Mac-iOS-iPad/references/fadi-labib-dxvk/include/native/directx/
+// (that tree's own top-level LICENSE is zlib, but those two specific header files carry their
+// own LGPL-2.1 notice, and project convention — see the dxvk-ff-reference note — is "never
+// paste wined3d"). A permissively-licensed vendored source could close this; none is
+// available in this repo pair today, so the values below are reported unnamed, in hex and
+// decimal so a reader can check them against a real D3D8 reference themselves.
+function unnamedTokenSummary(results, nameTable) {
+  const seen = new Map(); // key -> { kind, hex, value }
+  for (const r of results) {
+    for (const k of Object.keys(r.unhandled)) {
+      const d = describeKey(k, nameTable);
+      if (d && d.names.length === 0) seen.set(k, d);
+    }
+  }
+  if (seen.size === 0) return '_Every unhandled token measured this pass has a name in `d3d8.h`._\n';
+  const rows = [...seen.values()]
+    .sort((a, b) => a.kind.localeCompare(b.kind) || a.value - b.value)
+    .map((d) => `| ${d.kind} | 0x${d.hex} | ${d.value} |`);
+  return `| kind | hex | decimal |\n|---|---|---|\n${rows.join('\n')}\n`;
+}
+
 function provenanceLine(r) {
   if (!r) return '';
   if (r.source === 'cached') {
@@ -242,6 +274,19 @@ reused from an earlier one (with that capture's own timestamp) — never a hand-
    undercount by up to ~1s of activity. This is immaterial to "which tokens does the game
    hit" but means the counts are a floor, not an exact total.
 
+## Tokens with no name in \`d3d8.h\`
+
+d3d8.h is this SDK's own clean-room, partial reimplementation of the D3D8 API surface — it
+only names the tokens the SDK has occasion to reference, so a token the game actively sets
+can legitimately have no entry in it. That absence is itself a measured finding, not a gap
+in this measurement: it means the SDK's header is missing names for values the game hits
+often enough to matter (see the per-scenario tables below; \`rstate.000000a4\` is the single
+most-hit unhandled token in every scenario captured so far). Reported in hex and decimal so
+a reader can check them against a real D3D8 reference; no name is guessed here (see the
+comment above \`unnamedTokenSummary\` in this file for why a nearby LGPL-licensed reference
+was deliberately not used).
+
+${unnamedTokenSummary(results, nameTable)}
 ## Scenario 1: shell menu (2D/UI path)
 
 `;
@@ -290,20 +335,30 @@ function loadCache() {
   }
 }
 
-async function main() {
-  const scenarios = SCENARIOS.filter((s) => wanted.has(s.name));
-  assert.ok(scenarios.length > 0, `no scenarios selected (SCENARIOS=${process.env.SCENARIOS})`);
+// REGEN_ONLY=1: rebuild docs/D3D8-MEASURED-GAP.md purely from CACHE_FILE, booting nothing.
+// Useful after editing the doc-generation logic itself (e.g. a new summary section) when
+// every scenario already has a trustworthy cached live-capture and re-booting the game would
+// just burn budget for the same numbers.
+const regenOnly = /^(1|true|yes|on)$/i.test(process.env.REGEN_ONLY || '');
 
+async function main() {
   const headerSrc = readFileSync(d3d8HeaderPath, 'utf8');
   const nameTable = loadTokenNames(headerSrc);
-
   const cache = loadCache();
   const freshResults = [];
-  for (const s of scenarios) {
-    const r = await runScenario(s.name, s.url, s.waitMs);
-    freshResults.push(r);
-    cache[s.name] = { ...r, source: 'live-capture', capturedAt: new Date().toISOString(),
-      provenanceNote: `${cacheFilePath} (this session's own live capture)` };
+
+  if (regenOnly) {
+    assert.ok(cacheEnabled, 'REGEN_ONLY=1 requires the cache (NO_CACHE=1 was also set)');
+    assert.ok(Object.keys(cache).length > 0, `REGEN_ONLY=1 but ${cacheFilePath} has no entries to regenerate from`);
+  } else {
+    const scenarios = SCENARIOS.filter((s) => wanted.has(s.name));
+    assert.ok(scenarios.length > 0, `no scenarios selected (SCENARIOS=${process.env.SCENARIOS})`);
+    for (const s of scenarios) {
+      const r = await runScenario(s.name, s.url, s.waitMs);
+      freshResults.push(r);
+      cache[s.name] = { ...r, source: 'live-capture', capturedAt: new Date().toISOString(),
+        provenanceNote: `${cacheFilePath} (this session's own live capture)` };
+    }
   }
 
   if (cacheEnabled) {

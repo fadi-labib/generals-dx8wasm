@@ -8,7 +8,7 @@ exercises. `web-runtime/coverage-dump-test.mjs` boots three scenarios, reads the
 token the SDK does not implement that the game actually asked for, with an occurrence
 count. Re-run it to regenerate this file — it is not a one-shot transcript.
 
-Generated 2026-07-31T08:50:01.449Z. Live-captured this pass: campaign. Reused from an earlier live capture, not re-run this pass: menu, skirmish.
+Generated 2026-07-31T08:55:33.810Z. Live-captured this pass: (none). Reused from an earlier live capture, not re-run this pass: menu, skirmish, campaign.
 
 Each scenario section below is either a fresh capture from this run, or explicitly marked as
 reused from an earlier one (with that capture's own timestamp) — never a hand-pasted number.
@@ -29,16 +29,41 @@ reused from an earlier one (with that capture's own timestamp) — never a hand-
    undercount by up to ~1s of activity. This is immaterial to "which tokens does the game
    hit" but means the counts are a floor, not an exact total.
 
+## Tokens with no name in `d3d8.h`
+
+d3d8.h is this SDK's own clean-room, partial reimplementation of the D3D8 API surface — it
+only names the tokens the SDK has occasion to reference, so a token the game actively sets
+can legitimately have no entry in it. That absence is itself a measured finding, not a gap
+in this measurement: it means the SDK's header is missing names for values the game hits
+often enough to matter (see the per-scenario tables below; `rstate.000000a4` is the single
+most-hit unhandled token in every scenario captured so far). Reported in hex and decimal so
+a reader can check them against a real D3D8 reference; no name is guessed here (see the
+comment above `unnamedTokenSummary` in this file for why a nearby LGPL-licensed reference
+was deliberately not used).
+
+| kind | hex | decimal |
+|---|---|---|
+| rstate | 0x00000030 | 48 |
+| rstate | 0x00000099 | 153 |
+| rstate | 0x000000a4 | 164 |
+| tsstate | 0x00000007 | 7 |
+| tsstate | 0x00000008 | 8 |
+| tsstate | 0x00000009 | 9 |
+| tsstate | 0x0000000a | 10 |
+| tsstate | 0x00000015 | 21 |
+| tsstate | 0x00000016 | 22 |
+| tsstate | 0x00000017 | 23 |
+
 ## Scenario 1: shell menu (2D/UI path)
 
-_(reused from a prior live capture at 2026-07-31T00:56:46.478Z (fs.stat mtime of /tmp/coverage-menu.txt), not re-run this pass — see /tmp/coverage-menu.txt (transcribed from a prior agents real run in this same task; not re-run this session to conserve the 3-run budget))_
+_(reused from a prior live capture at 2026-07-31T08:52:28.482Z, not re-run this pass — see /tmp/coverage-dump-cache.json (this session's own live capture))_
 
-records=9436, seq 0..9435 (contiguous: true), malformed=0, distinct unhandled tokens=12
+records=8846, seq 0..8845 (contiguous: true), malformed=0, distinct unhandled tokens=12
 
 | key | count | name |
 |---|---|---|
-| `d3d8.unhandled.rstate.000000a4` | 9194 | *(no name in d3d8.h — unnamed token)* |
-| `d3d8.unhandled.rstate.00000008` | 4597 | D3DRS_FILLMODE |
+| `d3d8.unhandled.rstate.000000a4` | 8630 | *(no name in d3d8.h — unnamed token)* |
+| `d3d8.unhandled.rstate.00000008` | 4315 | D3DRS_FILLMODE |
 | `d3d8.unhandled.rstate.00000099` | 2 | *(no name in d3d8.h — unnamed token)* |
 | `d3d8.unhandled.rstate.00000030` | 2 | *(no name in d3d8.h — unnamed token)* |
 | `d3d8.unhandled.rstate.00000092` | 2 | D3DRS_SPECULARMATERIALSOURCE |
@@ -73,6 +98,8 @@ records=10798, seq 0..10797 (contiguous: true), malformed=0, distinct unhandled 
 
 ## Scenario 3: campaign, USA01 -campaign (~90s+: scripted cameras, cinematics-adjacent paths)
 
+_(reused from a prior live capture at 2026-07-31T08:50:01.447Z, not re-run this pass — see /tmp/coverage-dump-cache.json (this session's own live capture))_
+
 records=16830, seq 0..16829 (contiguous: true), malformed=0, distinct unhandled tokens=12
 
 | key | count | name |
@@ -96,8 +123,8 @@ Aggregated across every scenario that ran this pass, sorted by total occurrence 
 
 | key | name | total hits | by scenario |
 |---|---|---|---|
-| `d3d8.unhandled.rstate.000000a4` | *(unnamed token)* | 40702 | menu:9194, skirmish:6863, campaign:24645 |
-| `d3d8.unhandled.rstate.00000008` | D3DRS_FILLMODE | 19674 | menu:4597, skirmish:6862, campaign:8215 |
+| `d3d8.unhandled.rstate.000000a4` | *(unnamed token)* | 40138 | menu:8630, skirmish:6863, campaign:24645 |
+| `d3d8.unhandled.rstate.00000008` | D3DRS_FILLMODE | 19392 | menu:4315, skirmish:6862, campaign:8215 |
 | `d3d8.unhandled.rstate.00000099` | *(unnamed token)* | 6 | menu:2, skirmish:2, campaign:2 |
 | `d3d8.unhandled.rstate.00000030` | *(unnamed token)* | 6 | menu:2, skirmish:2, campaign:2 |
 | `d3d8.unhandled.rstate.00000092` | D3DRS_SPECULARMATERIALSOURCE | 6 | menu:2, skirmish:2, campaign:2 |
