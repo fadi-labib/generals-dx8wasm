@@ -57,10 +57,22 @@ echo "work   : $WORK"
 echo "output : $OUT   (symlink mirror; only re-encoded archives are real files)"
 
 # Mirror the install as symlinks. Only archives we rewrite become real files.
-rm -rf "$OUT"; mkdir -p "$OUT/ZH_Generals"
-for f in "$DATA"/*.big;              do [ -e "$f" ] && ln -sf "$f" "$OUT/$(basename "$f")"; done
-for f in "$DATA"/ZH_Generals/*.big;  do [ -e "$f" ] && ln -sf "$f" "$OUT/ZH_Generals/$(basename "$f")"; done
-[ -d "$DATA/Data" ] && ln -sfn "$DATA/Data" "$OUT/Data"
+#
+# Idempotent on purpose: a real file already in $OUT is output from an earlier pass and is
+# PRESERVED. The first version of this rebuilt the mirror with `rm -rf "$OUT"` every run, so
+# `TEXTURES=1` followed by `AUDIO=1` silently discarded the texture archives — the two halves
+# could not compose, and the second run looked like it had succeeded. Use FRESH=1 to force a
+# clean mirror.
+[ "${FRESH:-0}" = 1 ] && rm -rf "$OUT"
+mkdir -p "$OUT/ZH_Generals"
+link_if_absent() {  # <source> <dest>
+  # -L catches symlinks too, so an existing link is refreshed but a real file is never clobbered.
+  if [ -f "$2" ] && [ ! -L "$2" ]; then return 0; fi
+  ln -sf "$1" "$2"
+}
+for f in "$DATA"/*.big;              do [ -e "$f" ] && link_if_absent "$f" "$OUT/$(basename "$f")"; done
+for f in "$DATA"/ZH_Generals/*.big;  do [ -e "$f" ] && link_if_absent "$f" "$OUT/ZH_Generals/$(basename "$f")"; done
+[ -d "$DATA/Data" ] && [ ! -e "$OUT/Data" ] && ln -sfn "$DATA/Data" "$OUT/Data"
 
 # rewrite_archive <src.big> <dest-relative-path> <kind>
 #   kind=audio    every .wav becomes MP3 bytes, name unchanged
