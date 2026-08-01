@@ -60,6 +60,15 @@ reduce size is optimising the wrong thing by three orders of magnitude.
 
 Together: **2.1 GB → ~1.2 GB (−44%)**, using only formats the shipped engine already handles.
 
+> ### ⚠️ Correction, measured 2026-08-01 — the `.wav` mechanism above is wrong
+>
+> The table's WAV row assumes the 818 MB is **raw PCM**. It mostly is not: it is **already
+> ADPCM-compressed**, and the "→ ~100 MB / saves 720 MB" figure is only reachable at a bitrate
+> nobody has listened to yet. Measured directly from the retail archives with
+> `scripts/bigtool.py` + `ffprobe` — see "What the `.wav` mass actually is" below for the numbers
+> and the revised savings curve. The row is left in place because the *conclusion* (audio is the
+> biggest lever) survives; only the mechanism and the magnitude change.
+
 ### The unresolved risk
 
 Sound and texture names come from `.ini` and `.w3d` references, so a repack can't simply rename
@@ -122,3 +131,85 @@ The type breakdown came from a throwaway `.big` parser (the format is a `BIGF` m
 big-endian entry count, then `offset/size/name` records). The packed-bundle breakdown is simpler —
 `assets.js` carries a JSON `files` array with `start`/`end` offsets per entry, so per-file sizes
 can be read straight out of it without touching the 2 GB `.data`.
+
+---
+
+# What the `.wav` mass actually is — measured 2026-08-01
+
+Everything below is measured from the retail archives at
+`~/Desktop/Command and Conquer Generals Zero Hour/Command and Conquer Generals Zero Hour/`
+(read-only source data — see the hard rule at the end of this section), using the new
+`scripts/bigtool.py` to read `.big` indexes and extract payloads, and `ffprobe` to identify codecs.
+Nothing here is estimated.
+
+## Finding 1 — most of the "uncompressed PCM" is already compressed
+
+`.wav` is a container, not a codec, and these archives use it for **IMA ADPCM** as well as PCM.
+Byte-weighted, by archive:
+
+| Archive | payload | `adpcm_ima_wav` | `pcm_s16le` |
+|---|---|---|---|
+| `SpeechEnglishZH.big` | 242.4 MiB | **239.3 MiB (98.7%)** | 3.1 MiB |
+| `AudioZH.big` | 22.8 MiB | 10.2 MiB (44.6%) | 12.7 MiB |
+
+`SpeechEnglishZH` + base `SpeechEnglish` are ~500 MiB of the ~818 MB `.wav` total, so the dominant
+mass is ADPCM at 44.1 kHz mono — roughly **176 kbit/s, already about 4:1 against raw PCM.** The
+headline "raw PCM ← biggest lever" is therefore wrong about the mechanism: the win is
+re-encoding *already-compressed* audio to a better codec, not compressing uncompressed audio.
+
+## Finding 2 — the 44.1 kHz sample rate is wasted on this material
+
+Measured RMS of the full band against RMS above 11 kHz, ten random speech files:
+
+| | full band | > 11 kHz | gap |
+|---|---|---|---|
+| ten samples | −10.7 … −18.5 dB | −39.7 … −48.1 dB | **23.6 … 34.0 dB** |
+
+Energy above 11 kHz is consistently 24–34 dB down, i.e. ~0.1–0.4% of signal power. These are
+band-limited 2003 voice recordings stored at 44.1 kHz. **Resampling to 22.05 kHz discards
+essentially nothing audible**, and it roughly doubles the saving — which is what makes the
+aggressive rows in the table below defensible rather than reckless.
+
+## Finding 3 — the real savings curve
+
+150 random `SpeechEnglishZH` files (14.60 MiB source, ADPCM-dominated), transcoded to MP3 mono with
+libmp3lame, extrapolated to the full 818 MB `.wav` mass:
+
+| encoding | ratio | 818 MB becomes | saves |
+|---|---|---|---|
+| mp3 64 kbit/s @ 44.1 kHz | 2.74× | 297 MB | 521 MB |
+| **mp3 48 kbit/s @ 22.05 kHz** | **3.63×** | **225 MB** | **593 MB** |
+| mp3 32 kbit/s @ 22.05 kHz | 5.42× | 150 MB | 668 MB |
+| mp3 24 kbit/s @ 22.05 kHz | 7.19× | 113 MB | 705 MB |
+
+So the original "→ ~100 MB, saves ~720 MB" is only reached at **24 kbit/s**, which no one has
+listened to. At a bitrate that is defensible without a listening test, the saving is **~593 MB, not
+~720 MB** — still the single biggest lever in the bundle by a wide margin, and still worth doing.
+
+**Chosen default: 48 kbit/s mono @ 22.05 kHz.** Rationale: Finding 2 makes the resample free, and
+48 kbit/s mono is a conventional speech bitrate. The lower rows are left in the table deliberately —
+if a human listens and finds 32 kbit/s acceptable, another 75 MB is available for a one-line change.
+The bitrate is a parameter, not a decision baked into the tooling.
+
+## Tooling
+
+`scripts/bigtool.py` — `list` / `extract` / `pack` / `verify` for BIGF archives. Round-trip
+verified against `AudioZH.big`: extract → pack → `verify` reports **287 common entries, 0 differ,
+IDENTICAL PAYLOADS**. A repack is *not* byte-identical to the original (the tool writes entries in
+sorted order; retail order is arbitrary), which is why `verify` compares payloads by entry name
+rather than hashing whole files.
+
+Format note, verified empirically rather than from documentation: `BIGF` magic, then total size as
+**little-endian** uint32, then entry count and first-data offset as **big-endian** uint32s. The
+mixed endianness is real — `AudioZH.big` stores `66 af 6d 01` for a 23,965,542-byte file. Reading
+that field big-endian yields 1.7 billion and looks like a corrupt archive.
+
+## Hard rule — the retail install is read-only
+
+User instruction, 2026-08-01: **never remove or modify the original resources in the Desktop
+install.** It is the only copy on this machine, and it is what unblocked this work after a previous
+session wrongly recorded the archives as gone. Every tool here reads from it and writes to
+`build/asset-work/` (gitignored). `bigtool.py pack` enforces this: it refuses to write into any
+directory tree containing a retail-install marker (`Generals.exe`, `__Installer`, `ZH_Generals`),
+verified by attempting exactly that. `pack-assets.sh` is already safe — it only reads
+`$GENERALS_DATA`.
