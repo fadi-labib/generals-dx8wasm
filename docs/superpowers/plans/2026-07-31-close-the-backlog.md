@@ -226,17 +226,33 @@ priming click, then click once. If the click lands, the hypothesis is confirmed.
 
 ---
 
-## Tier C — the 2 GB bundle (experiment → design fork → build) — ⛔ BLOCKED 2026-08-01
+## Tier C — the 2 GB bundle (experiment → design fork → build) — ✅ UNBLOCKED 2026-08-01
 
-**Blocked before step C1 can run.** The retail `.big` archives no longer exist on this machine:
-`~/GeneralsX/GeneralsZH/` contains only `Data`, and a filesystem-wide search finds no `*.big`.
-The packed `build/wasm-engine/GeneralsMD/assets.data` is the only surviving copy and stores each
-archive verbatim, so a repacker must first **extract them back out** via the `assets.js` manifest
-offsets (already demonstrated during the Detail=High work) — an unplanned stage ahead of any
-transcoding. Second blocker: C1's gate is "boot a skirmish and *listen*", which no headless
-harness can close; it needs either a human at a speaker or a new audio-path telemetry key
-asserting the FFmpeg decoder actually decoded a `.wav`-named MP3 rather than falling back to
-silence. See `docs/OPEN-ITEMS.md` §4b.
+**The "⛔ BLOCKED" note that stood here was wrong, and is kept below struck through because the
+mistake is the lesson.** It claimed the retail `.big` archives no longer existed on this machine.
+They do: `~/Desktop/Command and Conquer Generals Zero Hour/` is a full retail install — 4.6 GB,
+53 archives, 3.28 GB of `.big`. The earlier search covered `~/GeneralsX/GeneralsZH/` and a
+filesystem scan that did not reach `~/Desktop`, and the negative was written up as fact.
+
+Better than "the archives exist": **`scripts/pack-assets.sh` needs no modification.** Its expected
+layout is ZH archives in `$GENERALS_DATA` with base-game archives under `$GENERALS_DATA/ZH_Generals/`,
+and the install matches exactly — all 14 ZH archives, all 9 base archives, and the loose
+`Data/Scripts` the skirmish AI needs, every one verified present:
+
+```bash
+GENERALS_DATA="$HOME/Desktop/Command and Conquer Generals Zero Hour/Command and Conquer Generals Zero Hour" \
+  scripts/pack-assets.sh
+```
+
+So the "extract the archives back out of `assets.data` first" stage is off the critical path (it
+still works as a fallback). The second blocker — C1's "boot a skirmish and *listen*" gate — is being
+closed with a machine oracle rather than a human, as that same note suggested was possible.
+
+> ~~**Blocked before step C1 can run.** The retail `.big` archives no longer exist on this machine:
+> `~/GeneralsX/GeneralsZH/` contains only `Data`, and a filesystem-wide search finds no `*.big`.~~
+> ~~The packed `assets.data` is the only surviving copy… an unplanned stage ahead of any
+> transcoding.~~ — **retracted 2026-08-01**, see above. A filesystem search that does not cover the
+> whole filesystem should be written up as "not found in X and Y", never as "does not exist".
 
 Unchanged in shape from the earlier analysis: the bundle is uncompressed *encodings*, not features.
 `.wav` 817.9 MB and `.tga` 253.3 MB are the levers; `.dds`/`.mp3` are already compressed. Measured

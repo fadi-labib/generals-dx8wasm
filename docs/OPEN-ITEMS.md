@@ -412,18 +412,54 @@ videos saves essentially nothing.
 | `.tga` | 253.3 | uncompressed ← second lever |
 | `.mp3` | 183.1 | already compressed |
 
-- ⚠️ **BLOCKED on source data (found 2026-08-01): the retail `.big` archives no longer exist on
-  this machine.** `~/GeneralsX/GeneralsZH/` now contains only `Data`; a filesystem-wide search
-  finds no `*.big` at all. The packed `build/wasm-engine/GeneralsMD/assets.data` is the only
-  surviving copy of them, and it stores each archive verbatim, so a repacker must first
-  **extract the archives back out of the bundle** by the offsets in `assets.js`'s manifest
-  (demonstrated already — that is how `INIZH.big`/`WindowZH.big` were read during the
-  Detail=High investigation). That is an extra, unplanned stage before any transcoding.
-  - **The C1 experiment also cannot be self-verified.** Its gate is "boot a skirmish and
-    *listen*", which no headless harness can do. Either it needs a human at a speaker, or it
-    needs a different oracle — e.g. asserting the FFmpeg decoder opens and decodes a `.wav`-named
-    MP3 without falling back to silence, which would need an audio-path telemetry key that does
-    not exist yet.
+- ✅ **UNBLOCKED 2026-08-01 (later the same day): the retail `.big` archives were never gone —
+  they are on the Desktop.** The earlier "BLOCKED on source data" entry was wrong. A full retail
+  install sits at `~/Desktop/Command and Conquer Generals Zero Hour/` — 4.6 GB, **53 `.big`
+  archives totalling 3.28 GB**. The prior search looked only at `~/GeneralsX/GeneralsZH/` and did
+  not reach `~/Desktop`.
+  - **`pack-assets.sh` needs no changes at all**, which is better than "the archives exist". Its
+    expected layout is ZH archives in `$GENERALS_DATA` with base-game archives under
+    `$GENERALS_DATA/ZH_Generals/`, and the install matches that exactly. Verified present, every
+    one: all 14 ZH archives the script asks for (`INIZH`, `EnglishZH`, `W3DEnglishZH`, `WindowZH`,
+    `TexturesZH`, `TerrainZH`, `AudioZH`, `AudioEnglishZH`, `Music`, `MusicZH`, `SpeechZH`,
+    `SpeechEnglishZH`, `W3DZH`, `MapsZH`), all 9 base archives under `ZH_Generals/`
+    (`Textures`, `W3D`, `Terrain`, `maps`, `Audio`, `AudioEnglish`, `Music`, `Speech`,
+    `SpeechEnglish`), and the loose `Data/Scripts` (`SkirmishScripts.scb`,
+    `MultiplayerScripts.scb`, `Scripts.ini`) the skirmish AI needs. So:
+
+    ```bash
+    GENERALS_DATA="$HOME/Desktop/Command and Conquer Generals Zero Hour/Command and Conquer Generals Zero Hour" \
+      scripts/pack-assets.sh
+    ```
+
+  - **The "extract the archives back out of `assets.data`" stage is therefore not needed.** That
+    route still works (offsets in `assets.js`'s manifest) and remains the fallback if the Desktop
+    copy disappears, but it is no longer on the critical path.
+  - ⚠️ **Precedence caution carried forward:** this install has base-game archives in *two* places
+    (`Command and Conquer Generals/` and `.../ZH_Generals/`, byte-identical sizes), and wasm
+    archive precedence has already bitten once — base `maps.big` shadowed `MapsZH.big`
+    (see `ARCHIVE-PRECEDENCE-wasm.md`). Pack from `ZH_Generals/` only, as the script already does.
+  - **The C1 self-verification problem is real and is being solved with an oracle, not a human.**
+    Its stated gate was "boot a skirmish and *listen*". Rather than requiring a human at a speaker,
+    the experiment asserts decoded audio from JS — see §4b-C1 below for the oracle actually built.
+  - **The retracted original is kept verbatim below, not deleted** — the wrong claim is the lesson,
+    and a correction that erases what it corrects destroys the evidence of how it happened:
+
+    > ~~⚠️ **BLOCKED on source data (found 2026-08-01): the retail `.big` archives no longer exist on
+    > this machine.** `~/GeneralsX/GeneralsZH/` now contains only `Data`; a filesystem-wide search
+    > finds no `*.big` at all. The packed `build/wasm-engine/GeneralsMD/assets.data` is the only
+    > surviving copy of them, and it stores each archive verbatim, so a repacker must first
+    > **extract the archives back out of the bundle** by the offsets in `assets.js`'s manifest
+    > (demonstrated already — that is how `INIZH.big`/`WindowZH.big` were read during the
+    > Detail=High investigation). That is an extra, unplanned stage before any transcoding.~~
+    > - ~~**The C1 experiment also cannot be self-verified.** Its gate is "boot a skirmish and
+    >   *listen*", which no headless harness can do. Either it needs a human at a speaker, or it
+    >   needs a different oracle — e.g. asserting the FFmpeg decoder opens and decodes a `.wav`-named
+    >   MP3 without falling back to silence, which would need an audio-path telemetry key that does
+    >   not exist yet.~~
+    >
+    > **Retracted 2026-08-01.** The first paragraph is false — see above. The second paragraph was
+    > correct, and its own suggested alternative (an oracle instead of a human) is the route taken.
 - ❌ **WAV → MP3** (~−720 MB) and **TGA → DDS** (~−200 MB): 2.1 GB → ~1.2 GB, using formats the
   engine already decodes. Not implemented. Needs a repacker plus a decision on filename handling
   (`.ini`/`.w3d` reference names, so either keep names and swap payloads — FFmpeg content-sniffs —

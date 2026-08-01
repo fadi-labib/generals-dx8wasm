@@ -88,13 +88,29 @@ passed — exactly the signature that predicts. Next experiment: derive the hold
 time. Filed in `OPEN-ITEMS.md` §1d rather than dismissed as noise, because a gate that fails ~25%
 under load trains people to re-run instead of investigate.
 
-## Why Tier C stopped
+## Why Tier C stopped — and why that reason was wrong
 
-The retail `.big` archives are **gone from this machine** — `~/GeneralsX/GeneralsZH/` holds only
-`Data`, and a filesystem-wide search finds no `*.big`. `assets.data` is the only surviving copy and
-stores each archive verbatim, so any repacker must first extract them back out via the `assets.js`
-manifest offsets. Separately, C1's gate is "boot a skirmish and *listen*", which no headless
-harness can close. Both recorded in `OPEN-ITEMS.md` §4b.
+**Retracted the same day.** This section claimed the retail `.big` archives were "gone from this
+machine". They were not: `~/Desktop/Command and Conquer Generals Zero Hour/` is a full retail
+install (4.6 GB, 53 archives, 3.28 GB of `.big`), laid out exactly as `scripts/pack-assets.sh`
+already expects — ZH archives at the root, base-game archives under `ZH_Generals/`, loose
+`Data/Scripts` present. The script needs no changes; only `GENERALS_DATA` has to point there.
+
+The original search covered `~/GeneralsX/GeneralsZH/` plus a filesystem scan that did not reach
+`~/Desktop`, and the result was written up as an absolute ("a filesystem-wide search finds no
+`*.big`") rather than as what it was (not found in the places looked). That phrasing is what made it
+look settled enough to park a whole tier on, and it propagated into three documents and a memory
+file before anyone re-checked.
+
+**Lesson:** a negative result is only as broad as the search that produced it. Record the search
+scope in the claim — "not present under `~/GeneralsX` or `$GENERALS_DATA`" — never "does not exist".
+An over-broad negative is more expensive than no result at all, because it stops work with false
+confidence. Corrected in `OPEN-ITEMS.md` §4b and the Tier C section of
+`plans/2026-07-31-close-the-backlog.md`.
+
+The second reason for stopping was genuine: C1's gate was "boot a skirmish and *listen*", which no
+headless harness can close. That one is being solved with a machine oracle (asserting decoded,
+non-silent PCM from a `.wav`-named MP3) rather than a human at a speaker.
 
 ## Where to resume
 
