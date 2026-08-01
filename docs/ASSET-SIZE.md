@@ -305,3 +305,68 @@ original 720 MB estimate for the reason established earlier: most of this audio 
 - No repacker script yet: the transcode was a `find | xargs ffmpeg` loop plus `bigtool.py pack`.
   C3 is now unblocked and its design is settled — keep filenames, transcode in place into a work
   tree, repack.
+
+---
+
+# Textures: the opposite rule, and why (2026-08-01)
+
+## Finding — the engine already prefers `.dds`, so RENAME rather than keep the name
+
+Audio works by keeping the `.wav` name because FFmpeg content-sniffs. **Textures must not be treated
+the same way**, and the reason is in the engine:
+
+```cpp
+// WW3D2/ddsfile.cpp:59-62
+// The name could be given in .tga or .dds format, so ensure we're opening .dds...
+int len=strlen(Name);
+Name[len-3]='d'; Name[len-2]='d'; Name[len-1]='s';
+file_auto_ptr file(_TheFileFactory,Name);
+if (!file->Is_Available()) { return; }
+```
+
+`DDSFileClass` rewrites whatever extension it is handed to `.dds` and checks availability, falling
+back when the file is absent. Textures are **not** content-sniffed — they go to loaders chosen by
+extension — so putting DDS bytes in a file still named `.tga` would hand DDS data to the TGA parser.
+Renaming to `.dds` is both correct and free: the engine looks for exactly that name already, which
+is why the retail archives can mix 3,615 `.dds` files with 133 `.tga` files and load both.
+
+So the "design fork" the plan recorded as one decision has **two opposite answers**, one per asset
+type. That is now encoded in `scripts/shrink-assets.sh` rather than left to whoever runs it.
+
+## Measured — the TGA lever is smaller than recorded
+
+The 253.3 MB `.tga` figure covers every archive. The two main texture archives hold much less:
+
+| archive | payload | `.dds` already | `.tga` |
+|---|---|---|---|
+| `TexturesZH.big` | 212.3 MiB | 177.8 MiB | **34.5 MiB** |
+| `ZH_Generals/Textures.big` | 317.5 MiB | 240.0 MiB | **77.5 MiB** |
+
+Re-encoded to DXT5 with mipmaps (ImageMagick `convert -define dds:compression=dxt5`; a 1024×1024
+UI texture goes 4.19 MB → 1.40 MB, 3.0×):
+
+| archive | before | after | saved |
+|---|---|---|---|
+| `TexturesZH.big` | 212.4 MiB | 187.1 MiB | 25.3 MiB |
+| `ZH_Generals/Textures.big` | 317.6 MiB | 261.3 MiB | 56.3 MiB |
+| | | **total** | **81.6 MiB** |
+
+So textures give **~82 MiB from these two archives**, not the ~200 MB the earlier estimate implied
+for the whole `.tga` mass. The remaining `.tga` bytes live in other archives and are not covered
+here.
+
+## Tooling note
+
+No dedicated DXT encoder is installed (`nvcompress`, `crunch`, `texconv`, `compressonatorcli`,
+`basisu`, `toktx` are all absent). ImageMagick's DDS coder does the job and emits mipmaps — which
+dx8wasm samples, since trilinear filtering over the engine's uploaded mip chain landed earlier.
+**Pillow is not a substitute:** `Image.save('x.dds')` writes an *uncompressed* DDS (4.19 MB in,
+4.19 MB out), so it would produce a bigger bundle while looking like it worked.
+
+## Not yet verified
+
+The texture half has **not** had its C1-equivalent boot test. The reasoning above is read from the
+engine source and is strong, but "the code says it prefers .dds" is not the same evidence as the
+audio result, which was proven with a negative control. Before trusting it: pack a texture-only
+shrunk bundle, boot, and compare a menu capture against a known-good frame — DXT artifacts on UI
+art are exactly what a pixel diff should catch, and UI textures are the bulk of this `.tga` mass.
