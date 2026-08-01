@@ -213,3 +213,95 @@ session wrongly recorded the archives as gone. Every tool here reads from it and
 directory tree containing a retail-install marker (`Generals.exe`, `__Installer`, `ZH_Generals`),
 verified by attempting exactly that. `pack-assets.sh` is already safe — it only reads
 `$GENERALS_DATA`.
+
+---
+
+# C1 — the decisive experiment: RESOLVED, it works (2026-08-01)
+
+The question that gated everything: **can a file still named `.wav`, holding MP3 bytes, be decoded
+and played by the shipped wasm engine?** If yes, the whole saving is available with no loader
+changes and no renaming of the `.ini`/`.w3d` asset references.
+
+**Answer: yes.** Proven headlessly, with a positive control, an isolation run, and a negative
+control — no human listening required.
+
+## The oracle that replaced "boot a skirmish and listen"
+
+`web/game-html.mjs` now instruments the Web Audio path and publishes `window.__gxAudio`:
+`{ ctxs, buffers, played, nonSilent, maxRms }`. `web-runtime/audio-decode-test.mjs` drives the
+shell and asserts on it.
+
+The design point worth keeping: **counts cannot answer the question, only sample values can.** A
+failed decode that falls back to silence still allocates buffers and still starts sources, so
+`played` proves nothing on its own. `maxRms` is the load-bearing number. The counts are still
+reported, because they separate "the audio path never ran" (harness fault) from "the audio path ran
+and produced silence" (a real result about the data).
+
+## The four runs
+
+All at 48 kbit/s mono @ 22.05 kHz, filenames unchanged, `SPEECH=0`, real GPU (`CAPGPU=1`).
+
+| Run | audio archives | `played` | `maxRms` | verdict |
+|---|---|---|---|---|
+| **Control** | all original | 11 | **0.273** | PASS — proves the oracle detects working audio |
+| **Experiment** | `AudioZH`+base `Audio` transcoded, music still original | 11 | **0.153** | PASS |
+| **Isolation** | *only* the two transcoded archives; music and all other audio removed | 11 | **0.153** | PASS |
+| **Negative control** | same two archives filled with random bytes | **0** | **0** | FAIL, correctly |
+
+Why all four were needed:
+
+- The **control** establishes the oracle can see working audio. Without it a PASS means nothing.
+- The **experiment** alone was *not* trustworthy: the shell plays music from `MusicZH.big`, which is
+  already `.mp3` and was never transcoded, so 11 non-silent sources could have been music while
+  every transcoded SFX failed silently.
+- The **isolation** run removed music and every other audio archive. `maxRms` came back
+  **identical to 17 significant figures** (0.15290781102316528), i.e. the very same buffer — so the
+  played sound was never music.
+- The **negative control** closes it causally: with the same two archives holding undecodable bytes,
+  playback drops from 11 sources to **zero**. The sounds in the PASS runs therefore did come from
+  those archives. It also proves the oracle is falsifiable rather than a test that always passes.
+
+## Direct evidence of the mechanism
+
+The negative control's console is the clincher:
+
+```
+[mp3 @ 0x662fd30] Failed to find two consecutive MPEG audio frames.
+```
+
+The engine ran its **MP3 decoder** on files named `.wav`. It content-sniffs via FFmpeg and does not
+trust the extension. That is not inferred from the size or the RMS — it is the decoder naming itself.
+
+## What this settles
+
+**The C2 design fork is decided by evidence, not judgment.** Of the two options recorded above —
+(1) keep filenames and swap payloads, (2) add an extension fallback to the loaders — **(1) works as
+is.** No loader change, no `.ini`/`.w3d` rewriting, no risk to asset-name references. Option (2)
+should not be built.
+
+Measured savings on real archives at this bitrate:
+
+| archive | original | transcoded | ratio |
+|---|---|---|---|
+| `AudioZH.big` | 22.8 MiB | 3.7 MiB | 6.19× |
+| base `Audio.big` | 121.9 MiB | 21.8 MiB | 5.59× |
+| `SpeechEnglishZH.big` (150-file sample) | — | — | 3.63× |
+
+Bundle effect already demonstrated end to end: transcoding just those two archives took the packed
+`assets.data` from **692,346,948 → 567,272,296 bytes (−119 MiB)** with audio still working.
+
+Projecting the full `.wav` mass (818 MB) with the measured ratios — ~500 MB of ADPCM speech at
+3.63× (~138 MB) plus ~318 MB of mixed SFX at ~5.7× (~56 MB) — lands at **~194 MB, a saving of
+roughly 620 MB.** That is a projection from measured components, not a guess, and it is short of the
+original 720 MB estimate for the reason established earlier: most of this audio was never raw PCM.
+
+## Still open
+
+- **Nobody has listened yet.** 48 kbit/s @ 22.05 kHz mono is a conventional speech bitrate and
+  Finding 2 shows the resample discards nothing measurable, but "decodes to non-silent PCM" is not
+  the same claim as "sounds good". A human spot-check is the remaining gate, and it is now a
+  *quality* judgement rather than a *does-it-work* one.
+- The `.tga` → DDS lever (~200 MB) is untouched by this experiment.
+- No repacker script yet: the transcode was a `find | xargs ffmpeg` loop plus `bigtool.py pack`.
+  C3 is now unblocked and its design is settled — keep filenames, transcode in place into a work
+  tree, repack.

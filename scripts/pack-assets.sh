@@ -8,7 +8,11 @@ set -euo pipefail
 command -v emcc >/dev/null 2>&1 || source "$HOME/emsdk/emsdk_env.sh" >/dev/null 2>&1
 cd "$(dirname "$0")/.."
 DATA="${GENERALS_DATA:-$HOME/GeneralsX/GeneralsZH}"
-OUT=build/wasm-engine/GeneralsMD
+# GX_OUT_DIR overrides where assets.{data,js} land. Needed to hold two bundles side by side —
+# the asset-shrink work has to compare an original-audio CONTROL against a transcoded EXPERIMENT,
+# and with a single hardcoded output the second pack silently destroys the first, which turns the
+# comparison into two runs of whatever was packed last.
+OUT="${GX_OUT_DIR:-build/wasm-engine}/GeneralsMD"
 FP="$(dirname "$(command -v emcc)")/tools/file_packager.py"
 [ -f "$FP" ] || FP="$EMSDK/upstream/emscripten/tools/file_packager.py"
 

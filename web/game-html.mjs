@@ -84,13 +84,67 @@ canvas{display:block;width:100vw;height:100vh;background:#000;outline:none;
 (function(){
   var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
   var ctxs = [];
-  function Wrapped(){ var c = Reflect.construct(AC, arguments); ctxs.push(c); return c; }
+  function Wrapped(){ var c = Reflect.construct(AC, arguments); ctxs.push(c); instrument(c); return c; }
   Wrapped.prototype = AC.prototype;
   window.AudioContext = window.webkitAudioContext = Wrapped;
   function resume(){ ctxs.forEach(function(c){ if (c.state === 'suspended') c.resume().catch(function(){}); }); }
   ['pointerdown','keydown','touchstart','click'].forEach(function(ev){
     window.addEventListener(ev, resume, { capture:true });
   });
+  window.__gxAudioCtxs = ctxs;
+
+  // --- Audio observability: the machine substitute for "boot it and listen" -----------------
+  // Whether audio actually WORKS was previously only answerable by a human at a speaker, which
+  // left the asset-shrink experiment (docs/ASSET-SIZE.md: does a .wav-named MP3 decode?) with no
+  // headless gate. This records what reached Web Audio, so a harness can assert decoded,
+  // non-silent PCM instead.
+  //
+  // Reading the numbers: buffers counts AudioBuffers the engine allocated (a decode produced
+  // something), played counts buffer sources actually started (it reached the mixer), and
+  // maxRms/nonSilent measure the samples. maxRms > 0 is the load-bearing one: a failed decode
+  // that falls back to silence still allocates buffers and still starts sources, so counts alone
+  // cannot tell "played audio" from "played nothing". Only the sample values can.
+  var stats = { buffers: 0, played: 0, nonSilent: 0, maxRms: 0, ctxs: 0 };
+  window.__gxAudio = stats;
+  function rmsOf(buf) {
+    // Sample rather than scan: buffers can be seconds long and this runs on the main thread.
+    // A stride over the whole buffer beats a prefix — game sounds often start with near-silence
+    // (attack envelope, leading padding), so the first N frames can read as silent when the
+    // sound is fine.
+    var peakRms = 0;
+    for (var ch = 0; ch < buf.numberOfChannels; ch++) {
+      var d = buf.getChannelData(ch), n = d.length;
+      if (!n) continue;
+      var stride = Math.max(1, Math.floor(n / 4096)), sum = 0, cnt = 0;
+      for (var i = 0; i < n; i += stride) { sum += d[i] * d[i]; cnt++; }
+      if (cnt) { var r = Math.sqrt(sum / cnt); if (r > peakRms) peakRms = r; }
+    }
+    return peakRms;
+  }
+  function instrument(c) {
+    stats.ctxs++;
+    try {
+      var cb = c.createBuffer.bind(c);
+      c.createBuffer = function(){ stats.buffers++; return cb.apply(null, arguments); };
+      var cbs = c.createBufferSource.bind(c);
+      c.createBufferSource = function(){
+        var src = cbs.apply(null, arguments);
+        var start = src.start.bind(src);
+        src.start = function(){
+          stats.played++;
+          try {
+            if (src.buffer) {
+              var r = rmsOf(src.buffer);
+              if (r > stats.maxRms) stats.maxRms = r;
+              if (r > 1e-4) stats.nonSilent++;   // -80 dBFS: below any real game sound
+            }
+          } catch (e) { /* never let observability break playback */ }
+          return start.apply(null, arguments);
+        };
+        return src;
+      };
+    } catch (e) { /* older//partial implementations: counts stay zero, harness reports that */ }
+  }
 })();
 // WebGL context loss. Browsers may revoke the context at any time, and mobile browsers do it
 // routinely when a tab is backgrounded. The engine cannot recover on this path (restoring means
