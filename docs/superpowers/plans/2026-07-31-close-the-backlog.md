@@ -259,16 +259,35 @@ Unchanged in shape from the earlier analysis: the bundle is uncompressed *encodi
 dead ends, **do not retry**: gzip on WAV-heavy archives is 1.12×, and compiling features out is
 bounded at ~100–300 KB gzipped.
 
-- [ ] **Step C1: The decisive experiment, before any tooling.** Transcode one audio archive to MP3
-  *keeping the original filenames* (FFmpeg content-sniffs, so a `.wav`-named MP3 may just play),
-  boot a skirmish, listen. This settles whether the 720 MB is available at all.
-- [ ] **Step C2: Design fork — needs a decision, so brainstorm before planning.** Keep filenames
-  and swap payloads, or add an extension fallback in the loaders? `.ini` and `.w3d` files reference
-  asset names, so this is not a free choice. Use superpowers:brainstorming, then write
-  `plans/YYYY-MM-DD-asset-repacker.md`.
-- [ ] **Step C3: Build the repacker** (WAV→MP3, TGA→DDS) per that plan.
+- [x] **Step C1: The decisive experiment — DONE 2026-08-01, it works.** MP3 payloads in
+  `.wav`-named entries decode and play. Proven headlessly with four runs (control / experiment /
+  isolation / negative control) rather than by listening: the new oracle in `web/game-html.mjs`
+  publishes `window.__gxAudio`, and `web-runtime/audio-decode-test.mjs` asserts non-silent decoded
+  PCM. The negative control is what makes it conclusive — corrupting the same two archives dropped
+  playback from 11 sources to zero and logged `[mp3 @ …] Failed to find two consecutive MPEG audio
+  frames`, i.e. the engine's **MP3 decoder** running on a `.wav`-named file. Full write-up:
+  `docs/ASSET-SIZE.md`, "C1 — the decisive experiment".
+- [x] **Step C2: Design fork — DECIDED BY EVIDENCE, no brainstorm needed.** The fork turned out to
+  have **two opposite answers**, one per asset type, which is why it could not be settled as a
+  single decision:
+  - **Audio → keep the filename.** FFmpeg content-sniffs; option (1) works untouched, so no loader
+    change and no `.ini` rewriting. Option (2), an extension fallback, should not be built.
+  - **Textures → rename `.tga` to `.dds`.** The opposite, because textures are not sniffed.
+    `DDSFileClass` already rewrites any extension to `.dds` and falls back if absent
+    (`WW3D2/ddsfile.cpp:59-62`), so the renamed file is found by design.
+- [x] **Step C3: Repacker built** — `scripts/shrink-assets.sh` (+ `scripts/bigtool.py`, a BIGF
+  reader/writer round-trip-verified against `AudioZH.big`). Reads the read-only install, writes a
+  symlink mirror with only re-encoded archives as real files, and encodes the two asset types by
+  their two different rules. Measured so far: textures −81.6 MiB across the two texture archives;
+  audio 6–11× per archive.
 - [ ] **Step C4: Gate.** Repacked bundle boots a skirmish with audio and correct textures, measures
   ~1.2 GB, and `GX_HEAP_MB` is re-tested at a phone-plausible size.
+  - Audio half of this gate is already machine-checkable via `audio-decode-test.mjs`.
+  - **Texture half is NOT yet verified** — the `.dds` rename is read from engine source, not proven
+    by a boot. Needs a capture compared against a known-good menu frame.
+  - **Quality remains a human call.** "Decodes to non-silent PCM" is not "sounds good"; 48 kbit/s
+    @ 22.05 kHz is the conservative default and 32 kbit/s would free another ~75 MB if a listener
+    accepts it.
 
 ---
 
