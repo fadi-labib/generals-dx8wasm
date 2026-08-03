@@ -92,9 +92,39 @@ rewrite_archive() {
              -b:a "'"$AUDIO_BITRATE"'" -ar "'"$AUDIO_RATE"'" -ac 1 "$t" && mv "$t" "$f" || rm -f "$t"
     ' _ {}
   else
+    # The mip-chain length is NOT free to choose. WW3D2/ddsfile.cpp does not read per-level sizes
+    # from the file — it MODELS them, starting from Calculate_DXTC_Surface_Size(w,h) and dividing
+    # by 4 per level (clamping at one 16-byte block):
+    #
+    #     for (level=0; level<MipLevels; ++level) { LevelSizes[level]=level_size;
+    #       LevelOffsets[level]=level_offset; level_offset+=level_size;
+    #       if (level_size>16) level_size/=4; }
+    #
+    # That /4 assumption is exact only while BOTH dimensions are still >= 4. Once either axis drops
+    # below 4 it rounds up to one block row and the true size stops quartering, so the engine's
+    # computed offsets drift ahead of the real data and it reads past the buffer — a wasm
+    # "memory access out of bounds" trap during WW3D::Init, which is exactly the crash a full
+    # 1..1 mip chain produced here (8 of 183 textures are non-square; sacommandbar/sncommandbar/
+    # sucommandbar at 1024x256 are the in-game command bar, loaded early).
+    #
+    # So cap the chain at levels where min(w,h)>>i >= 4, i.e. floor(log2(min(w,h))) - 1 levels.
+    # Nothing is lost: the engine explicitly drops the two lowest levels anyway ("Drop the two
+    # lowest miplevels!"), so those levels were never sampled — they only shifted every offset.
+    # ImageMagick's dds:mipmaps is off by one (it counts levels BEYOND the base), hence levels-1.
     find "$ex" -type f -iname '*.tga' -print0 | xargs -0 -P "$JOBS" -I{} sh -c '
       f="$1"; d="${f%.*}.dds"
-      convert "$f" -define dds:compression='"$DXT"' "$d" 2>/dev/null && rm -f "$f" || rm -f "$d"
+      read w h <<EOF
+$(identify -format "%w %h" "$f" 2>/dev/null || echo "0 0")
+EOF
+      [ "${w:-0}" -gt 0 ] || { echo "warn: cannot read dimensions, left as .tga: $f" >&2; exit 0; }
+      m=$w; [ "$h" -lt "$m" ] && m=$h
+      levels=0; while [ "$m" -ge 4 ]; do levels=$((levels+1)); m=$((m/2)); done
+      [ "$levels" -lt 1 ] && levels=1
+      if convert "$f" -define dds:compression='"$DXT"' -define dds:mipmaps=$((levels-1)) "$d" 2>/dev/null; then
+        rm -f "$f"
+      else
+        rm -f "$d"; echo "warn: convert failed, left as .tga: $f" >&2
+      fi
     ' _ {}
   fi
 
