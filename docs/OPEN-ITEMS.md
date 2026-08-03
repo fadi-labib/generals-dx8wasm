@@ -460,6 +460,27 @@ videos saves essentially nothing.
     >
     > **Retracted 2026-08-01.** The first paragraph is false — see above. The second paragraph was
     > correct, and its own suggested alternative (an oracle instead of a human) is the route taken.
+- ✅ **DONE 2026-08-04 — audio shipped, size accepted, textures parked by decision.**
+  `AUDIO=1 TEXTURES=0 scripts/shrink-assets.sh` then `pack-assets.sh` gives
+  **2,100,249,356 → 1,358,579,448 bytes (1.96 → 1.27 GiB, −666 MiB)**. The user played a **full
+  game** on it and judged audio and visuals good; the current size is **accepted as-is** and the
+  remaining size levers were explicitly declined. Independent evidence: a headless capture logged
+  51,888 lines with `frame.logic`/`frame.client` spans and zero crash lines, and a manifest diff
+  proved every texture/model/terrain archive byte-identical — only the 8 audio archives changed.
+  - **Textures parked, root cause known:** `D3DXLoadSurfaceFromSurface`
+    (`CompatLib/Source/d3dx8_compat.cpp:229`) asserts on anything but
+    `A8R8G8B8`/`A1R5G5B5`/`X8R8G8B8`, so a DXT surface aborts `WW3D::Init`. `TEXTURES=1` must not
+    be shipped. Fixing it properly means teaching that function to decompress DXT — a CompatLib
+    change, not an asset change.
+  - **Declined (recorded so nobody re-derives them):** half-resolution `.dds` (~310 MiB, the
+    largest remaining lever and the one the original analysis missed by treating "already
+    compressed" as "already optimal"), half-resolution `.tga` (~84 MiB), and restoring 44.1 kHz
+    audio (~176 MiB back). All are one-flag changes to `shrink-assets.sh` if ever wanted.
+  - Shipped bundle omits 4 `.BIK` movies (41 MiB); add `MOVIES=1` to restore the intro cinematics.
+  - ⚠️ **Still unverified:** `GX_HEAP_MB` at a phone-plausible size. Mobile was the original
+    motivation for shrinking, and 1.27 GiB preloaded into MEMFS may still exceed a phone's budget,
+    so the goal that justified this work is not yet demonstrated.
+
 - ❌ **WAV → MP3** (~−720 MB) and **TGA → DDS** (~−200 MB): 2.1 GB → ~1.2 GB, using formats the
   engine already decodes. Not implemented. Needs a repacker plus a decision on filename handling
   (`.ini`/`.w3d` reference names, so either keep names and swap payloads — FFmpeg content-sniffs —
