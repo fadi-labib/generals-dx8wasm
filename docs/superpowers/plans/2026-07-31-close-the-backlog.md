@@ -280,14 +280,25 @@ bounded at ~100–300 KB gzipped.
   symlink mirror with only re-encoded archives as real files, and encodes the two asset types by
   their two different rules. Measured so far: textures −81.6 MiB across the two texture archives;
   audio 6–11× per archive.
-- [ ] **Step C4: Gate.** Repacked bundle boots a skirmish with audio and correct textures, measures
-  ~1.2 GB, and `GX_HEAP_MB` is re-tested at a phone-plausible size.
-  - Audio half of this gate is already machine-checkable via `audio-decode-test.mjs`.
-  - **Texture half is NOT yet verified** — the `.dds` rename is read from engine source, not proven
-    by a boot. Needs a capture compared against a known-good menu frame.
-  - **Quality remains a human call.** "Decodes to non-silent PCM" is not "sounds good"; 48 kbit/s
-    @ 22.05 kHz is the conservative default and 32 kbit/s would free another ~75 MB if a listener
-    accepts it.
+- [x] **Step C4: Gate — PASSED for audio, FAILED for textures (2026-08-04).**
+  **Ship `AUDIO=1 TEXTURES=0`.** Verified: **2,100,249,356 -> 1,358,579,448 bytes (1.96 -> 1.27 GiB,
+  666 MiB saved)**, and the user played **a full game** through it and judged the audio good. An
+  independent headless capture logged 51,888 lines with `frame.logic`/`frame.client` spans and zero
+  crash lines. Textures in that bundle are provably untouched — a manifest diff against the original
+  shows every texture/model/terrain archive byte-identical in size, only the 8 audio archives
+  changed.
+  - **Textures FAIL and are parked with a root cause**, not a mystery:
+    `D3DXLoadSurfaceFromSurface` (`CompatLib/Source/d3dx8_compat.cpp:229`) asserts on any format
+    other than `A8R8G8B8`/`A1R5G5B5`/`X8R8G8B8`, so handing it a DXT surface aborts during
+    `WW3D::Init`. The 183 converted textures were `.tga` — uncompressed — which is why that blit
+    path worked before. Do not ship `TEXTURES=1`.
+  - **Better lever identified, untested:** downscale instead of recompress. Half dimensions = 4x
+    fewer pixels with **no format change**, so the blit path keeps working — and the big prize is
+    the 418 MB that is *already* `.dds` (~310 MiB at half size), which loads correctly today.
+    See `docs/ASSET-SIZE.md`.
+  - `GX_HEAP_MB` at a phone-plausible size is still **not** re-tested.
+  - Two caveats on the shipped bundle: it omits 4 `.BIK` movies (41 MiB, add `MOVIES=1`), and the
+    audio is 22.05 kHz — `AUDIO_BITRATE=64k AUDIO_RATE=44100` restores the full rate for ~176 MiB.
 
 ---
 
