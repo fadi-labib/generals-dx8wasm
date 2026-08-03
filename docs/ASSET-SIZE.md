@@ -371,3 +371,63 @@ engine source and is strong, but "the code says it prefers .dds" is not the same
 audio result, which was proven with a negative control. Before trusting it: pack a texture-only
 shrunk bundle, boot, and compare a menu capture against a known-good frame — DXT artifacts on UI
 art are exactly what a pixel diff should catch, and UI textures are the bulk of this `.tga` mass.
+
+---
+
+# Texture ROOT CAUSE: the compat shim rejects compressed surfaces (2026-08-04)
+
+`TGA -> DXT5` **crashes the game**, and the reason is not the DDS files. From a Debug-engine boot
+with the shrunk bundle:
+
+```
+Assertion failed: descSrc.Format == D3DFMT_A8R8G8B8 || descSrc.Format == D3DFMT_A1R5G5B5
+                                 || descSrc.Format == D3DFMT_X8R8G8B8
+at CompatLib/Source/d3dx8_compat.cpp,229, D3DXLoadSurfaceFromSurface
+```
+
+**`D3DXLoadSurfaceFromSurface` only implements uncompressed formats.** The 183 textures in question
+were `.tga` — uncompressed — so they went through that blit path fine for years. Re-encoding them to
+DXT5 hands it a compressed source surface and it aborts (`RuntimeError: unreachable`, which the
+Release build reports only as `memory access out of bounds` with no assert text).
+
+## A wrong root cause worth recording
+
+Before this log existed, the mip chain looked like the cause: `ddsfile.cpp` models level sizes by
+quartering rather than reading them, and 8 of 183 textures are non-square, where that model diverges.
+That divergence is **real** and the cap is worth keeping (`shrink-assets.sh` now emits
+`floor(log2(min(w,h)))-1` levels), but fixing it changed nothing — the crash was identical.
+
+The mistake was reasoning from source while blind: the Release build emits **4 log lines**, because
+engine `fprintf(stderr)` runs on a pthread/Web Worker that a page-attached CDP harness never sees
+(a blind spot already documented in this repo). The fix was to hardlink the shrunk bundle next to the
+**Debug** engine, which logs the assert verbatim. **Restore observability before theorising** — the
+debug swap took under a minute and replaced a confident wrong answer with the real one.
+
+## The better lever: downscale, don't recompress
+
+The assert points at a strictly better approach. Halving dimensions gives 4x fewer pixels with **no
+format change**, so the blit path keeps working:
+
+| approach | saving | format change | status |
+|---|---|---|---|
+| `.tga` -> DXT5 | ~82 MiB | yes | ✗ crashes at `d3dx8_compat.cpp:229` |
+| `.tga` -> half-size `.tga` | ~84 MiB | no | untested, expected fine |
+| `.dds` -> half-size `.dds` | **~310 MiB** | no (already DXT) | untested, expected fine |
+
+The third row is the real prize and had been overlooked: `.dds` is 418 MB of the bundle and those
+textures already load correctly today, so re-encoding them at half resolution stays entirely on a
+proven path. Cost is visibly softer textures — a taste judgement, not a correctness one.
+
+If DXT for the `.tga` set is ever wanted, the honest fix is to teach
+`D3DXLoadSurfaceFromSurface` to decompress a DXT source. That is a CompatLib change, not an asset
+change.
+
+## Where this leaves Tier C
+
+**Audio is done and verified**: 2.10 -> 1.27 GiB, **666 MiB saved (84% of the total win)**, a full
+game played through it by the user with audio judged good, plus an independent headless capture
+showing 51,888 log lines with `frame.logic`/`frame.client` spans and zero crash lines. That is the
+shippable configuration (`AUDIO=1 TEXTURES=0`).
+
+**Textures are parked, not solved.** `TEXTURES=1` produces a bundle that aborts during
+`WW3D::Init`. Do not ship it.
