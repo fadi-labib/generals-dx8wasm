@@ -5,3 +5,4 @@ web-runtime/node_modules/
 # local git worktrees (isolated workspaces)
 .worktrees/
 dist/
+__pycache__/
