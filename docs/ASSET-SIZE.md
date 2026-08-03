@@ -297,10 +297,11 @@ original 720 MB estimate for the reason established earlier: most of this audio 
 
 ## Still open
 
-- **Nobody has listened yet.** 48 kbit/s @ 22.05 kHz mono is a conventional speech bitrate and
-  Finding 2 shows the resample discards nothing measurable, but "decodes to non-silent PCM" is not
-  the same claim as "sounds good". A human spot-check is the remaining gate, and it is now a
-  *quality* judgement rather than a *does-it-work* one.
+- ~~**Nobody has listened yet.**~~ **CLOSED 2026-08-03: the user listened and reported the audio
+  "looks ok" at the default 48 kbit/s mono @ 22.05 kHz.** That closes the one gate no harness could
+  close — `audio-decode-test.mjs` can only prove "decoded to non-silent PCM", never "sounds good".
+  The default bitrate is therefore confirmed acceptable, not merely defensible. 32 kbit/s (another
+  ~75 MB) remains untested by ear and should not be adopted without its own listen.
 - The `.tga` → DDS lever (~200 MB) is untouched by this experiment.
 - No repacker script yet: the transcode was a `find | xargs ffmpeg` loop plus `bigtool.py pack`.
   C3 is now unblocked and its design is settled — keep filenames, transcode in place into a work
