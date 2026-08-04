@@ -232,19 +232,24 @@ bundle, **not** that a phone will grant what remains.
 
 ### The real memory cost, and where mobile is actually blocked
 
-The bundle still occupies RAM — just JS-heap RAM, and worse than 1×:
+The bundle still occupies RAM — just not wasm RAM:
 
 - **~1× for the whole session** (1.27 GiB), because MEMFS holds references into that buffer.
-- **~2× transiently during download** (~2.6 GiB peak). `fetchRemotePackage()` pushes every
-  streamed chunk into a `chunks[]` array, then allocates a **second** full-size `Uint8Array` and
-  copies them into it; both are live during the copy. No heap setting can influence this.
+- **~2× transiently during download** — **FIXED 2026-08-05.** `fetchRemotePackage()` pushed every
+  streamed chunk into a `chunks[]` array, then allocated a **second** full-size `Uint8Array` and
+  copied them into it, with both live during the copy. `web/game-html.mjs` now streams the bundle
+  itself into one buffer preallocated from `Content-Length` and hands it over via
+  `Module.getPreloadedPackage`, which makes `file_packager` skip its own fetch. Measured peak Pss
+  over the whole Chrome tree, throttled to 60 MB/s: **3.10 GiB → 1.66 GiB.** Page-side only, no
+  engine or CMake involvement. Tools: `scripts/mem-peak.mjs`, `scripts/memtest-bundle.html`.
 
-**The transient double has a cheap, supported fix.** `file_packager` skips its own fetch entirely
-when the page provides `Module.getPreloadedPackage(name, size)`. Implement that in
-`web/game-html.mjs`, streaming into **one** buffer preallocated from `Content-Length` /
-`REMOTE_PACKAGE_SIZE` (the size is known up front), and the peak drops from ~2× to ~1×. That is a
-page-side change with no engine or CMake involvement — the highest-value mobile work now, and it
-did not appear on any list while the heap was believed to be the problem.
+⚠️ **Do not benchmark this over localhost.** Unthrottled, the two paths measure the same (2.83 vs
+2.78 GiB) and the fix looks worthless. Localhost delivers faster than the JS reader drains, so
+Chrome buffers ~1.25 GiB in the network service — a transient the same size as the copy being
+removed, overlapping it. A run that keeps **nothing at all** still peaks at 1.57 GiB, which is how
+we caught it; `cache: 'no-store'` changes nothing, so it is backpressure, not the HTTP cache. The
+throttled column is the one that describes a phone. Full numbers in
+[`ASSET-SIZE.md`](ASSET-SIZE.md#why-this-still-matters-mobile).
 
 After that, the remaining question is whether a phone will hold ~1.3 GiB of asset buffer plus a
 small heap. If not, the levers are the ones that were always real: a **smaller archive subset** for

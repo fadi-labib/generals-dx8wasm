@@ -74,9 +74,11 @@ Then reach it from the phone per the section above and check:
 ## T2 — Phone with the FULL 1.27 GiB bundle
 
 **Decides:** whether a phone survives the asset footprint — the half of §1c still open. Expected to
-be the failure, and **how** it fails is the data: dying during *download* points at the ~2× transient
-peak (`fetchRemotePackage` buffers all chunks then allocates a second full-size array); dying after
-load points at the ~1× resident buffer.
+be the failure, and **how** it fails is the data: dying *after* the download points at the ~1×
+resident buffer (~1.3 GiB), which is the cost that remains. Dying *during* the download would be a
+surprise now that the page streams into one preallocated buffer (peak ~1× rather than ~2×, measured
+3.10 → 1.66 GiB) — if that happens, check the console for `[gx] asset prefetch declined`, which
+means the page fell back to `file_packager`'s own double-buffering loader.
 
 ```bash
 GX_BUILD_DIR=build/shrunk-audio-only PORT=8195 HOST=0.0.0.0 node scripts/serve-game.mjs

@@ -11,6 +11,96 @@
 //                      (a static host has no relay of its own).
 //   coiServiceWorker - true: register coi-serviceworker.js first, so pthreads/SharedArrayBuffer
 //                      work on static hosts that can't send COOP/COEP headers.
+// Asset-bundle prefetch: halves the peak memory of the download.
+//
+// file_packager's own loader (assets.js) streams the .data into a chunks[] array and THEN
+// allocates a second buffer the full size of the bundle and copies every chunk into it, so the
+// browser holds ~2x the bundle (~2.5 GB for the 1.27 GiB bundle) at the moment the copy runs.
+// That peak, not the wasm heap, is what makes the bundled build hostile to phones — see
+// docs/ASSET-SIZE.md.
+//
+// The packager skips its own fetch entirely when the page defines Module.getPreloadedPackage,
+// so we stream the bundle here into ONE Uint8Array preallocated from Content-Length and hand
+// back its ArrayBuffer: one copy, ~1x peak. Nothing is wasted holding it afterwards either —
+// MEMFS keeps canOwn subarrays into this very buffer, so it has to stay alive regardless.
+//
+// Two things about that hook shape the code:
+//   1. It is called SYNCHRONOUSLY while assets.js evaluates, and its return value goes straight
+//      into processPackageData(), which asserts an ArrayBuffer -- a Promise is rejected (and,
+//      being truthy, would suppress the fallback fetch and abort the boot). So the bundle must
+//      already be in hand, which is why this script injects cursors.js/assets.js/GeneralsXZH.js
+//      itself once the stream finishes instead of them being static tags. Relative order is
+//      preserved; only the start time moves.
+//   2. Anything the hook returns is trusted blindly. A short read or a wrong URL therefore does
+//      not fail loudly, it produces a silently corrupt filesystem. So the hook DECLINES
+//      (returns undefined, and the packager fetches the bundle the old way) unless the name it
+//      asks for is the one we streamed and the byte count matches the packager's own metadata.
+const assetPrefetchScript = `<script>
+(function(){
+  var URL_NAME = 'assets.data';
+  var got = null, len = 0;
+  window.__gxAssetLoad = { loaded: 0, total: 0, prefetched: false };
+
+  // Called by assets.js. Declining is always safe; returning the wrong bytes never is.
+  Module.getPreloadedPackage = function(name, size){
+    // name comes from Module.locateFile if the page ever defines one; we fetched a fixed URL.
+    if (!got || name !== URL_NAME || len !== size) return undefined;
+    window.__gxAssetLoad.prefetched = true;
+    return got.buffer;
+  };
+
+  function inject(src){
+    return new Promise(function(resolve, reject){
+      var s = document.createElement('script');
+      s.src = src; s.async = false;
+      s.onload = resolve;
+      // cursors.js is optional (the engine falls back to system cursors), so a miss is not fatal.
+      s.onerror = function(){ (src === 'cursors.js' ? resolve : reject)(new Error('load failed: ' + src)); };
+      document.body.appendChild(s);
+    });
+  }
+
+  async function prefetch(){
+    var r = await fetch(URL_NAME);
+    if (!r.ok) throw new Error(r.status + ' ' + URL_NAME);
+    var total = Number(r.headers.get('Content-Length') || 0);
+    // No length (chunked or compressed transfer) or no stream: decline and let assets.js fetch
+    // it. Preallocating from a compressed length would be worse than the double it replaces.
+    if (!total || !r.body) return;
+    window.__gxAssetLoad.total = total;
+
+    var buf = new Uint8Array(total), written = 0, read = 0, overflow = null;
+    var reader = r.body.getReader(), step = Math.max(1, Math.floor(total / 10)), next = step;
+    for (;;) {
+      var c = await reader.read();
+      if (c.done) break;
+      // Once a chunk does not fit, everything after it must queue too, or the bytes reorder.
+      if (!overflow && written + c.value.length <= total) { buf.set(c.value, written); written += c.value.length; }
+      else { (overflow = overflow || []).push(c.value); }
+      read += c.value.length;
+      window.__gxAssetLoad.loaded = read;
+      if (read >= next) { next += step; console.log('[gx] assets ' + Math.round(read * 100 / total) + '%'); }
+    }
+    if (overflow) {
+      // Content-Length undercounted the body: rebuild exactly. This is the 2x path again, but
+      // correctness first -- and __gxAssetLoad tells a harness the optimisation did not apply.
+      var merged = new Uint8Array(read), at = written;
+      merged.set(buf.subarray(0, written));
+      for (var i = 0; i < overflow.length; i++) { merged.set(overflow[i], at); at += overflow[i].length; }
+      buf = merged;
+    }
+    got = buf; len = read;
+  }
+
+  prefetch()
+    .catch(function(e){ console.log('[gx] asset prefetch declined (' + e.message + '); assets.js will fetch'); })
+    .then(function(){ return inject('cursors.js'); })
+    .then(function(){ return inject('assets.js'); })
+    .then(function(){ return inject('GeneralsXZH.js'); })
+    .catch(function(e){ console.error('engine load failed: ' + e.message); });
+})();
+</script>`;
+
 export function gameHtml(opts = {}) {
   const {
     arguments: argList = [],
@@ -41,7 +131,7 @@ export function gameHtml(opts = {}) {
   const userDataTag = '<script src="telemetry.js"></script>\n<script src="user-data.js"></script>\n<script src="touch-controls.js"></script>\n';
   const engineTags = byoAssets
     ? userDataTag + '<script src="byo-assets.js"></script>\n<script src="GeneralsXZH.js"></script>'
-    : userDataTag + '<script src="cursors.js"></script>\n<script src="assets.js"></script>\n<script src="GeneralsXZH.js"></script>';
+    : userDataTag + assetPrefetchScript;
   const brokerTag = localBroker
     ? `<script>try{window.gxNetConfig.mqttBrokers.unshift(location.origin.replace(/^http/,'ws')+'/mqtt');}catch(e){}</script>\n`
     : '';

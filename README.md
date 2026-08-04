@@ -367,9 +367,10 @@ long-standing wrong diagnosis (a 256 MB heap runs the game fine). Two real cause
    cannot work. Check `crossOriginIsolated` in the phone's console; if it is `false`, fix that
    first. `adb reverse tcp:8100 tcp:8100` lets an Android phone reach the dev server as its own
    localhost. See [`docs/MANUAL-TESTS.md`](docs/MANUAL-TESTS.md).
-2. **Asset delivery.** The whole packed bundle is downloaded into memory — ~1× its size resident,
-   and ~2× transiently while downloading. For a 1.27 GiB bundle that is a peak no phone will like.
-   Use a smaller bundle, or BYO. See [`docs/ASSET-SIZE.md`](docs/ASSET-SIZE.md).
+2. **Asset delivery.** The whole packed bundle is downloaded into memory and stays resident at ~1×
+   its size. (The transient ~2× download peak is fixed — the page streams into one preallocated
+   buffer.) For a 1.27 GiB bundle, ~1.3 GiB resident is still more than a phone will like: use a
+   smaller bundle, or BYO. See [`docs/ASSET-SIZE.md`](docs/ASSET-SIZE.md).
 
 **Port already in use.** `AUTO_PORT=1`, or `fuser -k 8100/tcp`.
 

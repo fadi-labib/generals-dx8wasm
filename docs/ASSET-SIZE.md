@@ -112,13 +112,48 @@ the preloaded bytes with `canOwn`, storing a *reference* into the JS-side fetch 
 copying them into wasm memory; a Release engine at `GX_HEAP_MB=256` runs a full 60 FPS match on
 the 1295.64 MiB bundle. See [`OPEN-ITEMS.md`](OPEN-ITEMS.md) §1c for the measurements.
 
-Memory is still the mobile problem, just not in the heap: the bundle sits in the **JS heap** at ~1×
-for the session and ~2× transiently while downloading (`file_packager` buffers all chunks, then
-allocates a second full-size array to concatenate them). Shrinking the bundle therefore still pays
-— it is the ~2.6 GiB download peak and the ~1.3 GiB resident buffer that a phone has to survive,
-not a 3.5 GB heap. The heap does remain non-growable, for an unrelated reason: with threads plus
-WebGL2 a growable heap becomes a resizable `ArrayBuffer`, and WebGL refuses typed-array views of
-those.
+Memory is still the mobile problem, just not in the heap: the bundle sits outside wasm memory, in
+one JS-side `ArrayBuffer`, for the whole session. Shrinking the bundle therefore still pays — it is
+that ~1.3 GiB resident buffer a phone has to survive, not a 3.5 GB heap. The heap does remain
+non-growable, for an unrelated reason: with threads plus WebGL2 a growable heap becomes a resizable
+`ArrayBuffer`, and WebGL refuses typed-array views of those.
+
+**The transient download peak was ~2× that, and is now ~1× (fixed 2026-08-05).** `file_packager`'s
+own loader buffers every chunk and *then* allocates a second full-size array to concatenate them, so
+the browser briefly holds two copies. `web/game-html.mjs` now streams the bundle itself into one
+buffer preallocated from `Content-Length` and hands it to the packager via
+`Module.getPreloadedPackage`, which makes the packager skip its own fetch. Measured on the 1295.64
+MiB bundle, peak Pss across the whole Chrome process tree:
+
+| download path | localhost (disk speed) | throttled to 60 MB/s |
+|---|---|---|
+| `file_packager` chunks + concatenate | 2.83 GiB | **3.10 GiB** |
+| one preallocated buffer (current) | 2.78 GiB | **1.66 GiB** |
+
+**Read the throttled column, not the localhost one.** Over localhost the bytes arrive faster than
+the JS reader drains them, so Chrome buffers ~1.25 GiB inside the network service — a transient the
+same size as the copy being removed, overlapping it, which hides the entire effect. Proof that it is
+browser-side and not ours: a run that reads every chunk and *keeps nothing* still peaks at 1.57 GiB.
+It is not the HTTP cache either — `cache: 'no-store'` moves it by nothing. It is backpressure, and
+it does not happen when delivery is slower than the reader, which is every real network. Under
+throttling the two paths separate cleanly: the preallocated one ramps monotonically to 1.66 GiB, the
+chunked one ramps to 1.77 GiB and then jumps 1.4 GiB in one step as it concatenates.
+
+Reproduce with `scripts/memtest-bundle.html` (engine-free, so it measures only the download) and
+`scripts/mem-peak.mjs` (samples summed Pss over the Chrome process tree, applies CDP throttling):
+
+```bash
+cp scripts/memtest-bundle.html build/shrunk-audio-only/GeneralsMD/
+GX_BUILD_DIR=build/shrunk-audio-only PORT=8199 node scripts/serve-game.mjs &
+U=http://127.0.0.1:8199/memtest-bundle.html
+node scripts/mem-peak.mjs "$U?mode=chunks"   55 60   # 3.10 GiB — jumps at the concatenate
+node scripts/mem-peak.mjs "$U?mode=prealloc" 55 60   # 1.66 GiB — monotonic ramp
+node scripts/mem-peak.mjs "$U?mode=discard"  55 60   # keeps nothing: the browser-side floor
+```
+
+Modes: `chunks` reproduces `file_packager`'s loader, `prealloc` reproduces the current page,
+`discard` reads and drops every chunk. `&nostore=1` adds `cache: 'no-store'`. The third argument is
+the throttle in MB/s — omit it and you measure the localhost artifact instead.
 
 Measured: the engine boots fine at `GX_HEAP_MB=1024`. So the engine isn't the blocker — asset
 delivery is.

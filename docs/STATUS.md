@@ -57,8 +57,13 @@ backend and runs a real, playable build.
 - **The "mobile is blocked by the fixed heap" diagnosis was wrong** and is retracted: a Release
   engine at `GX_HEAP_MB=256` runs a full 60 FPS skirmish on the 1.27 GiB bundle, because MEMFS
   references the JS-side fetch buffer instead of copying into wasm memory. Mobile's real cost is
-  JS-heap — ~1× the bundle resident, ~2× transiently while downloading. See
+  that JS-side buffer — ~1× the bundle, resident for the session. See
   [`OPEN-ITEMS.md`](OPEN-ITEMS.md) §1c.
+- **The transient ~2× download peak is gone** (`Module.getPreloadedPackage` in
+  `web/game-html.mjs`): 3.10 → 1.66 GiB peak Pss on the 1.27 GiB bundle, throttled to 60 MB/s.
+  Measure it with `scripts/mem-peak.mjs` — and always throttle, because over localhost the fix
+  measures as worthless for a reason that has nothing to do with the fix
+  ([`ASSET-SIZE.md`](ASSET-SIZE.md#why-this-still-matters-mobile)).
 - **Gadget coordinates are derived from the game's own `.wnd` layouts** (`scripts/wnd-coords.mjs`)
   rather than read off screenshots, so a layout or canvas change fails calibration loudly.
 

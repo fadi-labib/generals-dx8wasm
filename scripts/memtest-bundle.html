@@ -1,0 +1,39 @@
+<!-- SPDX-License-Identifier: GPL-3.0-only
+     Copy into a packed bundle dir (build/<tree>/GeneralsMD/) and load it from the dev server;
+     measure it with scripts/mem-peak.mjs. See docs/ASSET-SIZE.md. -->
+<!doctype html><meta charset=utf-8><title>bundle download memory test</title>
+<body><pre id=out>starting…</pre>
+<script>
+// Isolates the memory cost of DOWNLOADING assets.data, with no engine in the page.
+//   ?mode=chunks   - what file_packager's loader does: chunks[] then one full-size copy
+//   ?mode=prealloc - what web/game-html.mjs now does: one buffer sized from Content-Length
+//   ?mode=discard  - read and throw every chunk away: the browser-side floor
+var mode = new URLSearchParams(location.search).get('mode') || 'prealloc';
+var out = document.getElementById('out');
+function say(t){ out.textContent = t; console.log('[memtest] ' + t); }
+(async function(){
+  var t0 = performance.now();
+  // ?nostore=1 opts out of the HTTP cache for this request, to test whether the browser-side
+  // transient is Chrome buffering a cacheable 1.27 GiB response on its way to disk.
+  var noStore = new URLSearchParams(location.search).get('nostore');
+  var r = await fetch('assets.data', noStore ? { cache: 'no-store' } : undefined);
+  var total = Number(r.headers.get('Content-Length') || 0);
+  var reader = r.body.getReader();
+  var held = null, read = 0;
+  if (mode === 'chunks') {
+    var chunks = [];
+    for (;;) { var c = await reader.read(); if (c.done) break; chunks.push(c.value); read += c.value.length; }
+    var buf = new Uint8Array(chunks.reduce(function(a,c){ return a + c.length; }, 0)), off = 0;
+    for (var i = 0; i < chunks.length; i++) { buf.set(chunks[i], off); off += chunks[i].length; }
+    held = buf;
+  } else if (mode === 'prealloc') {
+    var pre = new Uint8Array(total), w = 0;
+    for (;;) { var c2 = await reader.read(); if (c2.done) break; pre.set(c2.value, w); w += c2.value.length; read += c2.value.length; }
+    held = pre;
+  } else {
+    for (;;) { var c3 = await reader.read(); if (c3.done) break; read += c3.value.length; }
+  }
+  window.__held = held;   // keep it alive, as the real loader does
+  say(mode + ' done read=' + read + ' total=' + total + ' ms=' + Math.round(performance.now() - t0));
+})().catch(function(e){ say('FAILED ' + e.message); });
+</script>
