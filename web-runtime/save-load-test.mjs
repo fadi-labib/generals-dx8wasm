@@ -329,23 +329,49 @@ const code = await withSession(url, async ({ send, sessionId, logs, screenshot }
     // skirmish when the ESC menu opens, so logic frames can be at a standstill while rendering
     // continues perfectly. Zero fresh spans is therefore a MEANINGFUL state (paused), not a broken
     // probe, and the numbers below are what let the next reader tell those apart without a reboot.
-    let stall = 0, resumed = 0, freshCount = 0, maxFresh = 0;
+    // WHAT A LOAD LOOKS LIKE IN THIS TELEMETRY — and what it does NOT look like.
+    //
+    // The first version of this check hunted for one long frame.logic span, reasoning from the
+    // ~1.5 s span the boot map load produces. That is wrong, and it produced a FALSE NEGATIVE on a
+    // load that demonstrably worked: 7199 fresh spans arrived, none over 51 ms, so the harness
+    // reported failure while the screenshot showed the control bar re-initialised, the dialogs gone
+    // and a fresh game up.
+    //
+    // Restoring a save does not run a long LOGIC FRAME. It runs a blocking load during which no
+    // logic frames happen at all. So the signature is a GAP IN SPAN ARRIVAL, not a large span value
+    // — the series stops, then restarts. Poll at 500 ms and look for consecutive polls that add
+    // nothing: in normal play spans arrive continuously (~30/s here), so a full second of silence
+    // does not otherwise occur.
+    const GAP_POLLS = 2;          // 2 x 500 ms of no new spans at all
+    const RESUME_SPANS = 40;      // and then real frames again afterwards
+    let freshCount = 0, maxFresh = 0, gapPolls = 0, sawGap = false, afterGap = 0, gapMs = 0;
+    let lastCount = beforeSpans.length, gapStart = 0;
     const loadDeadline = Date.now() + 120000;
     while (Date.now() < loadDeadline) {
       const now = spanMs();
-      const fresh = now.slice(beforeSpans.length);
-      freshCount = fresh.length;
-      maxFresh = fresh.length ? Math.max(...fresh) : 0;
-      const big = fresh.findIndex((ms) => ms > 400);
-      if (big >= 0) {
-        stall = fresh[big];
-        resumed = fresh.length - big - 1;
-        if (resumed >= 20) break;
+      freshCount = now.length - beforeSpans.length;
+      const freshArr = now.slice(beforeSpans.length);
+      if (freshArr.length) maxFresh = Math.max(maxFresh, ...freshArr);
+
+      if (now.length === lastCount) {
+        if (gapPolls === 0) gapStart = Date.now();
+        gapPolls++;
+        if (gapPolls >= GAP_POLLS && !sawGap) sawGap = true;
+      } else {
+        if (sawGap) {
+          if (!gapMs) gapMs = Date.now() - gapStart;
+          afterGap += now.length - lastCount;
+          if (afterGap >= RESUME_SPANS) break;
+        }
+        gapPolls = 0;
       }
-      await sleep(2000);
+      lastCount = now.length;
+      await sleep(500);
     }
     console.log(`load-half telemetry: spans before=${beforeSpans.length}, fresh=${freshCount}, ` +
-      `max fresh span=${maxFresh.toFixed(1)} ms`);
+      `max fresh span=${maxFresh.toFixed(1)} ms, logic gap=${sawGap ? gapMs + ' ms' : 'none'}, ` +
+      `spans after gap=${afterGap}`);
+    const stall = sawGap ? gapMs : 0, resumed = afterGap;
 
     // Dump the console tail so the next reader can diagnose without another ~4-minute boot. Engine
     // fprintf(stderr) runs on a Web Worker and never reaches a page-attached CDP harness, so this
@@ -357,21 +383,27 @@ const code = await withSession(url, async ({ send, sessionId, logs, screenshot }
       console.log('  console tail -> /tmp/save-load-console.log');
     } catch { /* best effort */ }
 
-    if (stall && resumed >= 20) {
-      console.log(`PASS (load half, weak oracle): a ${stall.toFixed(0)} ms load stall appeared ` +
-        `after ButtonLoadConfirm and ${resumed} normal frames followed it, which is the shape of a ` +
-        `real save restore. This does NOT prove the restored state matches the save — see the ` +
-        `comment above for the one-line engine change that would.`);
+    await shot('6-after-load');
+    if (sawGap && resumed >= RESUME_SPANS) {
+      console.log(`PASS (load half, proxy oracle): logic frames stopped for ${stall} ms after ` +
+        `ButtonLoadConfirm and then ${resumed} frames resumed — the shape of a blocking save ` +
+        `restore. Normal play never goes a full second without a logic frame.`);
+      console.log('  This does NOT prove the restored state matches what was saved; it proves a ' +
+        'load ran. Confirm visually in /tmp/save-load-6-after-load.png: a real restore ' +
+        're-initialises the control bar (faction insignia back, build queue emptied). The engine ' +
+        'change that would make this decisive is in the comment above.');
       console.log('PASS: save/load UI round-trip drove both halves.');
       return 0;
     }
 
-    console.error(`FAIL (load half): after ButtonLoadConfirm, stall=${stall || 'none'} ms, ` +
-      `frames after it=${resumed}. Expected one span > 400 ms (the map reload) followed by 20+ ` +
-      `normal frames. Either the row was never selected (ButtonLoad stays disabled without it), ` +
-      `the confirm dialog was not the load one — SaveDesc/Overwrite/Load confirms all share pixel ` +
-      `${loadConfirm.x},${loadConfirm.y} — or the load failed. The save half already PASSED, so ` +
-      `this is a load-path result, not a harness-wiring result.`);
+    console.error(`FAIL (load half): after ButtonLoadConfirm, logic gap=${stall || 'none'} ms, ` +
+      `spans after gap=${resumed}, fresh spans=${freshCount}. Expected logic frames to STOP for ` +
+      `>=1 s (the blocking restore) and then resume. Note what this does NOT mean: plenty of fresh ` +
+      `spans with no gap is what a load that never started looks like. Check, in order — shot 4: ` +
+      `is row ${SAVE_ROW} highlighted and are LOAD GAME/DELETE bright rather than grey? shot 5: is ` +
+      `the "Current game data will be lost" dialog up? shot 6: did the control bar re-initialise? ` +
+      `If shot 6 shows a fresh game, the LOAD WORKED and this oracle is what is broken — that has ` +
+      `already happened once here.`);
     try {
       const { writeFileSync } = await import('node:fs');
       writeFileSync('/tmp/save-load-fail.png', await screenshot());
