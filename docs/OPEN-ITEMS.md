@@ -475,9 +475,18 @@ same-frame pair; a check box appears not to.
   is lower-risk than it was, but it is still unexercised.
 - ⚠️ **Reconnect under real packet loss** — clean drop/rejoin is covered; lossy links are not
   (the ICE-restart path only runs when a connection actually degrades).
-- 🔧 **Static-host MP uses the *public* broker** — the private on-origin signaling broker
-  (`web-mp/broker-server.mjs`) only works when you self-host the page; `build-static.mjs` falls back
-  to public brokers (a dependency you don't control). See `DISTRIBUTION.md`.
+- ✅ **Static-host MP can now use a broker you control** (2026-08-05). `build-static.mjs` had no way
+  to point a static export at `web-mp/broker-server.mjs`, so it fell back to three free public MQTT
+  brokers — the documented workaround was to hand-edit the emitted page. Now `BROKER=wss://…/mqtt`
+  bakes it in and `BROKER_ONLY=1` **removes** the public fallbacks, so nothing you do not control is
+  contacted (at the cost of no backup — the build prints which mode it used, warns on a `ws://` URL
+  an https page could never reach, and refuses `BROKER_ONLY=1` without `BROKER`).
+  `web-runtime/static-broker-test.mjs` (heavy list) verifies it end to end and is careful about the
+  oracle: a mesh forming only proves *some* broker worked, so it builds with the public list removed
+  **and** asserts the broker's own topic log saw the room (`GX_BROKER_VERBOSE=1`, off by default
+  because a room key is an invite secret). Serves `dist/` with no COOP/COEP, as a real static host
+  does, so the COI service worker is exercised too — `crossOriginIsolated` asserted true. See
+  [`DISTRIBUTION.md`](DISTRIBUTION.md).
 
 ---
 

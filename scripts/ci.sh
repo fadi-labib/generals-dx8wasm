@@ -128,6 +128,11 @@ node web-runtime/user-data-test.mjs
 serve_on 8190
 MENU_URL=http://127.0.0.1:8190/ SCENARIOS=menu node web-runtime/coverage-dump-test.mjs
 node web-runtime/mp-mesh-n.mjs
+# Static export + a broker YOU run: builds dist/ with BROKER_ONLY=1, serves it with NO COOP/COEP
+# (the condition the COI service worker exists for), and asserts a rendezvous happened through
+# that broker -- witnessed twice, by the mesh forming with public brokers removed and by the
+# broker's own topic log. Self-contained: it starts its own broker and static server.
+node web-runtime/static-broker-test.mjs
 # Needs the built engine above: it drives a replay and asserts on the telemetry stream,
 # including tel.dropped. Without it in this list the drop-count gate -- the thing that lets a
 # "zero records of X" claim be honest -- was only ever run by hand.

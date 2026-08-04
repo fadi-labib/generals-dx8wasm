@@ -62,8 +62,25 @@ For a controlled, reliable, private deployment, run your **own** broker:
 PORT=8300 HOST=0.0.0.0 node web-mp/broker-server.mjs      # ws://…:8300/mqtt
 node web-mp/broker-test.mjs                                # round-trip self-test -> PASS
 ```
-Front it with TLS (`wss://`, browsers require it from an https page) and point the game at it
-by prepending its URL in the page: `gxNetConfig.mqttBrokers.unshift('wss://broker.example.com/mqtt')`.
+Front it with TLS (`wss://` — browsers require it from an https page), then bake it into the
+static build. This used to mean hand-editing the emitted page; it is now a build flag:
+
+```
+BROKER=wss://broker.example.com/mqtt BYO=1 node scripts/build-static.mjs   # prefer yours, keep public fallback
+BROKER_ONLY=1 BROKER=wss://…/mqtt BYO=1 node scripts/build-static.mjs      # yours ONLY, no public brokers
+```
+
+Which one to pick is a real decision, not a default. Plain `BROKER=` *prepends* yours and leaves
+the public brokers as backup, so a rendezvous still works if your broker is down — but it means
+players may contact a third party you do not control. `BROKER_ONLY=1` removes them entirely: no
+outside dependency, no fallback either. The build prints which it did, and refuses
+`BROKER_ONLY=1` with no `BROKER` (that would leave the page unable to rendezvous at all).
+
+Verified end to end by `node web-runtime/static-broker-test.mjs` (in the `CI_HEAVY=1` list): it
+builds a `BROKER_ONLY=1` export, serves it with **no** COOP/COEP headers the way a real static
+host does, and asserts two peers meet — witnessed both by the mesh forming with the public list
+removed and by the broker's own topic log (`GX_BROKER_VERBOSE=1`).
+
 NAT traversal (STUN/TURN) is already configured in `signaling.js`; swap in your own TURN there
 for reliability at scale.
 

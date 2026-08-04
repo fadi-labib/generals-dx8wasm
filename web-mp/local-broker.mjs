@@ -18,6 +18,11 @@
 import { createHash } from 'node:crypto';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+// GX_BROKER_VERBOSE=1 logs SUBSCRIBE/PUBLISH topics. Off by default because a room key is a
+// shared secret (it is the invite) and this would write it to a log; on, the broker becomes a
+// witness that a rendezvous really went through THIS broker rather than a public fallback,
+// which is what web-runtime/static-broker-test.mjs asserts on.
+const VERBOSE = /^(1|true|yes|on)$/i.test(process.env.GX_BROKER_VERBOSE || '');
 
 // ── WebSocket framing (RFC 6455), server side, no deps ──────────────────────
 
@@ -157,12 +162,14 @@ function drainMqtt(mq, client, clients, log) {
         const topic = body.slice(p, p + tl).toString('utf8'); p += tl;
         p += 1;                                          // requested QoS byte
         client.subs.add(topic); grants.push(0x00);       // granted QoS 0
+        if (VERBOSE) log('SUBSCRIBE ' + topic);
       }
       client.send(Buffer.from([0x90, ...mqttEncLen(2 + grants.length), (pid >> 8) & 0xff, pid & 0xff, ...grants]));
     } else if (type === 3) {                             // PUBLISH (QoS 0 expected)
       const tl = body.readUInt16BE(0);
       const topic = body.slice(2, 2 + tl).toString('utf8');
       const payload = body.slice(2 + tl);                // (no packet id at QoS 0)
+      if (VERBOSE) log('PUBLISH ' + topic + ' (' + payload.length + 'B)');
       fanout(clients, topic, payload);
     } else if (type === 12) {                            // PINGREQ -> PINGRESP
       client.send(Buffer.from([0xd0, 0x00]));

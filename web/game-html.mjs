@@ -108,7 +108,17 @@ export function gameHtml(opts = {}) {
     localBroker = true,
     coiServiceWorker = false,
     byoAssets = false,
+    brokerUrl = '',
+    brokerOnly = false,
   } = opts;
+  // A static host cannot run the dev server's on-origin relay, and the fallback list in
+  // web-mp/signaling.js is three FREE PUBLIC MQTT brokers — shared, rate-limited, best-effort,
+  // and a dependency you do not control. brokerUrl bakes your own (web-mp/broker-server.mjs)
+  // into the page so a static deployment can rendezvous through it instead.
+  if (brokerUrl && !/^wss?:\/\//.test(brokerUrl))
+    throw new Error(`brokerUrl must be a ws:// or wss:// URL, got ${JSON.stringify(brokerUrl)}`);
+  if (brokerOnly && !brokerUrl)
+    throw new Error('brokerOnly needs a brokerUrl — otherwise the page would have no broker at all');
   const mapArg = JSON.stringify(argList);
 
   const coiTag = coiServiceWorker ? '<script src="coi-serviceworker.js"></script>\n' : '';
@@ -132,9 +142,18 @@ export function gameHtml(opts = {}) {
   const engineTags = byoAssets
     ? userDataTag + '<script src="byo-assets.js"></script>\n<script src="GeneralsXZH.js"></script>'
     : userDataTag + assetPrefetchScript;
-  const brokerTag = localBroker
-    ? `<script>try{window.gxNetConfig.mqttBrokers.unshift(location.origin.replace(/^http/,'ws')+'/mqtt');}catch(e){}</script>\n`
-    : '';
+  // Broker selection, in precedence order. brokerOnly REPLACES the public list (nothing you do
+  // not control is contacted, at the cost of no fallback if your broker is down); otherwise the
+  // URL is merely preferred and the public brokers remain as backup.
+  let brokerTag = '';
+  if (localBroker) {
+    brokerTag = `<script>try{window.gxNetConfig.mqttBrokers.unshift(location.origin.replace(/^http/,'ws')+'/mqtt');}catch(e){}</script>\n`;
+  } else if (brokerUrl) {
+    const u = JSON.stringify(brokerUrl);
+    brokerTag = brokerOnly
+      ? `<script>try{window.gxNetConfig.mqttBrokers=[${u}];}catch(e){}</script>\n`
+      : `<script>try{window.gxNetConfig.mqttBrokers.unshift(${u});}catch(e){}</script>\n`;
+  }
 
   return `<!doctype html><meta charset=utf-8><title>GeneralsX (wasm)</title>
 ${coiTag}<style>html,body{margin:0;height:100%;overflow:hidden;background:#111}

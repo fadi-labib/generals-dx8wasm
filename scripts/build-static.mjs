@@ -2,12 +2,14 @@
 // Emit a self-contained static site (dist/) that runs GeneralsX wasm on ANY static host
 // (GitHub Pages, itch.io, object storage) — no server code required. A bundled COI service
 // worker injects the COOP/COEP headers that pthreads/SharedArrayBuffer need, so the game
-// works even on hosts that can't set response headers. The private MQTT relay isn't
-// available on a static host, so multiplayer signaling falls back to the public brokers.
+// works even on hosts that can't set response headers. The dev server's on-origin MQTT relay
+// isn't available on a static host, so multiplayer signaling falls back to the public brokers
+// unless you pass BROKER= (see below) to point it at one you run.
 //
 //   node scripts/build-static.mjs               -> dist/GeneralsMD/ (assets.data SYMLINKED — local testing only)
 //   COPY_ASSETS=1 node scripts/build-static.mjs -> dist/ deployable as-is (copies the multi-GB bundle)
 //   BYO=1 node scripts/build-static.mjs         -> ships no game data; players import their own install
+//   BROKER=wss://host/mqtt [BROKER_ONLY=1]      -> MP signaling through a broker you run
 //   npx serve dist  (or any static server)      -> open /GeneralsMD/
 //
 // BYO=1 is the preferred deployment: licensing-safe and it removes the multi-GB download.
@@ -49,9 +51,32 @@ if (engineArgs.length) console.log(`engine args: ${engineArgs.join(' ')}`);
 rmSync(join(repo, 'dist'), { recursive: true, force: true });
 mkdirSync(join(out, 'mp'), { recursive: true });
 
-// Static page: MP scripts under a copied mp/ dir, public-broker fallback, COI service worker.
+// BROKER=wss://your-host/mqtt points multiplayer signaling at a broker YOU run
+// (web-mp/broker-server.mjs) instead of the three free public MQTT brokers in
+// web-mp/signaling.js — which are shared, rate-limited, best-effort, and a dependency you do not
+// control. Without it a static export has no relay of its own and falls back to those.
+//   BROKER=wss://mp.example.com/mqtt BYO=1 node scripts/build-static.mjs
+// BROKER_ONLY=1 additionally REMOVES the public fallbacks, so nothing you do not control is ever
+// contacted — at the cost of no backup if your broker is down. Choose deliberately.
+const brokerUrl = process.env.BROKER || '';
+const brokerOnly = !!process.env.BROKER_ONLY;
+if (brokerUrl) {
+  console.log(`signaling broker: ${brokerUrl}${brokerOnly ? ' (ONLY — public fallbacks removed)' : ' (preferred; public brokers kept as fallback)'}`);
+  // A ws:// broker is unreachable from an https:// page: browsers block mixed content, and a
+  // static deployment is almost always https. Warn rather than fail — local testing is ws://.
+  if (brokerUrl.startsWith('ws://'))
+    console.warn('  !  ws:// broker — an https page cannot connect to it (mixed content). Use wss:// in production.');
+} else if (brokerOnly) {
+  console.error('BROKER_ONLY=1 without BROKER would leave the page with no broker at all'); process.exit(1);
+} else {
+  console.warn('no BROKER set — MP signaling will use the free PUBLIC brokers (shared, rate-limited).');
+  console.warn('  run your own: node web-mp/broker-server.mjs, then BROKER=wss://…/mqtt when building.');
+}
+
+// Static page: MP scripts under a copied mp/ dir, COI service worker, broker per the above.
 writeFileSync(join(out, 'index.html'),
-  gameHtml({ arguments: engineArgs, mpPrefix: 'mp/', localBroker: false, coiServiceWorker: true, byoAssets: byo }));
+  gameHtml({ arguments: engineArgs, mpPrefix: 'mp/', localBroker: false, coiServiceWorker: true,
+    byoAssets: byo, brokerUrl, brokerOnly }));
 
 copyFileSync(join(repo, 'web', 'coi-serviceworker.js'), join(out, 'coi-serviceworker.js'));
 // Page-side telemetry sink (window.gxTelemetry). Must load before the engine module — see
