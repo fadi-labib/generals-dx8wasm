@@ -106,10 +106,19 @@ find out. Nothing in this document has been implemented — it is analysis only.
 
 Asset size is no longer a *download* problem, but it is still a hard *memory* problem.
 
-Emscripten preloads the bundle into MEMFS, which is RAM, so the wasm heap must exceed it — hence
-`INITIAL_MEMORY = 3.5 GB`. No phone browser grants that. And the heap can't be made growable:
-with threads plus WebGL2 a growable heap becomes a resizable `ArrayBuffer`, and WebGL refuses
-typed-array views of those.
+**Corrected 2026-08-04.** This paragraph used to say the wasm heap must exceed the bundle — hence
+`INITIAL_MEMORY = 3.5 GB` — and that no phone grants that. **The premise was wrong.** MEMFS takes
+the preloaded bytes with `canOwn`, storing a *reference* into the JS-side fetch buffer rather than
+copying them into wasm memory; a Release engine at `GX_HEAP_MB=256` runs a full 60 FPS match on
+the 1295.64 MiB bundle. See [`OPEN-ITEMS.md`](OPEN-ITEMS.md) §1c for the measurements.
+
+Memory is still the mobile problem, just not in the heap: the bundle sits in the **JS heap** at ~1×
+for the session and ~2× transiently while downloading (`file_packager` buffers all chunks, then
+allocates a second full-size array to concatenate them). Shrinking the bundle therefore still pays
+— it is the ~2.6 GiB download peak and the ~1.3 GiB resident buffer that a phone has to survive,
+not a 3.5 GB heap. The heap does remain non-growable, for an unrelated reason: with threads plus
+WebGL2 a growable heap becomes a resizable `ArrayBuffer`, and WebGL refuses typed-array views of
+those.
 
 Measured: the engine boots fine at `GX_HEAP_MB=1024`. So the engine isn't the blocker — asset
 delivery is.

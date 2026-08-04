@@ -183,41 +183,84 @@ Two lessons worth keeping:
 
 ---
 
-## 1c. Mobile viability: blocked by the fixed wasm heap ⚠️
+## 1c. Mobile viability: **the heap was never the blocker** — corrected 2026-08-04 ⚠️
 
-Touch controls are built and gesture-verified, but the build **almost certainly cannot start on
-a phone at all**, for a reason unrelated to input:
+This section used to say the wasm heap must exceed the asset bundle, so no phone could ever start
+the game. **That was wrong**, and it parked mobile behind an imaginary wall for weeks. What is
+below replaces it.
 
-```
--sINITIAL_MEMORY=3758096384   # 3.5 GB, FIXED, non-growable
-assets.data                    2.0 GB
-```
+**The heap does not hold the assets.** `file_packager` calls `FS_createDataFile(..., canOwn=true)`,
+and MEMFS then does `node.contents = buffer.subarray(start, end)` — it stores a **reference** into
+the ArrayBuffer the fetch produced. That buffer is in the **JS heap, not wasm memory**, and the
+read-only `.big` archives are never written to, so they are never copied in.
 
-Emscripten preloads the asset bundle into **MEMFS — which is RAM** — so the heap must be larger
-than the packed assets. No phone browser hands out 3.5 GB; iOS Safari caps far below it.
+**Measured 2026-08-04** against the real 1295.64 MiB packed bundle (`build/shrunk-audio-only`),
+Release engine, real GPU, Alpine Assault skirmish:
 
-**The heap cannot simply be grown or shrunk.** With pthreads + WebGL2, growable shared memory is
-exposed as a *resizable* `ArrayBuffer`, and WebGL rejects typed-array views of those (it breaks
-`glUniformMatrix4fv` and friends), so `ALLOW_MEMORY_GROWTH` is not available. It has to be a
-fixed size that exceeds the preload.
+| `GX_HEAP_MB` | heap vs bundle | result |
+|---|---|---|
+| 1024 | 0.79× | full 60 FPS match, sim frame **8822**, 0 aborts |
+| 512 | 0.40× | full 60 FPS match, sim frame **8788**, 0 aborts |
+| 256 | **0.20×** | full 60 FPS match, sim frame **8780**, 0 aborts |
 
-So mobile is not blocked by the constant — it is blocked by **assets being copied into RAM
-wholesale**. BYO does not help: it copies OPFS → MEMFS too. Making mobile viable needs either
+All three render terrain, HUD, radar, command bar and units — screenshots at `/tmp/heap{1024,512,256}.png`.
+A heap **one fifth** the size of the bundle runs the game, which settles it: `GX_HEAP_MB` buys
+nothing for asset delivery, and lowering it is not what unblocks mobile.
 
-1. **on-demand reads from OPFS** instead of a full copy into MEMFS (the real fix), or
-2. a **much smaller archive subset** for a mobile bundle.
-
-`GX_HEAP_MB` (cmake option, default 3584) exists so this can be measured rather than guessed:
-
+Reproduce (a heap change is **link-only**, ~15 s — not a rebuild):
 ```bash
-emcmake cmake -S engine/GeneralsX -B build/wasm-engine-mobile \
-  -DCMAKE_BUILD_TYPE=Release -DGX_HEAP_MB=1024 ...
+cmake -S engine/GeneralsX -B build/wasm-engine-release -DGX_HEAP_MB=256
+cmake --build build/wasm-engine-release --target z_generals
+mkdir -p build/heap-test/GeneralsMD && cd build/heap-test/GeneralsMD
+ln -f ../../shrunk-audio-only/GeneralsMD/{assets.data,assets.js,cursors.data,cursors.js} .
+cp ../../wasm-engine-release/GeneralsMD/GeneralsXZH.{js,wasm} .
+# then: MAP='Maps\Alpine Assault.map' GX_BUILD_DIR=build/heap-test PORT=8198 node scripts/serve-game.mjs
+#       CAPGPU=1 node scripts/cap-shot.mjs http://127.0.0.1:8198/ /tmp/heap256.png 300000
+# RESTORE THE TREE AFTERWARDS: -DGX_HEAP_MB=3584, rebuild, and re-link the bundle (below).
 ```
 
-**Measured (2026-07-26):** a Release build at `GX_HEAP_MB=1024` compiles to the same 8.57 MB
-wasm, requests exactly 1 GiB of fixed shared memory, and **boots successfully** — heap allocated,
-`preRun` run, BYO assets mounted (`DIST=… byo-mount-test.mjs`, 3/3). So the engine itself is fine
-at 1 GB. The blocker is confined to **asset delivery**, nothing else.
+⚠️ **Two limits on the numbers above, stated rather than buried.** Each run is one map, one human
+player, ~8800 frames (~5 min) — a 4-player battle with heavy unit and particle counts will want
+more heap than a quiet skirmish, so 256 MiB is "enough for this scenario", **not** a proven floor
+for all play. And this is desktop Chrome: it shows the heap requirement is decoupled from the
+bundle, **not** that a phone will grant what remains.
+
+### The real memory cost, and where mobile is actually blocked
+
+The bundle still occupies RAM — just JS-heap RAM, and worse than 1×:
+
+- **~1× for the whole session** (1.27 GiB), because MEMFS holds references into that buffer.
+- **~2× transiently during download** (~2.6 GiB peak). `fetchRemotePackage()` pushes every
+  streamed chunk into a `chunks[]` array, then allocates a **second** full-size `Uint8Array` and
+  copies them into it; both are live during the copy. No heap setting can influence this.
+
+**The transient double has a cheap, supported fix.** `file_packager` skips its own fetch entirely
+when the page provides `Module.getPreloadedPackage(name, size)`. Implement that in
+`web/game-html.mjs`, streaming into **one** buffer preallocated from `Content-Length` /
+`REMOTE_PACKAGE_SIZE` (the size is known up front), and the peak drops from ~2× to ~1×. That is a
+page-side change with no engine or CMake involvement — the highest-value mobile work now, and it
+did not appear on any list while the heap was believed to be the problem.
+
+After that, the remaining question is whether a phone will hold ~1.3 GiB of asset buffer plus a
+small heap. If not, the levers are the ones that were always real: a **smaller archive subset** for
+a mobile bundle, or **on-demand reads** so the bundle is never fully resident.
+
+### Why on-demand reads are still not trivial
+
+- **Custom OPFS-backed FS backend** (reads go straight to disk, no RAM copy) — OPFS *synchronous*
+  access handles exist only on workers, but under `PROXY_TO_PTHREAD` the engine's FS operations
+  are proxied to the **main thread** (the same queue behind the `.scb` early-init hang). Sync OPFS
+  handles are unavailable there. ⚠️ Reasoned from the proxy model, not yet tested.
+- **`FS.createLazyFile`** (sync XHR range requests, fetch-on-read) — plausible for the
+  HTTP-hosted bundle since the engine runs on a worker, but it does not help the BYO path at all,
+  and fetched chunks still accumulate in RAM.
+- **Smaller mobile archive subset** — no architecture risk, just a smaller game.
+
+**Lesson worth carrying:** the false claim was load-bearing — it was quoted in
+`cmake/emscripten.cmake`, `ASSET-SIZE.md` and here, and it justified both the 3.5 GB constant and
+the entire framing of the asset-shrink work. It survived because it was plausible, repeated, and
+never tested; **one 15-second relink refuted it.** When a documented constraint is blocking a whole
+tier, price the experiment that would disprove it before planning around it.
 
 ### Why the obvious fix is not obvious
 
@@ -496,9 +539,11 @@ uncompressed encodings**, so stripping campaign or videos saves essentially noth
     compressed" as "already optimal"), half-resolution `.tga` (~84 MiB), and restoring 44.1 kHz
     audio (~176 MiB back). All are one-flag changes to `shrink-assets.sh` if ever wanted.
   - Shipped bundle omits 4 `.BIK` movies (41 MiB); add `MOVIES=1` to restore the intro cinematics.
-  - ⚠️ **Still unverified:** `GX_HEAP_MB` at a phone-plausible size. Mobile was the original
-    motivation for shrinking, and 1.27 GiB preloaded into MEMFS may still exceed a phone's budget,
-    so the goal that justified this work is not yet demonstrated.
+  - ✅ **`GX_HEAP_MB` at a phone-plausible size — DONE 2026-08-04, and it refuted the premise.**
+    A Release engine at 1024 / 512 / **256** MiB all run a full 60 FPS Alpine Assault match on the
+    1295.64 MiB bundle: the heap never held the assets (MEMFS `canOwn` references the JS-side fetch
+    buffer). §1c has the table. The shrink work still pays for mobile, but for the JS-heap cost
+    (~1.3 GiB resident, ~2.6 GiB transient at download) rather than a 3.5 GB heap.
 
 - ❌ **WAV → MP3** (~−720 MB) and **TGA → DDS** (~−200 MB): 2.1 GB → ~1.2 GB, using formats the
   engine already decodes. Not implemented. Needs a repacker plus a decision on filename handling
