@@ -7,7 +7,9 @@ which carries the evidence and the next experiment for each item added below), t
 **Tiers A and B** of [`close-the-backlog`](superpowers/plans/2026-07-31-close-the-backlog.md) —
 see [`RESULTS-2026-08-01-close-the-backlog.md`](RESULTS-2026-08-01-close-the-backlog.md) for that
 session's narrative — which closed §4d entirely, the §4c heavy-path gap, and both §1d input
-defects, while filing one new §1d flake and blocking §4b on missing source archives. Ordered by tier (unknown → missing → loose ends
+defects. Then **Tiers C and D1** on 2026-08-04 ([`HANDOVER-2026-08-04.md`](HANDOVER-2026-08-04.md)):
+§4b shrunk and signed off (2.10 → 1.27 GiB), §1d's remaining flake fixed, and the save/load UI
+driven end to end. Ordered by tier (unknown → missing → loose ends
 → known-rough). Each item lists where it lives and how to verify. Update this file as items
 close; it is the single source of truth for "what's left" — and it drifted from the tree inside
 six hours the one time nobody did, so close items in the same commit that fixes them.
@@ -235,7 +237,7 @@ Neither easy route is clearly open, so this needs investigation before implement
 
 ---
 
-## 1d. Input: both causes explained and fixed; one new flake to chase ⚠️
+## 1d. Input: all three defects explained and fixed ✅
 
 Both original defects were found while building the CDP click and touch gates and are recorded
 in full — with their A/B tables — in [`INPUT-WALL-wasm.md`](INPUT-WALL-wasm.md). Both are now
@@ -244,16 +246,18 @@ SDL3, which binds pointer events), and the eaten first click was a hidden-menu r
 only a teleporting synthetic pointer can hit. Neither was dismissible as a rig artifact, and
 neither turned out to be what it first looked like.
 
-- ⚠️ **NEW: `clickAt()`'s hold is wall-clock, not frame-relative — a latent CI flake.** The
-  60 ms hold exists to put DOWN and UP in *different engine frames*. At ~60 FPS that is
-  comfortable; on a loaded machine one frame can exceed 60 ms and the pair collapses back into
-  a single frame. Seen once in four consecutive `options-roundtrip-test.mjs` runs, failing at
-  the **check box** while every push-button step passed — the exact signature this predicts,
-  since a push button latches on DOWN and survives a collapsed pair. **Next experiment:** raise
-  the hold (or derive it from measured frame time) and re-run the check-box path under
-  deliberate load; if the flake disappears, make the hold frame-based rather than a fixed
-  millisecond count. Risk: a gate that fails ~25% of the time under load reads as noise and
-  trains people to re-run rather than investigate.
+- ✅ **`clickAt()`'s wall-clock hold — FIXED 2026-08-04.** The 60 ms hold existed to put DOWN and
+  UP in *different engine frames*; on a loaded machine one frame can exceed 60 ms and the pair
+  collapses into a single frame. That was the ~1-in-4 flake, and it failed only at **check
+  boxes** — the exact signature predicted, since a push button latches on DOWN and survives a
+  collapsed pair. `scripts/cdp-input.mjs` now waits on presented frames via `rAF`, with a
+  wall-clock ceiling so a throttled tab cannot hang a harness and the old ms sleep as a fallback
+  when the page cannot be evaluated (`cdp-input-test.mjs`, 25 assertions, covers all three paths).
+  **Verified on the real engine:** `options-roundtrip-test.mjs` 5/5 with the check box actually
+  toggling (`UseAlternateMouse no->yes`), every run under GPU contention from a second capture,
+  plus six clicks per `save-load-test.mjs` run through menus, listbox rows and modal confirms.
+  Read as good confidence rather than proof: at a ~1-in-4 flake rate, 5 consecutive passes leave
+  ~24% residual, 10 would leave ~5.6% (`HANDOVER-2026-08-04.md` §3.1 has the loop).
 
 | Item | Where | How to verify | Risk |
 |---|---|---|---|
@@ -408,9 +412,16 @@ same-frame pair; a check box appears not to.
 
 ## 4b. Asset size — the 2 GB (see [ASSET-SIZE.md](ASSET-SIZE.md))
 
-The packed bundle is ~2.0 GB and dominates memory use (and download, when not using BYO).
-**It is not made of features — it is made of uncompressed encodings**, so stripping campaign or
-videos saves essentially nothing.
+**Status 2026-08-04: shrunk to 1.27 GiB and signed off.** `AUDIO=1 TEXTURES=0
+scripts/shrink-assets.sh` took the bundle 2.10 GB → 1.27 GiB (−666 MiB); the user played a full
+game on it and accepted the audio and visuals, and **explicitly declined the remaining size
+levers**. Do not re-open this as an optimisation task without being asked. The one lever still
+untried and untested is *downscaling* the 418 MB that is already `.dds` (~310 MiB at half size) —
+recompressing them to DXT aborts in `WW3D::Init`, root cause in `HANDOVER-2026-08-04.md` §4.
+
+The numbers below describe the **original** 2.0 GB bundle and are kept because the analysis of
+where the bytes are is still what matters: **it is not made of features — it is made of
+uncompressed encodings**, so stripping campaign or videos saves essentially nothing.
 
 | | MB | |
 |---|---|---|
