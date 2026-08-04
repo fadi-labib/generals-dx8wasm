@@ -1,0 +1,172 @@
+# Manual tests — the things a harness cannot answer
+
+Everything here needs a **human**: a real phone, a pair of eyes, an ear, or a second player. The
+headless gates already cover what a machine can decide (see `OPEN-ITEMS.md` → "Test harnesses"), so
+nothing below duplicates them.
+
+Each test states **what it decides** — the open item it closes or the claim it refutes. If a test
+cannot decide anything, it does not belong here.
+
+**Report back with:** what you saw, plus the browser's console log if it failed. On a phone, add
+`?touchdebug=1` for a gesture-name overlay.
+
+---
+
+## Before any phone test: the secure-context trap
+
+The engine needs `SharedArrayBuffer`, which needs cross-origin isolation, which on a header-less
+host comes from `web/coi-serviceworker.js`. **Service workers only register in a secure context** —
+HTTPS or `localhost`. So browsing a phone to `http://192.168.x.x:8195` **cannot work**: no service
+worker → no COOP/COEP → no SharedArrayBuffer → the engine never starts. It will look like a broken
+build; it is not.
+
+Pick one of these:
+
+**Android — cleanest, free, no tunnel.** `adb reverse` makes the phone see your dev server as its
+own `localhost`, which *is* a secure context:
+```bash
+adb devices                     # confirm the phone is listed (USB debugging on)
+adb reverse tcp:8195 tcp:8195   # phone's localhost:8195 -> this machine's 8195
+# then on the phone, browse to:  http://127.0.0.1:8195
+```
+
+**iOS, or no cable — a TLS tunnel.** Any tunnel that terminates HTTPS works:
+```bash
+cloudflared tunnel --url http://127.0.0.1:8195     # prints an https://… URL
+```
+
+**Either way, serve on all interfaces** (the default bind is loopback-only):
+```bash
+cd ~/projects/personal/generals-dx8wasm
+GX_BUILD_DIR=build/shrunk-audio-only PORT=8195 HOST=0.0.0.0 node scripts/serve-game.mjs
+```
+
+Sanity check *before* blaming the game — on the phone's browser console:
+```js
+crossOriginIsolated   // must be true. false => stop, fix the context, nothing else will work
+```
+
+---
+
+## T1 — Phone smoke test on a SMALL bundle ★ do this first
+
+**Decides:** whether the engine, renderer and touch input work on real mobile hardware **at all** —
+independently of whether the phone can hold 1.27 GiB. Those are two different questions and mixing
+them is how "mobile is blocked" became folklore. Closes the platform half of `OPEN-ITEMS.md` §1c.
+
+Build a menu-only bundle (no in-game data, no speech — small download, tiny footprint):
+```bash
+cd ~/projects/personal/generals-dx8wasm
+D="$HOME/Desktop/Command and Conquer Generals Zero Hour/Command and Conquer Generals Zero Hour"
+GENERALS_DATA="$D" IN_GAME=0 SPEECH=0 GX_OUT_DIR=build/menu-only bash scripts/pack-assets.sh
+du -sh build/menu-only/GeneralsMD/assets.data      # note the size
+GX_BUILD_DIR=build/menu-only PORT=8195 HOST=0.0.0.0 node scripts/serve-game.mjs
+```
+Then reach it from the phone per the section above and check:
+
+- [ ] the main menu draws, with correct fonts and cursor
+- [ ] **a tap activates a button** (this is the mobile-critical one — a tap is not a click)
+- [ ] tapping a **check box** in Options toggles it (the gadget type that used to fail)
+- [ ] `?touchdebug=1` names each gesture you make
+- [ ] does the **first** tap do something, or is it swallowed? (known UX defect, §1d — a real user
+      has no incidental pointer motion to wake the shell, so mobile is its worst case)
+
+## T2 — Phone with the FULL 1.27 GiB bundle
+
+**Decides:** whether a phone survives the asset footprint — the half of §1c still open. Expected to
+be the failure, and **how** it fails is the data: dying during *download* points at the ~2× transient
+peak (`fetchRemotePackage` buffers all chunks then allocates a second full-size array); dying after
+load points at the ~1× resident buffer.
+
+```bash
+GX_BUILD_DIR=build/shrunk-audio-only PORT=8195 HOST=0.0.0.0 node scripts/serve-game.mjs
+```
+- [ ] does it reach the menu? a skirmish?
+- [ ] if the tab dies, **at which stage** — during the download progress, or after it completed?
+- [ ] on Android you can watch it: `chrome://inspect` → the tab → Memory
+
+⚠️ Do not conclude "mobile is impossible" from a T2 failure. It bounds the *current delivery*, not
+the port. T1 is what tells you whether the platform works.
+
+## T3 — Touch feel
+
+**Decides:** the tunables, which came from Android/iOS native hardware and have never been judged in
+a browser (browser adds latency; the canvas is letterboxed). §2, mobile/touch controls.
+
+Play a skirmish on the phone (needs T2 to work, or a LAN-served small in-game bundle) and judge:
+
+- [ ] **hold-to-deselect at 600 ms** (`LONG_PRESS_MS`) — too slow? too twitchy?
+- [ ] **pinch zoom** (`PINCH_STEP_RATIO` 0.03) — too coarse/fine?
+- [ ] **two-finger pan** (`PAN_GAIN` 1.0) and edge scroll (`EDGE_SCROLL_FRAC` 0.015)
+- [ ] **drag = selection box** starts where you expect (`GESTURE_THRESHOLD` 12 CSS px ≈ 3 mm)
+- [ ] anything that needs a keyboard on desktop and has no on-screen equivalent — list what you hit
+
+Note the scheme is **left-button-centric** by design (tap selects *and* commands; hold deselects),
+not the modern right-click-to-order convention. Judge it as that, or say you want it changed.
+
+## T4 — Backgrounding a tab mid-match
+
+**Decides:** §1b, which is currently reasoned-not-tested. `rAF` stops when hidden and the timestep
+accumulator clamps, so it *should* be fine — but nobody has watched it, least of all with lockstep
+peers still sending.
+
+- [ ] skirmish → switch tabs / lock the phone for ~30 s → come back. Does it resume, or freeze?
+- [ ] any catch-up burst (units teleporting/fast-forwarding) on return?
+- [ ] on a phone, does the canvas come back **black**? That is WebGL context loss — the build now
+      detects it and should offer a reload rather than silently render nothing. Confirm you get the
+      message, not a black screen.
+- [ ] **multiplayer:** background one peer for ~30 s in a live match. Does the match survive, desync,
+      or drop the peer?
+
+## T5 — Live 3–4 player match
+
+**Decides:** the last real multiplayer gap (§3). Transport is proven headlessly (26/26) — driving
+four instances through the **lobby GUI** into a running match is not.
+
+Easiest with 3–4 browser windows on one machine, or real people. **No separate broker needed** —
+`serve-game.mjs` already attaches a private MQTT-over-WebSocket signaling relay at `ws://<host>/mqtt`
+on the same server, so a LAN-served game does not touch the public brokers:
+```bash
+GX_BUILD_DIR=build/shrunk-audio-only PORT=8195 HOST=0.0.0.0 node scripts/serve-game.mjs
+```
+(A standalone `web-mp/broker-server.mjs` is only for fronting a *static* host, which has no relay of
+its own and otherwise falls back to public brokers — see `DISTRIBUTION.md`.)
+- [ ] all four reach the lobby and see each other
+- [ ] the match starts for everyone
+- [ ] play ~5 minutes: any desync (units diverging between screens) or stall?
+- [ ] kill one peer's network briefly — does it rejoin? (lossy links are untested, §3)
+
+## T6 — Save / load and campaign in a live tab
+
+**Decides:** nothing about the *mechanism* — `save-load-test.mjs` proves the UI works and that a
+restore rewinds the simulation clock. What no harness checks is whether the restored **world** looks
+right, which only eyes can judge.
+
+- [ ] mid-skirmish: build a few things, move units somewhere distinctive, ESC → Save/Load → Save
+- [ ] load it back: are unit positions, structures, money and the minimap what you left?
+- [ ] a campaign mission — served with `EXTRA='-campaign'` and a mission map:
+      ```bash
+      MAP='maps\USA01.map' EXTRA='-campaign' GX_BUILD_DIR=build/shrunk-audio-only PORT=8195 \
+        node scripts/serve-game.mjs
+      ```
+      does the mission play with its own objectives, and can you save/load *inside* it?
+
+---
+
+## Machine tests you can just run
+
+Not manual, but useful to have in one place. All are copy/paste:
+
+```bash
+cd ~/projects/personal/generals-dx8wasm
+# Full CI (must print ALL GREEN). Heavy: builds the engine and runs every gate.
+bash scripts/ci.sh
+
+# Save/load UI round-trip, both halves, on a real GPU (~8 min)
+GX_BUILD_DIR=build/shrunk-audio-only PORT=8195 MAP='Maps\Alpine Assault.map' \
+  node scripts/serve-game.mjs &
+sleep 5 && CAPGPU=1 node web-runtime/save-load-test.mjs http://127.0.0.1:8195/ 480000
+
+# Replay determinism: record -> playback -> zero CRC mismatches
+CAPGPU=1 GX_BUILD_DIR=build/wasm-engine-release node web-runtime/replay-determinism-test.mjs
+```

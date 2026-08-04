@@ -245,16 +245,47 @@ After that, the remaining question is whether a phone will hold ~1.3 GiB of asse
 small heap. If not, the levers are the ones that were always real: a **smaller archive subset** for
 a mobile bundle, or **on-demand reads** so the bundle is never fully resident.
 
-### Why on-demand reads are still not trivial
+### The framing that makes this obvious: we replaced the disk with RAM
 
-- **Custom OPFS-backed FS backend** (reads go straight to disk, no RAM copy) — OPFS *synchronous*
-  access handles exist only on workers, but under `PROXY_TO_PTHREAD` the engine's FS operations
-  are proxied to the **main thread** (the same queue behind the `.scb` early-init hang). Sync OPFS
-  handles are unavailable there. ⚠️ Reasoned from the proxy model, not yet tested.
+Zero Hour's retail minimum was **128 MB of RAM**, while shipping **3.28 GB** of `.big` archives —
+a 25:1 storage-to-memory ratio, because the archives stayed *on the disk* and the engine read from
+them on demand. **The engine still works exactly that way.** `ArchiveFile`/`FileSystem` read
+per-file, and the measurement above is the proof: the working set fits in **under 256 MiB**, the
+same order as 2003 hardware managed.
+
+So `assets.data` is not a working set — **it is the hard drive, copied into memory.** We pay
+1.27 GiB not because the game needs it, but because the delivery mechanism makes "storage" and
+"memory" the same pool. That reframes on-demand reads from an optimisation into a **restoration of
+the original architecture**: put a storage-backed FS under `ArchiveFile` and resident RAM should
+fall back toward the working set.
+
+Note a third pool while budgeting: textures are uploaded to **WebGL**, so they live in GPU/browser
+memory, not the wasm heap — part of why 256 MiB suffices.
+
+### Why on-demand reads might not be trivial — but the blocker here is UNTESTED
+
+⚠️ **Read this section sceptically.** Its central claim is the same *shape* as the heap claim that
+§1c opened with and that was disproved above: plausible, never tested, and load-bearing for a whole
+tier.
+
+- **Custom OPFS-backed FS backend** (reads go straight to storage, no RAM copy) — the stated
+  blocker is that OPFS *synchronous* access handles exist only on workers, while under
+  `PROXY_TO_PTHREAD` the engine's FS operations are proxied to the **main thread**, where they are
+  unavailable. **That was reasoned from the proxy model and never tested, and there is a concrete
+  reason to doubt it:** `PROXY_TO_PTHREAD` means `main()` — and therefore the engine, and the
+  transferred OffscreenCanvas — already runs *on a worker* (see `cmake/emscripten.cmake`), which is
+  precisely where sync access handles are available. What is genuinely awkward is that
+  `createSyncAccessHandle()` is async, so handles must be opened before the engine blocks on them.
+  **Cheapest next experiment in this whole section:** open a sync access handle from the engine
+  thread and report whether it succeeds. That is one probe, not a project — price it before planning
+  around the claim.
 - **`FS.createLazyFile`** (sync XHR range requests, fetch-on-read) — plausible for the
   HTTP-hosted bundle since the engine runs on a worker, but it does not help the BYO path at all,
   and fetched chunks still accumulate in RAM.
-- **Smaller mobile archive subset** — no architecture risk, just a smaller game.
+- **Smaller mobile archive subset** — no architecture risk, just a smaller game. Also the way to
+  *decompose* the mobile question: a menu-only bundle separates "does the engine and touch input
+  work on this phone at all" from "can this phone hold the assets" (see
+  [`MANUAL-TESTS.md`](MANUAL-TESTS.md) T1/T2).
 
 **Lesson worth carrying:** the false claim was load-bearing — it was quoted in
 `cmake/emscripten.cmake`, `ASSET-SIZE.md` and here, and it justified both the 3.5 GB constant and
@@ -695,6 +726,9 @@ already been bitten by once. **All three are now closed**; the descriptions are 
 | `scripts/cap-shot.mjs` | real-GPU screenshot + console capture (the `.log` also carries `[EXCEPTION] …` lines for uncaught page exceptions) |
 
 ## Related docs
+- **`MANUAL-TESTS.md` — the tests only a human can run** (real phone, eyes, ears, a second
+  player), each stating which item it decides. Start with the secure-context trap: a phone on
+  `http://<LAN-IP>` can never work, because the COI service worker needs HTTPS or localhost
 - `HANDOVER-2026-08-01.md` — read-cold handover: state, build/verify commands, what's left
   (this file remains the authority on *what*), and the environment traps
 - `RESULTS-2026-07-31-telemetry-verification-program.md` — the lessons library (citable IDs)
