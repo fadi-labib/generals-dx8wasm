@@ -286,12 +286,25 @@ const code = await withSession(url, async ({ send, sessionId, logs, screenshot }
     await shot('3-saveload-popup');
 
     // ButtonLoad starts DISABLED: updateMenuActions() enables it only when the selected listbox
-    // row carries item data. So the row must be clicked before the button, or the click is a no-op
-    // against a disabled gadget. Aim at the first row rather than the listbox centre.
-    const lb = saveLoad.get('ListboxGames');
+    // row carries item data. So a row must be clicked before the button, or the click is a no-op
+    // against a disabled gadget.
+    //
+    // ROW 0 IS NOT A SAVE. The list's first entry is the literal placeholder
+    // "***** NEW GAME *****" — the slot you pick to write a NEW save — and it carries no item data,
+    // so selecting it leaves LOAD GAME and DELETE greyed out. Clicking the top of the listbox
+    // therefore looks like a successful selection and still cannot load anything. Shot 3 shows both
+    // rows and both buttons greyed; it is what caught this.
+    //
+    // Row geometry is measured off that shot at canvas 1280x713: row 0 centres on y≈140 and row 1
+    // on y≈157, so the pitch is ~17.4 px and the first row's top edge is ~131. Saves start at
+    // index 1. Kept as an explicit index rather than "the first row" so the intent survives someone
+    // changing the number.
+    const SAVE_ROW = 1;
+    const ROW0_CENTRE_Y = 140, ROW_PITCH_Y = 17.4;
     const firstRow = at(saveLoad, 'ListboxGames');
-    const rowY = lb ? Math.round((lb.y + 12) * (CANVAS.h / lb.resH)) : firstRow.y;
-    console.log(`clicking ListboxGames first row at ${firstRow.x},${rowY}`);
+    const rowY = Math.round(ROW0_CENTRE_Y + ROW_PITCH_Y * SAVE_ROW);
+    console.log(`clicking ListboxGames row ${SAVE_ROW} (row 0 is the "NEW GAME" placeholder) ` +
+      `at ${firstRow.x},${rowY}`);
     await clickAt(send, sessionId, firstRow.x, rowY);
     await sleep(1000);
     await shot('4-row-selected');
