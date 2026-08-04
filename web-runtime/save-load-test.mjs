@@ -18,6 +18,34 @@
 // was, and after a reload the load dialog must put the engine back into a running game (frame
 // spans resume). Pixels would only show that a dialog is on screen, which is not the claim.
 //
+// THE CLICK CHAIN IS NOT "Save/Load -> Save". That was the first draft's mistake, and the engine
+// source is what corrected it before a single boot was spent (GeneralsMD PopupSaveLoad.cpp,
+// QuitMenu.cpp):
+//
+//   ESC                       -> ToggleQuitMenu(). Skirmish takes the FULL QuitMenu.wnd, because
+//                                the QuitNoSave.wnd branch is gated on isInMultiplayerGame() ||
+//                                isInReplayGame(), and isInMultiplayerGame() is GAME_LAN ||
+//                                GAME_INTERNET only — GAME_SKIRMISH is neither. It also calls
+//                                setGamePaused(TRUE) for skirmish, so the match holds still.
+//   ButtonSaveLoad            -> SaveLoadMenuInit: isPopup=TRUE, layout SLLT_SAVE_AND_LOAD, so
+//                                updateMenuActions() leaves ButtonSave ENABLED (only SLLT_LOAD_ONLY
+//                                disables it). ButtonLoad/ButtonDelete start DISABLED — they are
+//                                enabled only once a listbox row with item data is selected.
+//   ButtonSave                -> with no row selected this is a NEW save: it unhides SaveDescParent
+//                                and calls setEditDescription(), which PREFILLS a default name.
+//                                So no typing is required — but nothing has been written yet.
+//   ButtonSaveDescConfirm     -> the click that actually calls TheGameState->saveGame(). Omit it
+//                                and the harness reports "no file appeared" while the engine is
+//                                behaving perfectly.
+//
+// Saves land in GameState::getSaveDirectory() = getPath_UserData() + "Save/", named ########.sav
+// counting up from 00000000.sav. Walking /gxuser recursively finds them wherever UserData points.
+//
+// One coordinate trap, from the layout itself: ButtonSaveDescConfirm, ButtonOverwriteConfirm and
+// ButtonLoadConfirm all sit at the SAME canvas pixel (554,418) because SaveDescParent,
+// OverwriteConfirmParent and the load confirm share one rect. A screenshot therefore cannot tell
+// you which of the three dialogs you are looking at — another reason the oracle is the filesystem.
+//
 // Usage (needs a bundle that can start a skirmish, i.e. packed with IN_GAME=1):
 //   MAP='Maps\Alpine Assault.map' GX_BUILD_DIR=build/shrunk-audio-only PORT=8195 \
 //     node scripts/serve-game.mjs &
@@ -149,6 +177,14 @@ const code = await withSession(url, async ({ send, sessionId, logs, screenshot }
   const saveBtn = at(saveLoad, 'ButtonSave');
   console.log(`clicking PopupSaveLoad ButtonSave at ${saveBtn.x},${saveBtn.y}`);
   await clickAt(send, sessionId, saveBtn.x, saveBtn.y);
+  await sleep(1500);
+
+  // 4b. ButtonSave only OPENS the description sub-dialog (with a default name already filled in
+  //     by setEditDescription). The confirm is what calls TheGameState->saveGame(). Skipping this
+  //     click is why an earlier draft of this harness could only ever report "no file appeared".
+  const descConfirm = at(saveLoad, 'ButtonSaveDescConfirm');
+  console.log(`clicking PopupSaveLoad ButtonSaveDescConfirm at ${descConfirm.x},${descConfirm.y}`);
+  await clickAt(send, sessionId, descConfirm.x, descConfirm.y);
 
   // 5. Poll for a new file under /gxuser. The engine writes the save and the IDBFS flush
   //    follows, so give it a real window rather than one sample.
@@ -167,9 +203,105 @@ const code = await withSession(url, async ({ send, sessionId, logs, screenshot }
   console.log(`/gxuser after : ${Array.isArray(after) ? after.length : '?'} file(s)`);
   if (appeared.length) {
     console.log('NEW FILES:'); for (const f of appeared) console.log('  ' + f);
-    console.log(`PASS (save half): the save UI created ${appeared.length} file(s) under /gxuser.`);
-    console.log('NOTE: the LOAD half is not yet asserted by this harness — see the TODO below.');
-    return 0;
+    const sav = appeared.filter((f) => /\.sav:/i.test(f));
+    if (!sav.length) {
+      console.error(`FAIL: files appeared under /gxuser but none is a .sav — got ${appeared.join(', ')}. ` +
+        `GameState::getSaveDirectory() is getPath_UserData() + "Save/" and names files ` +
+        `########.sav, so something else wrote these.`);
+      return 1;
+    }
+    console.log(`PASS (save half): the save UI wrote ${sav.length} .sav file(s) under /gxuser.`);
+
+    // ---- 6. The LOAD half. -------------------------------------------------------------------
+    // Its oracle is WEAKER than the save half's and this harness says so rather than dressing it
+    // up. The save half is decisive: a .sav file exists where none did. For the load half there is
+    // no engine-side signal a page-attached harness can read — GameState::loadGame emits no
+    // telemetry and the frame.logic span carries a DURATION only, no logic frame number. The
+    // strongest available proxy is the SHAPE of the frame timeline: restoring a save re-runs the
+    // map load, which shows up as one long stall span (the boot map load measures ~1.5 s in the
+    // same field) followed by normal spans resuming. That is consistent with a real reload, but it
+    // is not proof that the restored state matches what was saved.
+    //
+    // The proper fix is an engine change, not a harness change: emit the logic frame number on the
+    // frame.logic span. Then a load is provable in one line — the logic frame goes BACKWARDS, which
+    // nothing else in normal play does. Recorded as the follow-up; deliberately not done here
+    // because it means touching the engine submodule.
+    // Read the spans from the Node-side `logs` array that withSession already accumulates from
+    // CDP console events — the same source step 1 uses. There is no page-side mirror of the
+    // telemetry to evaluate against; reaching for one is how you write a probe that reads
+    // undefined forever and reports a clean miss.
+    const spanMs = () => logs.flatMap((l) => {
+      const m = /"n":"frame\.logic","ms":([0-9.]+)/.exec(l);
+      return m ? [Number(m[1])] : [];
+    });
+    const beforeSpans = spanMs();
+
+    console.log('--- load half ---');
+    for (const type of ['keyDown', 'keyUp']) {
+      await send('Input.dispatchKeyEvent',
+        { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 },
+        sessionId);
+      await sleep(120);
+    }
+    await sleep(1500);
+    await clickAt(send, sessionId, saveLoadBtn.x, saveLoadBtn.y);
+    await sleep(2000);
+
+    // ButtonLoad starts DISABLED: updateMenuActions() enables it only when the selected listbox
+    // row carries item data. So the row must be clicked before the button, or the click is a no-op
+    // against a disabled gadget. Aim at the first row rather than the listbox centre.
+    const lb = saveLoad.get('ListboxGames');
+    const firstRow = at(saveLoad, 'ListboxGames');
+    const rowY = lb ? Math.round((lb.y + 12) * (CANVAS.h / lb.resH)) : firstRow.y;
+    console.log(`clicking ListboxGames first row at ${firstRow.x},${rowY}`);
+    await clickAt(send, sessionId, firstRow.x, rowY);
+    await sleep(1000);
+
+    const loadBtn = at(saveLoad, 'ButtonLoad');
+    console.log(`clicking PopupSaveLoad ButtonLoad at ${loadBtn.x},${loadBtn.y}`);
+    await clickAt(send, sessionId, loadBtn.x, loadBtn.y);
+    await sleep(1500);
+
+    const loadConfirm = at(saveLoad, 'ButtonLoadConfirm');
+    console.log(`clicking PopupSaveLoad ButtonLoadConfirm at ${loadConfirm.x},${loadConfirm.y}`);
+    await clickAt(send, sessionId, loadConfirm.x, loadConfirm.y);
+
+    // Wait for the load-shaped stall, then for normal spans to resume after it.
+    let stall = 0, resumed = 0;
+    const loadDeadline = Date.now() + 120000;
+    while (Date.now() < loadDeadline) {
+      const now = spanMs();
+      const fresh = now.slice(beforeSpans.length);
+      const big = fresh.findIndex((ms) => ms > 400);
+      if (big >= 0) {
+        stall = fresh[big];
+        resumed = fresh.length - big - 1;
+        if (resumed >= 20) break;
+      }
+      await sleep(2000);
+    }
+
+    if (stall && resumed >= 20) {
+      console.log(`PASS (load half, weak oracle): a ${stall.toFixed(0)} ms load stall appeared ` +
+        `after ButtonLoadConfirm and ${resumed} normal frames followed it, which is the shape of a ` +
+        `real save restore. This does NOT prove the restored state matches the save — see the ` +
+        `comment above for the one-line engine change that would.`);
+      console.log('PASS: save/load UI round-trip drove both halves.');
+      return 0;
+    }
+
+    console.error(`FAIL (load half): after ButtonLoadConfirm, stall=${stall || 'none'} ms, ` +
+      `frames after it=${resumed}. Expected one span > 400 ms (the map reload) followed by 20+ ` +
+      `normal frames. Either the row was never selected (ButtonLoad stays disabled without it), ` +
+      `the confirm dialog was not the load one — SaveDesc/Overwrite/Load confirms all share pixel ` +
+      `${loadConfirm.x},${loadConfirm.y} — or the load failed. The save half already PASSED, so ` +
+      `this is a load-path result, not a harness-wiring result.`);
+    try {
+      const { writeFileSync } = await import('node:fs');
+      writeFileSync('/tmp/save-load-fail.png', await screenshot());
+      console.error('  wrote /tmp/save-load-fail.png');
+    } catch { /* best effort */ }
+    return 1;
   }
 
   // Distinguish the failure modes rather than reporting one guess.
