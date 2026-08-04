@@ -36,13 +36,18 @@ One JSON object per line, no envelope:
 {"seq":123,"k":"span","n":"frame.logic","ms":2.7}
 {"seq":124,"k":"counter","n":"d3d8.unhandled.rstate.00000024","v":1}
 {"seq":125,"k":"log","n":"replay.crc_mismatch","d":"frame 4021 expected=... got=..."}
+{"seq":126,"k":"gauge","n":"logic.frame","v":4021}
 ```
 
 - `seq` — a monotonically increasing sequence number, assigned only once a record is
   actually written to the drain buffer (not on drop), so gaps in `seq` mean drops, not
   reordering.
 - `k` — `"span"` (timed region, `ms`), `"counter"` (a delta `v`, summed by the reducer),
+  `"gauge"` (a sampled absolute value `v`, kept as an ordered series and **not** summed),
   or `"log"` (free-text `d`etail).
+  Gauges serialise with full double precision (`%.17g`) where spans use `%g`; 6
+  significant digits is ample for a millisecond duration but would render a frame number
+  of `1234567` as `1.23457e+06`, which parses back as `1234570`.
 - `n` — a stable dotted key. This is what a consumer groups/aggregates on.
 
 ## Keys emitted today
@@ -51,6 +56,17 @@ One JSON object per line, no envelope:
   Two call sites in `GameEngine::update()` (the `-stress` isolated-sim-time path and the
   normal path — exactly one runs per frame; see below).
 - `frame.client` — wall-clock time of `TheGameClient->UPDATE()` per engine frame, in ms.
+- `logic.frame` — a **gauge**: `TheGameLogic->getFrame()`, sampled once per logic update
+  right after the update that advanced it (one call site, deliberately outside the
+  `-stress`/normal branch so the two paths cannot diverge). `m_frame` only ever advances
+  during play, so **a backwards step in this series is proof that the simulation state was
+  replaced by an earlier one** — which in normal play only a saved-game restore does, and
+  the value it resumes at says which state (a fresh game resumes near 0, a restore near
+  the saved frame). This is the signal that lets `web-runtime/save-load-test.mjs` claim
+  "the simulation clock was restored to the saved frame" rather than only "a load ran";
+  the filesystem oracle cannot tell those apart, because the engine writes
+  `Save/<map>.map` for a plain map load too. Read it from record *contents*, never from
+  record arrival times — see "Timing observables lie" below.
 - `d3d8.unhandled.<kind>.<hex>` — one counter per distinct unhandled D3D8 render-state /
   texture-stage-state / etc. token the engine asked for that the wasm backend does not
   implement. `<kind>` identifies the call family, `<hex>` the token value.
@@ -92,7 +108,12 @@ console.log(r.summary);   // { "frame.logic": { count, total, max, mean }, ... }
 console.log(r.counters);  // { "d3d8.unhandled.rstate.00000024": 7, ... }
 ```
 
-`reduce()` returns `{ spans, counters, logs, malformed, summary }`; `summary` is per-`n`
+`reduce()` returns `{ spans, counters, logs, gauges, malformed, summary, gaugeSummary }`.
+`gaugeSummary` is per-`n` `{ count, first, last, min, max, decreases, maxDecrease }` —
+`decreases` counts backwards steps in the sample series and is the reason the gauge kind
+exists (see `logic.frame` above); it is the one statistic here that depends on the input
+lines being in producer order, which is what the ring emits and what a capture appends.
+`summary` is per-`n`
 `{ count, total, max, mean }` for span keys — this is what the performance work reads to
 track `frame.logic`/`frame.client` regressions over time. `writeOtel(lines, filePath)`
 additionally emits one OpenTelemetry-shaped span per timed record under a single
@@ -104,6 +125,12 @@ Pick a stable dotted name (`area.thing` or `area.thing.<variant>`), then call th
 producer at the point of interest:
 
 - Something that happens and matters as a count → `dx8wasm_tel_counter(name, delta)`.
+- A value that is **sampled** rather than accumulated (a frame number, a heap size, a unit
+  count) → `dx8wasm_tel_gauge(name, value)`, and in engine code the `GX_TEL_GAUGE` macro in
+  `GameEngine.cpp`. Do not reach for a counter here: the reducer sums counters by key, so an
+  absolute value fed to one produces a triangular number. Do not reach for a span either —
+  its summary is count/total/max/mean, statistics that say nothing about how consecutive
+  samples compare, which is usually the whole point of a sampled value.
 - Something with a free-text detail (a path, an error string) → `dx8wasm_tel_log(name, detail)`.
 - A timed region → wrap it and call `dx8wasm_tel_span(name, ms)`. In engine code under
   `__EMSCRIPTEN__`, follow the pattern in `GameEngine.cpp`:
@@ -132,6 +159,25 @@ stops fitting.
 start. **Non-zero means the telemetry itself lost data for that run — the resulting
 counts/means/maxes are missing an unknown amount and must be treated as invalid, not
 merely "a bit lossy".** Rerun rather than trying to correct for it.
+
+## Timing observables lie; record contents do not
+
+This stream reaches a Node-side harness through four buffers: the ring, the 1 Hz pump
+flush, the Web Worker boundary, and CDP console events (which batch). **Nothing about
+*when* a record arrives on the Node side is evidence about when the engine produced it.**
+
+That is not a theoretical caveat. Proving "a saved game was restored" was attempted three
+times through timing observables and failed three different ways — a long `frame.logic`
+span (wrong shape: a restore is a blocking load with *no* logic frames, not one slow
+frame), an inferred pause (refuted by the counters), and a gap in record *arrival*
+(defeated by batching — it passed one run and failed the two before it, which as a gate is
+worse than an honest failure, because it would have gone green and flaked later). The
+fourth attempt read a filesystem artifact and worked. `logic.frame` works for the same
+reason: batching distorts arrival times but cannot alter a record's **value**.
+
+So when writing a gate: assert on what a record *says*, not on when it showed up, and poll
+to a deadline rather than sampling once — the value is trustworthy, its arrival is up to a
+flush interval late. The full narrative is in `docs/HANDOVER-2026-08-04.md` §2.0.
 
 ## Known gaps
 

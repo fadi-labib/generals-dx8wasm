@@ -228,28 +228,57 @@ const code = await withSession(url, async ({ send, sessionId, logs, screenshot }
     console.log(`PASS (save half): the save UI wrote ${sav.length} .sav file(s) under /gxuser.`);
 
     // ---- 6. The LOAD half. -------------------------------------------------------------------
-    // Its oracle is WEAKER than the save half's and this harness says so rather than dressing it
-    // up. The save half is decisive: a .sav file exists where none did. For the load half there is
-    // no engine-side signal a page-attached harness can read — GameState::loadGame emits no
-    // telemetry and the frame.logic span carries a DURATION only, no logic frame number. The
-    // strongest available proxy is the SHAPE of the frame timeline: restoring a save re-runs the
-    // map load, which shows up as one long stall span (the boot map load measures ~1.5 s in the
-    // same field) followed by normal spans resuming. That is consistent with a real reload, but it
-    // is not proof that the restored state matches what was saved.
+    // TWO oracles now, and they answer different questions:
     //
-    // The proper fix is an engine change, not a harness change: emit the logic frame number on the
-    // frame.logic span. Then a load is provable in one line — the logic frame goes BACKWARDS, which
-    // nothing else in normal play does. Recorded as the follow-up; deliberately not done here
-    // because it means touching the engine submodule.
-    // Read the spans from the Node-side `logs` array that withSession already accumulates from
+    //   filesystem  — /gxuser/Save/<map>.map appears  ->  "a load RAN"
+    //   logic.frame — the gauge series steps BACKWARDS ->  "the simulation clock was REWOUND"
+    //
+    // The second one is new: the engine now emits the simulation frame number as a telemetry
+    // gauge once per logic update (GameEngine.cpp, GX_TEL_GAUGE("logic.frame", ...)). That closes
+    // the gap this file used to record as an open follow-up. It matters because the filesystem
+    // oracle alone cannot tell a RESTORE from a fresh map load — the engine writes that .map for
+    // both. A rewound frame counter can: m_frame only ever advances during play, so a backwards
+    // step means the simulation state was replaced by an earlier one, and the value it resumes at
+    // says WHICH earlier one (a fresh game would resume near 0).
+    //
+    // Read the telemetry from the Node-side `logs` array that withSession already accumulates from
     // CDP console events — the same source step 1 uses. There is no page-side mirror of the
     // telemetry to evaluate against; reaching for one is how you write a probe that reads
     // undefined forever and reports a clean miss.
+    //
+    // WHY THIS IS NOT A FOURTH TIMING PROXY, given that three of those already lied here: the
+    // three failures all read the *arrival time* of records through a batched channel (ring
+    // buffer -> 1 Hz flush -> worker boundary -> CDP console event). Batching distorts arrival
+    // times; it does not alter record CONTENTS. This oracle reads a value, not a schedule, so the
+    // only thing the batching costs is up to ~1 s of lag — handled by polling to a deadline
+    // instead of sampling once.
     const spanMs = () => logs.flatMap((l) => {
       const m = /"n":"frame\.logic","ms":([0-9.]+)/.exec(l);
       return m ? [Number(m[1])] : [];
     });
+    // matchAll, not exec: one console message can carry a whole flush's worth of NDJSON lines, and
+    // exec would take only the first gauge in each — which silently decimates the series and, far
+    // worse for this oracle, can drop the exact sample where the backwards step happens.
+    const logicFrames = () => logs.flatMap((l) =>
+      [...l.matchAll(/"k":"gauge","n":"logic\.frame","v":(-?[0-9.e+]+)/g)].map((m) => Number(m[1])));
     const beforeSpans = spanMs();
+
+    // The simulation frame as of the moment the .sav was detected on disk. This is an UPPER-BOUND
+    // approximation of the frame that was actually saved, not the exact value: the FS walk above
+    // polls every 2 s, so play continued for up to a poll interval after saveGame() returned. It
+    // is used for reporting and for the "not a fresh game" floor below, never for an equality
+    // assertion — asserting equality against a value with known slop is how a green gate becomes a
+    // flaky one.
+    const framesAtSave = logicFrames();
+    const frameAtSave = framesAtSave.length ? framesAtSave[framesAtSave.length - 1] : 0;
+    if (!framesAtSave.length) {
+      console.error('FAIL (harness): no logic.frame gauge records arrived at all. The engine in ' +
+        'this bundle predates GX_TEL_GAUGE("logic.frame", ...) in GameEngine.cpp — rebuild ' +
+        '(BUILD_TYPE=Release scripts/build-engine.sh z_generals) and re-link the .wasm/.js into ' +
+        'the bundle dir, or the load half can only make the weaker "a load ran" claim.');
+      return 1;
+    }
+    console.log(`logic.frame at save time: ~${frameAtSave} (${framesAtSave.length} gauge samples)`);
 
     console.log('--- load half ---');
     // Shoot the screen before each click. Without this the load half can only report that the
@@ -408,19 +437,92 @@ const code = await withSession(url, async ({ send, sessionId, logs, screenshot }
     console.log('/gxuser after the load:');
     for (const f of (Array.isArray(postLoad) ? postLoad : [])) console.log('  ' + f);
 
-    if (loadMap.length) {
-      console.log(`PASS (load half): the restore wrote ${loadMap.join(', ')} into the save ` +
-        `directory — a file that did not exist after the save, so a load genuinely ran.`);
-      console.log(`  corroboration (proxy, may legitimately read 'none' — telemetry arrives in ` +
-        `batches): logic gap=${sawGap ? gapMs + ' ms' : 'none'}, spans after gap=${afterGap}.`);
-      console.log('  NOTE: this proves a load RAN. It does not prove the restored state matches ' +
-        'what was saved — see the engine-change note above for what would. Shot 6 ' +
+    // ---- The REWIND oracle: did the simulation clock actually go backwards? -------------------
+    // Poll rather than sample once, for the reason in the load-half preamble: the value is
+    // trustworthy but its arrival lags by up to one flush interval (~1 s), and the load itself
+    // takes several seconds during which no logic frames run at all.
+    //
+    // `peak` is the high-water mark of the whole series and `resumedAt` the last sample. A restore
+    // makes the series step down from `peak` to roughly the saved frame and then climb again from
+    // there, so the pair (peak, resumedAt) is what the assertions below read.
+    let peak = 0, resumedAt = 0, rewindSeen = false, rewindFrom = 0, rewindTo = 0;
+    const RESUME_SAMPLES = 20;   // and then the sim demonstrably ticks on from the restored frame
+    let samplesAfterRewind = 0;
+    const rewindDeadline = Date.now() + 90000;
+    while (Date.now() < rewindDeadline) {
+      const series = logicFrames();
+      peak = series.length ? Math.max(...series) : 0;
+      resumedAt = series.length ? series[series.length - 1] : 0;
+      // Walk the series for a backwards step rather than just comparing peak to last: after the
+      // restore the sim climbs again, so by the end of a long enough wait `resumedAt` can exceed
+      // the pre-load peak and a peak-vs-last comparison would go quietly blind.
+      for (let i = 1; i < series.length; i++) {
+        if (series[i] < series[i - 1]) {
+          rewindSeen = true; rewindFrom = series[i - 1]; rewindTo = series[i];
+          samplesAfterRewind = series.length - 1 - i;
+          break;
+        }
+      }
+      if (rewindSeen && samplesAfterRewind >= RESUME_SAMPLES) break;
+      await sleep(1000);
+    }
+    console.log(`logic.frame series: peak=${peak}, last=${resumedAt}, rewind=` +
+      (rewindSeen ? `${rewindFrom} -> ${rewindTo} (${rewindFrom - rewindTo} frames back), ` +
+        `${samplesAfterRewind} samples after it` : 'none'));
+
+    // A rewind to ~0 is a FRESH game, not a restore — and that is a real, distinguishable failure
+    // the filesystem oracle cannot see, because the engine writes Save/<map>.map for a plain map
+    // load too. The floor is a fraction of the observed save-time frame rather than a hardcoded
+    // frame count, so it scales with however long the harness happened to let the match run.
+    const FRESH_GAME_FLOOR = Math.max(30, Math.floor(frameAtSave * 0.25));
+    const rewoundToSavedState = rewindSeen && rewindTo >= FRESH_GAME_FLOOR;
+
+    if (loadMap.length && rewoundToSavedState) {
+      console.log(`PASS (load half, oracle 1 — a load ran): the restore wrote ${loadMap.join(', ')} ` +
+        `into the save directory — a file that did not exist after the save.`);
+      console.log(`PASS (load half, oracle 2 — the simulation was rewound): logic.frame stepped ` +
+        `${rewindFrom} -> ${rewindTo}, ${rewindFrom - rewindTo} frames backwards, then advanced ` +
+        `again for ${samplesAfterRewind} samples. m_frame only ever increases during play, so the ` +
+        `sim state was replaced by an EARLIER one; and it resumed at ${rewindTo}, not near 0, so ` +
+        `it was a saved state (~frame ${frameAtSave} at save time) rather than a fresh game.`);
+      console.log(`  corroboration (timing proxy, may legitimately read 'none' — telemetry arrives ` +
+        `in batches): logic gap=${sawGap ? gapMs + ' ms' : 'none'}, spans after gap=${afterGap}.`);
+      console.log('  SCOPE: together these prove the simulation clock was restored to the saved ' +
+        'frame. They still do not diff the restored WORLD (unit positions, resources) against ' +
+        'what was saved — no engine signal exposes that. Shot 6 ' +
         '(/tmp/save-load-6-after-load.png) shows the re-initialised control bar.');
       console.log('PASS: save/load UI round-trip drove both halves.');
       return 0;
     }
+    // Both oracles are reported before either verdict, because WHICH of them failed is the whole
+    // diagnosis: map-but-no-rewind means the engine reloaded the map into a fresh game rather than
+    // restoring, which is a genuine engine/UI bug and used to pass this harness silently.
+    if (loadMap.length && !rewoundToSavedState) {
+      console.error(`FAIL (load half): a load RAN — ${loadMap.join(', ')} appeared — but the ` +
+        `simulation clock does not show a restore. ` +
+        (rewindSeen
+          ? `logic.frame did step back (${rewindFrom} -> ${rewindTo}) but resumed BELOW the ` +
+            `fresh-game floor of ${FRESH_GAME_FLOOR} (save-time frame was ~${frameAtSave}), which ` +
+            `is what starting a NEW match looks like, not restoring one.`
+          : `logic.frame never stepped backwards at all (peak=${peak}, last=${resumedAt}) within ` +
+            `90 s. Either the map was reloaded into a fresh game, or the restore did not touch the ` +
+            `sim clock.`) +
+        ` This is the failure mode the filesystem oracle alone could not see; it is NOT a harness ` +
+        `fault the way the three timing proxies in this file's history were — the value here is ` +
+        `read from record contents, which batching cannot distort.`);
+      try {
+        const { writeFileSync } = await import('node:fs');
+        writeFileSync('/tmp/save-load-fail.png', await screenshot());
+        console.error('  wrote /tmp/save-load-fail.png');
+      } catch { /* best effort */ }
+      return 1;
+    }
     console.error(`FAIL (load half): no <map>.map appeared under /gxuser/Save after ` +
-      `ButtonLoadConfirm within 60 s, so no restore ran. The frame-timing proxy read logic ` +
+      `ButtonLoadConfirm within 60 s, so no restore ran. The logic.frame gauge agrees or ` +
+      `disagrees as follows — read it FIRST, it is the stronger signal: rewind=` +
+      (rewindSeen ? `${rewindFrom} -> ${rewindTo}` : 'none') + `, peak=${peak}, last=${resumedAt}. ` +
+      `A rewind with no .map would mean the restore worked and the FS oracle is what broke. ` +
+      `The frame-timing proxy read logic ` +
       `gap=${stall || 'none'} ms, spans after gap=${resumed}, fresh spans=${freshCount} — treat that ` +
       `as a hint only; it has been wrong in BOTH directions. Check, in order — shot 4: is row ` +
       `${SAVE_ROW} highlighted and are LOAD GAME/DELETE bright rather than grey (row 0 is the ` +
