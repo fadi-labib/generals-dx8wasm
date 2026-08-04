@@ -12,6 +12,11 @@ defects, while filing one new §1d flake and blocking §4b on missing source arc
 close; it is the single source of truth for "what's left" — and it drifted from the tree inside
 six hours the one time nobody did, so close items in the same commit that fixes them.
 
+> **Latest handover: [`HANDOVER-2026-08-04.md`](HANDOVER-2026-08-04.md)** — Tier C closed and
+> accepted (2.10 -> 1.27 GiB), the `clickAt` frame flake fixed, gadget coordinates now derived
+> from the game's own `.wnd` layouts, and Tier D's D1 harness scaffolded but not yet passing.
+> It also lists the traps that cost time, and what is deliberately unverified.
+
 **Legend:** ❌ not built · ⏸️ parked/deprioritized · ⚠️ untested (may already work or be broken) ·
 🔧 partially done · ✅ done (kept briefly for context, then removed)
 
