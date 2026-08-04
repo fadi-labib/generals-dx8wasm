@@ -16,11 +16,16 @@ six hours the one time nobody did, so close items in the same commit that fixes 
 
 > **Latest handover: [`HANDOVER-2026-08-04.md`](HANDOVER-2026-08-04.md)** — Tier C closed and
 > accepted (2.10 -> 1.27 GiB), the `clickAt` frame flake fixed (5/5 under GPU contention), gadget
-> coordinates now derived from the game's own `.wnd` layouts, and **Tier D task D1 passing** — the
-> save/load UI is driven end to end in a real match.
+> coordinates derived from the game's own `.wnd` layouts, **Tier D task D1 passing** (the save/load
+> UI driven end to end, now proving the *restore* and not just that a load ran), and **the mobile
+> heap blocker disproved** — see §1c, a 256 MiB heap runs the 1.27 GiB bundle. **Its §7 is the
+> ordered plan for the next session**, now led by a page-side fix that halves the mobile memory peak.
 > **If you are writing another capture harness, read its §2.0 first:** four oracles were tried for
 > one event and three of them lied, one by passing a run it should have failed. It also lists the
 > traps that cost time, and what is deliberately unverified.
+>
+> **Tests that need a human live in [`MANUAL-TESTS.md`](MANUAL-TESTS.md)** — nothing in it has been
+> run yet. Start with the secure-context trap: a phone on `http://<LAN-IP>` can never work.
 
 **Legend:** ❌ not built · ⏸️ parked/deprioritized · ⚠️ untested (may already work or be broken) ·
 🔧 partially done · ✅ done (kept briefly for context, then removed)

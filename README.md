@@ -44,10 +44,11 @@ Verified either in a live tab or by a real-GPU headless capture:
 - **Authentic mouse cursors** and smooth text
 - **Touch controls** — tap, hold-for-right-click, pinch-zoom, two-finger scroll
 
-Gaps and unverified areas are tracked in [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md). The short
-version: cinematics are deprioritised, phones are blocked by heap size (see
-[Troubleshooting](#troubleshooting)), and several menus have never been clicked through by a
-human.
+Gaps and unverified areas are tracked in [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md), and the tests
+that need a human are in [`docs/MANUAL-TESTS.md`](docs/MANUAL-TESTS.md). The short version:
+cinematics are deprioritised, phones are limited by how the assets are *delivered* (the whole
+bundle is downloaded into memory — not by the heap size, which was a long-standing mistake, see
+[Troubleshooting](#troubleshooting)), and several menus have never been clicked through by a human.
 
 ---
 
@@ -185,9 +186,14 @@ emcmake cmake -S engine/GeneralsX -B build/wasm-engine-mobile \
 ```
 
 Default 3584 MB. It must stay a **fixed** size — with threads plus WebGL2 a growable heap becomes
-a resizable `ArrayBuffer`, and WebGL refuses typed-array views of those. It must also exceed the
-preloaded assets, since those live in memory. That's what blocks phones; see
-[`docs/ASSET-SIZE.md`](docs/ASSET-SIZE.md).
+a resizable `ArrayBuffer`, and WebGL refuses typed-array views of those.
+
+It does **not** need to exceed the preloaded assets. That was believed for months and is false:
+MEMFS takes the packed bundle with `canOwn`, keeping a reference into the JS-side fetch buffer
+rather than copying it into wasm memory. Measured 2026-08-04 — a Release engine at
+`GX_HEAP_MB=256` runs a full 60 FPS skirmish on the 1.27 GiB bundle, a heap one *fifth* the bundle
+size. A heap change is link-only (~15 s), not a rebuild. See
+[`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md) §1c.
 
 ---
 
@@ -321,8 +327,21 @@ CAPGPU=1 node scripts/cap-shot.mjs http://127.0.0.1:8100/ /tmp/shot.png 120000
 
 Use `CAPGPU=1` — software rendering hides a whole class of rendering bugs.
 
-**One structural limit:** synthetic clicks register as *hover* but do not activate the engine's
-buttons, so menus can't be driven headlessly. Anything behind a menu click needs a human.
+**Menus *can* be driven headlessly.** This section used to claim the opposite — that synthetic
+clicks only ever register as hover — and that was wrong; it was three fixable input defects, not a
+structural limit (`docs/INPUT-WALL-wasm.md`). `web-runtime/options-roundtrip-test.mjs` and
+`web-runtime/save-load-test.mjs` click through real menus, listbox rows and modal confirms today.
+
+Two things that *do* still bite, and that a harness must handle explicitly:
+- **The shell boots hidden** and reveals only after ~20 px of pointer **movement**, so a
+  teleporting synthetic pointer spends its first click waking the UI. Prime with motion, not a
+  throwaway click. (It is also a real UX defect for first-time users, worst on mobile.)
+- **A click's press and release must land in different engine frames**, because gadgets advance
+  their state machine per frame. `scripts/cdp-input.mjs` derives the hold from measured frame time
+  for that reason; a wall-clock hold drops check-box clicks under load.
+
+What still needs a human is judgement — feel, visual correctness, a real phone — collected in
+[`docs/MANUAL-TESTS.md`](docs/MANUAL-TESTS.md).
 
 ---
 
@@ -339,10 +358,18 @@ still silent you probably packed without the audio archives: use `IN_GAME=1` and
 sat in the background. The engine can't rebuild its graphics resources, so reload — saves and
 replays are kept.
 
-**It won't start on a phone.** Expected, and not an input problem. The build requests a fixed
-3.5 GB heap because the asset bundle is loaded into memory, and no mobile browser grants that.
-The engine itself runs fine at 1 GB; the blocker is asset delivery. See
-[`docs/ASSET-SIZE.md`](docs/ASSET-SIZE.md).
+**It won't start on a phone.** Not an input problem, and **not the heap** — that was a
+long-standing wrong diagnosis (a 256 MB heap runs the game fine). Two real causes, in order:
+
+1. **Not a secure context.** The engine needs `SharedArrayBuffer`, which needs cross-origin
+   isolation, which on a header-less host comes from a service worker — and service workers only
+   register over **HTTPS or localhost**. Browsing a phone to `http://<LAN-IP>:8100` therefore
+   cannot work. Check `crossOriginIsolated` in the phone's console; if it is `false`, fix that
+   first. `adb reverse tcp:8100 tcp:8100` lets an Android phone reach the dev server as its own
+   localhost. See [`docs/MANUAL-TESTS.md`](docs/MANUAL-TESTS.md).
+2. **Asset delivery.** The whole packed bundle is downloaded into memory — ~1× its size resident,
+   and ~2× transiently while downloading. For a 1.27 GiB bundle that is a peak no phone will like.
+   Use a smaller bundle, or BYO. See [`docs/ASSET-SIZE.md`](docs/ASSET-SIZE.md).
 
 **Port already in use.** `AUTO_PORT=1`, or `fuser -k 8100/tcp`.
 
@@ -360,7 +387,8 @@ File System Access API, which neither has.
 |---|---|
 | [`docs/STATUS.md`](docs/STATUS.md) | What works right now |
 | [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md) | Everything not done, not tested, or parked |
-| [`docs/ASSET-SIZE.md`](docs/ASSET-SIZE.md) | Where the 2 GB goes, and how to shrink it |
+| [`docs/ASSET-SIZE.md`](docs/ASSET-SIZE.md) | Where the bundle's bytes go, and how it got to 1.27 GiB |
+| [`docs/MANUAL-TESTS.md`](docs/MANUAL-TESTS.md) | The tests that need a human — phone, eyes, ears, a second player |
 | [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) | Hosting, bring-your-own-assets, the skirmish-only build |
 | [`docs/MULTIPLAYER.md`](docs/MULTIPLAYER.md) | The WebRTC transport and lobby |
 | [`AGENTS.md`](AGENTS.md) | Repo layout and conventions, for contributors |

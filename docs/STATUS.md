@@ -1,6 +1,8 @@
 # Status
 
-## Current state (2026-07-26) — playable, deployable, multiplayer 🎮
+## Current state — playable, deployable, multiplayer 🎮
+
+*Core state below verified 2026-07-26; see "Since 2026-07-26" for what changed through 2026-08-04.*
 
 The GeneralsX Zero Hour engine builds under Emscripten against the dx8wasm D3D8
 backend and runs a real, playable build.
@@ -34,12 +36,31 @@ backend and runs a real, playable build.
 - **Campaign *from the menu*** — the missions themselves work (USA01 verified end-to-end via
   `-campaign`: 1036 objects, 9 players, correct camera and HUD). What is unverified is
   starting one by clicking through the shell menus, and mission-to-mission progression.
-- **Save/load, Replay and Options *menus*** — the storage under them is fixed and verified,
-  but the menus themselves have never been driven (headless cannot activate SDL buttons).
+- **Replay menu** — the only one of the three still undriven. **Options and Save/Load menus are
+  now driven headlessly and gated** (`options-roundtrip-test.mjs`, `save-load-test.mjs`); the
+  save/load harness clicks six gadgets per run through menus, listbox rows and modal confirms,
+  and asserts the *restore* (the simulation clock rewinds to the saved frame), not merely that a
+  load ran. The old "headless cannot activate SDL buttons" caveat that used to sit here is
+  **dead** — three input defects were found and fixed (`INPUT-WALL-wasm.md`). D2 (the replay menu)
+  is specified but unbuilt: `HANDOVER-2026-08-04.md` §2.5.
 - **A live 3–4 player match** — the transport is proven; four instances through the lobby
   GUI into a real match is not.
 - **Touch controls** — built and gesture-verified (tap / hold=right-click / pinch / two-finger
   scroll), but never used on an actual phone, so the tuning is unvalidated.
+  ([`MANUAL-TESTS.md`](MANUAL-TESTS.md) T1/T3.)
+
+**Since 2026-07-26, in brief** (full narrative: [`HANDOVER-2026-08-04.md`](HANDOVER-2026-08-04.md)):
+- **Asset bundle 2.10 GB → 1.27 GiB** and signed off after a full play-through; the remaining size
+  levers were explicitly declined ([`ASSET-SIZE.md`](ASSET-SIZE.md)).
+- **Telemetry gained a `gauge` record kind**, and the engine emits `logic.frame` — which is what
+  makes a saved-game restore provable from outside the engine ([`TELEMETRY.md`](TELEMETRY.md)).
+- **The "mobile is blocked by the fixed heap" diagnosis was wrong** and is retracted: a Release
+  engine at `GX_HEAP_MB=256` runs a full 60 FPS skirmish on the 1.27 GiB bundle, because MEMFS
+  references the JS-side fetch buffer instead of copying into wasm memory. Mobile's real cost is
+  JS-heap — ~1× the bundle resident, ~2× transiently while downloading. See
+  [`OPEN-ITEMS.md`](OPEN-ITEMS.md) §1c.
+- **Gadget coordinates are derived from the game's own `.wnd` layouts** (`scripts/wnd-coords.mjs`)
+  rather than read off screenshots, so a layout or canvas change fails calibration loudly.
 
 Run it: `scripts/build-engine.sh z_generals` then `node scripts/serve-game.mjs` →
 open the printed URL (needs the retail `.big` data bundled once via

@@ -12,9 +12,17 @@ Integration project: **C&C Generals: Zero Hour in the browser via the clean-room
 - **Layout**: `engine/GeneralsX/` (the GeneralsX engine submodule, `wasm-build` branch — the actual
   game tree), `web-mp/` (multiplayer JS bridge + signaling broker), `bringup/` (the standalone SDK
   harness), `cmake/`, `docs/`, `scripts/`, `PLAN.md`.
-- **Picking this up cold**: [`docs/HANDOVER-2026-08-01.md`](docs/HANDOVER-2026-08-01.md) — state,
-  build/verify commands, what's left, and the traps that have already cost time. Start there.
+- **Picking this up cold**: [`docs/HANDOVER-2026-08-04.md`](docs/HANDOVER-2026-08-04.md) — state,
+  build/verify commands, the traps that have already cost time, and **§7, the ordered plan for what
+  to do next**. Start there. Then [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md), which is the authority
+  on *what is left* (close items in the same commit that fixes them — it has drifted otherwise).
+- **Writing a capture harness?** Read §2.0 of that handover first. Four oracles were tried for one
+  event and three lied, one of them by *passing* a run it should have failed.
+- **Needs a human** (phone, eyes, ears, a second player):
+  [`docs/MANUAL-TESTS.md`](docs/MANUAL-TESTS.md).
 - **Subsystem docs**: [`docs/STATUS.md`](docs/STATUS.md) (current state),
+  [`docs/TELEMETRY.md`](docs/TELEMETRY.md) (how to get numbers out, and why timing read out of
+  telemetry lies while record *contents* do not),
   [`docs/MULTIPLAYER.md`](docs/MULTIPLAYER.md), [`docs/VIDEO.md`](docs/VIDEO.md), and the dated
   `docs/RESULTS-*.md` session records.
 
