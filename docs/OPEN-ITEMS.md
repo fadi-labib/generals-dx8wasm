@@ -617,7 +617,7 @@ uncompressed encodings**, so stripping campaign or videos saves essentially noth
 
 ---
 
-## 4c. CI gates 🔧
+## 4c. CI gates ✅
 
 `scripts/ci.sh` + `.github/workflows/ci.yml` (2026-07-31). Fast path: engine-submodule
 cleanliness, commit authorship, SPDX headers, and two browser-free suites
@@ -639,8 +639,29 @@ grep as much as anywhere; the shipped form is a bare `-rL`).
   ```bash
   CI_HEAVY=1 bash scripts/ci.sh
   ```
-  Still only **reasoned, not observed**: `.github/workflows/ci.yml` has never executed on a
-  runner, and `npm --prefix web-runtime ci` against a clean container is untested.
+- ✅ **The hosted path runs on GitHub runners, and the gate FIRES there** — verified 2026-08-05.
+  This entry previously said `.github/workflows/ci.yml` had "never executed on a runner" and that
+  `npm --prefix web-runtime ci` against a clean container was untested. **Both were stale**: the
+  workflow had in fact been green on `ubuntu-24.04` for every push since it landed (`gh run list`),
+  each run ~1m30s, with `npm ci` succeeding as its own step. Observed step output:
+
+  ```
+  == engine submodule is clean ==      clean
+  == commit author guardrail ==        ok
+  == SPDX headers ==                   ok
+  == unit suites (no browser, no engine) ==
+  cdp-input-test.mjs: PASS (25/25)
+  PASS: A received "hello-mp" on gx/room/TEST
+  ALL GREEN (fast checks; set CI_HEAVY=1 for the capture gates …)
+  ```
+
+  Passing is not the same as *working*, so the gate was also proved to fire on the hosted path,
+  not only locally: a throwaway branch with one SPDX-less file went **red in 1m11s** —
+  `FAIL: missing SPDX header: web-runtime/ci-fire-probe.mjs`, exit 1 — and the branch was deleted.
+  Run `30960331683` is that deliberate failure; it is the only red run in the history and it is
+  meant to be there. **The heavy path still never runs on the hosted runner by design** (no GPU,
+  no time for a Release wasm build), so a green check remains evidence about guardrails and
+  browser-free suites only, never about rendering or multiplayer.
 - ✅ **`web-runtime/replay-determinism-test.mjs` is in the heavy list.** Its two silent-pass
   holes were closed first (`b232df6`): the engine publishes a `replay.crc_compared` counter at
   the comparator call site, which the gate asserts `>= 2` so a boot that never entered playback
