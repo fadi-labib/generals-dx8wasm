@@ -162,10 +162,14 @@ Note the transcoding above **doesn't fully fix this either**: 2.0 GB → 1.2 GB 
 past a phone's budget. Combined with `SPEECH=0` it would land under 1 GB, which might be enough.
 The robust fix is on-demand reads instead of preloading everything:
 
-- **Custom OPFS-backed filesystem** — reads straight from storage, no RAM copy. Blocked, probably:
-  OPFS *synchronous* access handles are worker-only, but under `PROXY_TO_PTHREAD` the engine's
-  filesystem operations are proxied to the **main thread** (the same queue behind the `.scb`
-  early-init hang). ⚠️ Reasoned from the proxy model, not tested.
+- **Custom OPFS-backed filesystem** — reads straight from storage, no RAM copy. ✅ **Viable; probed
+  2026-08-05.** This bullet used to say "blocked, probably: sync access handles are worker-only and
+  `PROXY_TO_PTHREAD` proxies filesystem operations to the main thread". Untested and wrong — the
+  engine thread *is* a worker (`DedicatedWorkerGlobalScope`), handles open there, and reads through
+  an open handle work at **1385 MB/s while the thread is blocked inside wasm**. Reproduce with
+  `node scripts/opfs-probe/run.mjs`; the one real constraint (handles must be opened during startup,
+  because opening is async) and the untested exclusive-lock question are in
+  [`OPEN-ITEMS.md`](OPEN-ITEMS.md) §1c.
 - **`FS.createLazyFile`** — sync XHR, fetch-on-read. Plausible for an HTTP-hosted bundle since the
   engine runs on a worker, but no help to BYO, and fetched chunks still accumulate in RAM.
 

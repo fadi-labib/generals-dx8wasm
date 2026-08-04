@@ -64,6 +64,10 @@ backend and runs a real, playable build.
   Measure it with `scripts/mem-peak.mjs` — and always throttle, because over localhost the fix
   measures as worthless for a reason that has nothing to do with the fix
   ([`ASSET-SIZE.md`](ASSET-SIZE.md#why-this-still-matters-mobile)).
+- **On-demand OPFS reads are not blocked** — the second untested claim of that week, also false.
+  The engine thread is a worker, sync access handles open there, and reads run at 1385 MB/s while
+  the thread is blocked in wasm (`scripts/opfs-probe/`). Handles must be opened during startup
+  (opening is async); that is the only real constraint.
 - **Gadget coordinates are derived from the game's own `.wnd` layouts** (`scripts/wnd-coords.mjs`)
   rather than read off screenshots, so a layout or canvas change fails calibration loudly.
 

@@ -272,23 +272,43 @@ fall back toward the working set.
 Note a third pool while budgeting: textures are uploaded to **WebGL**, so they live in GPU/browser
 memory, not the wasm heap — part of why 256 MiB suffices.
 
-### Why on-demand reads might not be trivial — but the blocker here is UNTESTED
+### On-demand reads: the OPFS blocker was tested, and it is NOT real
 
-⚠️ **Read this section sceptically.** Its central claim is the same *shape* as the heap claim that
-§1c opened with and that was disproved above: plausible, never tested, and load-bearing for a whole
-tier.
+✅ **Probed 2026-08-05 — the claim below was wrong, exactly like the heap claim before it.** The
+stated blocker was that OPFS *synchronous* access handles exist only on workers, while under
+`PROXY_TO_PTHREAD` the engine's FS operations are proxied to the **main thread**, where they are
+unavailable. Reasoned from the proxy model, never tested. `scripts/opfs-probe/` now tests it with
+the engine's own threading model (`-pthread -sPROXY_TO_PTHREAD`, nothing else in the picture):
 
-- **Custom OPFS-backed FS backend** (reads go straight to storage, no RAM copy) — the stated
-  blocker is that OPFS *synchronous* access handles exist only on workers, while under
-  `PROXY_TO_PTHREAD` the engine's FS operations are proxied to the **main thread**, where they are
-  unavailable. **That was reasoned from the proxy model and never tested, and there is a concrete
-  reason to doubt it:** `PROXY_TO_PTHREAD` means `main()` — and therefore the engine, and the
-  transferred OffscreenCanvas — already runs *on a worker* (see `cmake/emscripten.cmake`), which is
-  precisely where sync access handles are available. What is genuinely awkward is that
-  `createSyncAccessHandle()` is async, so handles must be opened before the engine blocks on them.
-  **Cheapest next experiment in this whole section:** open a sync access handle from the engine
-  thread and report whether it succeeds. That is one probe, not a project — price it before planning
-  around the claim.
+```
+[probe] main() thread: is_main_browser_thread=0 is_main_runtime_thread=0
+[probe] engine-thread global scope: DedicatedWorkerGlobalScope
+[probe] createSyncAccessHandle present on engine thread: YES
+[probe] OPEN on engine thread: OK (file 33554432 bytes)
+[probe] BLOCKING SYNC READ on engine thread: OK — 33554432 bytes in 23.1 ms (1385 MB/s), mismatched chunks=0
+[probe] MAIN BROWSER THREAD open: REFUSED — TypeError: fh.createSyncAccessHandle is not a function
+```
+
+Run it with `source ~/emsdk/emsdk_env.sh && node scripts/opfs-probe/run.mjs`.
+
+Four things that result establishes, and they are not the same claim:
+
+1. `main()` runs in a `DedicatedWorkerGlobalScope`, so the engine thread **is** a worker.
+2. Sync access handles exist and open there. On the main browser thread the method does not even
+   exist — which is why the premise mattered, and why checking *which* thread was decisive.
+3. **Reads through an already-open handle work while the engine thread is blocked inside wasm**,
+   with no event loop turn available. That is the shape an FS backend's `read()` actually has.
+4. Throughput is not the constraint: **1385 MB/s** in 64 KiB chunks, bytes verified.
+
+**What remains genuinely awkward** (a design question, not a blocker): `createSyncAccessHandle()` is
+async, so handles must be opened *before* the engine starts blocking — during startup. The probe
+sidesteps this with `-sASYNCIFY` to yield, which a shipping engine would not do. ~25 `.big` archives
+means ~25 handles opened once at boot.
+
+**Untested and worth checking before building on this:** a sync access handle takes an *exclusive*
+lock on its file, so a second tab (or a second handle to the same archive) should fail to open —
+consequences for multi-tab and for the BYO import path. And this is desktop Chrome; iOS Safari
+implements the API but was not tried here.
 - **`FS.createLazyFile`** (sync XHR range requests, fetch-on-read) — plausible for the
   HTTP-hosted bundle since the engine runs on a worker, but it does not help the BYO path at all,
   and fetched chunks still accumulate in RAM.
@@ -303,14 +323,13 @@ the entire framing of the asset-shrink work. It survived because it was plausibl
 never tested; **one 15-second relink refuted it.** When a documented constraint is blocking a whole
 tier, price the experiment that would disprove it before planning around it.
 
-### Why the obvious fix is not obvious
+### Which fix is open
 
-Neither easy route is clearly open, so this needs investigation before implementation:
-
-- **Custom OPFS-backed FS backend** (reads go straight to disk, no RAM copy) — OPFS *synchronous*
-  access handles exist only on workers, but under `PROXY_TO_PTHREAD` the engine's FS operations
-  are proxied to the **main thread** (the same queue behind the `.scb` early-init hang). Sync OPFS
-  handles are unavailable there. ⚠️ Reasoned from the proxy model, not yet tested.
+- **Custom OPFS-backed FS backend** (reads go straight to storage, no RAM copy) — ✅ **the route is
+  open.** The "sync handles are unavailable to the engine because FS ops are proxied to the main
+  thread" objection was probed on 2026-08-05 and is false: the engine thread is a worker, handles
+  open there, and reads work at 1385 MB/s while it is blocked in wasm. Details, output and the two
+  remaining unknowns are in the §1c subsection above ("On-demand reads: the OPFS blocker was tested").
 - **`FS.createLazyFile`** (sync XHR range requests, fetch-on-read) — plausible for the
   HTTP-hosted bundle since the engine runs on a worker, but it does not help the BYO path at all,
   and fetched chunks still accumulate in RAM.
