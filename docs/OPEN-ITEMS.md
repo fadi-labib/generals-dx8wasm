@@ -175,16 +175,38 @@ Two lessons worth keeping:
   *render-loop-dies-on-background* report. It cannot be recovered transparently (that means
   re-uploading every texture, buffer and shader, and there is no device-reset path), so the
   page now explains it and offers a reload. `web-runtime/glloss-test.mjs`.
-- ⚠️ **No sim/render pause while hidden.** The iOS/Android ports pause explicitly on
-  `DID_ENTER_BACKGROUND`. On the web, `requestAnimationFrame` stops when the tab hides, so the
-  loop halts on its own and the fixed-timestep accumulator is clamped to one frame
-  (`GameEngine.cpp` `canUpdateRegularGameLogic`) — no catch-up burst. So this is likely
-  unnecessary; it is listed because it has not been *tested*, particularly its interaction
-  with a live multiplayer match (lockstep peers keep sending while you are hidden).
-- ⚠️ **`emscripten_proxy_async failed` abort** under rapid focus/tab churn — DOM UI events
-  proxy their callback to the engine pthread. Previously written off as test-rig pressure
-  (several 3.5 GB instances at once); worth revisiting now that touch dispatches synthetic DOM
-  events and phones background constantly.
+- 🔧 **No sim/render pause while hidden — the clamp is now PROVEN, the premise was about the wrong
+  rAF, and the hidden-tab half is not testable headlessly** (`web-runtime/lifecycle-test.mjs`,
+  2026-08-05). What this entry used to say: rAF stops when the tab hides, so the loop halts on its
+  own and the accumulator clamps, therefore an explicit pause is unnecessary. Measured:
+  - ✅ **The clamp holds.** Starving the loop for 15 s (CDP CPU throttle 50×) dropped it from 30.3
+    to 8.3 logic frames/s; on recovery it advanced **104 frames in 4 s** where normal progress is
+    ~121 and a full payback of the starved wall time would be ~576. Lost time is dropped, not
+    replayed — no catch-up burst, as `canUpdateRegularGameLogic` intends.
+  - ⚠️ **The premise names the wrong rAF.** While the sim ran at ~30 logic frames/s, the **page's**
+    `requestAnimationFrame` was called **0 times/s** — the loop is not driven from the page at all.
+    Under `PROXY_TO_PTHREAD` it runs on a worker, and Chrome *does* expose `requestAnimationFrame`
+    in `DedicatedWorkerGlobalScope`, so Emscripten uses the real rAF there. Whether a hidden tab
+    also stops its **workers'** rAF is the load-bearing question and it stays open.
+  - ⚠️ **A hidden tab cannot be reproduced headlessly** — see the trap below. Belongs to
+    [`MANUAL-TESTS.md`](MANUAL-TESTS.md) T4, along with the live-multiplayer interaction (lockstep
+    peers keep sending while you are hidden, and if workers keep animating the hidden peer becomes
+    the bottleneck rather than cleanly stalling).
+
+  ⚠️ **Trap for the next harness: headless Chrome will not hide a tab.** `bringToFront()` on a
+  second page leaves the first at `visibilityState: 'visible'` with rAF firing ~60/s, and
+  `Page.setWebLifecycleState {state:'frozen'}` returns OK while changing nothing (121 rAF callbacks
+  in the 2 s after "freezing"). Withholding the *page's* rAF does nothing either, for the reason
+  above — and the first draft of `lifecycle-test.mjs` did exactly that and **passed** a
+  no-catch-up-burst assertion measured across a stall that never happened. Starve the loop where it
+  actually runs.
+- ✅ **`emscripten_proxy_async failed` did not reproduce under focus churn** (2026-08-05). 40 rapid
+  cycles of `blur`/`visibilitychange`/`focus` plus synthetic `pointerdown`/`pointerup` on the canvas
+  — the events that get proxied to the engine pthread, and what `touch-controls.js` produces —
+  yielded **0 aborts and 0 page errors**, with the simulation still advancing afterwards
+  (frame 356 → 476). Consistent with the original "test-rig pressure" reading. Note the limit: this
+  is **one** engine instance, and the incident happened with several 3.5 GB instances at once, so
+  the multi-instance case is untouched by this result.
 
 ---
 

@@ -108,12 +108,20 @@ not the modern right-click-to-order convention. Judge it as that, or say you wan
 
 ## T4 — Backgrounding a tab mid-match
 
-**Decides:** §1b, which is currently reasoned-not-tested. `rAF` stops when hidden and the timestep
-accumulator clamps, so it *should* be fine — but nobody has watched it, least of all with lockstep
-peers still sending.
+**Decides:** the half of §1b a machine cannot reach. Two things changed on 2026-08-05
+(`web-runtime/lifecycle-test.mjs`): the accumulator clamp is now **proven** — 15 s of starvation
+produced no catch-up burst (104 frames recovered where a payback would be ~576) — and the old
+premise turned out to name the wrong rAF. The loop is not driven by the **page's** rAF (measured 0
+calls/s while simulating); it runs on a worker, where Chrome does expose `requestAnimationFrame`.
+**So the open question is precisely whether a hidden tab stops its workers' rAF**, and headless
+Chrome cannot hide a tab at all — hence this test.
 
 - [ ] skirmish → switch tabs / lock the phone for ~30 s → come back. Does it resume, or freeze?
-- [ ] any catch-up burst (units teleporting/fast-forwarding) on return?
+- [ ] **did it keep simulating while hidden?** Note the in-game clock before you switch away and
+      after you return: if it advanced by roughly the time you were away, workers keep animating and
+      a backgrounded tab is still burning CPU (and battery). If it barely moved, the loop halted.
+- [ ] any catch-up burst (units teleporting/fast-forwarding) on return? The clamp says no; this is
+      the confirmation on real hardware.
 - [ ] on a phone, does the canvas come back **black**? That is WebGL context loss — the build now
       detects it and should offer a reload rather than silently render nothing. Confirm you get the
       message, not a black screen.

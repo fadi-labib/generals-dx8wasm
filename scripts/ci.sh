@@ -133,6 +133,11 @@ node web-runtime/mp-mesh-n.mjs
 # that broker -- witnessed twice, by the mesh forming with public brokers removed and by the
 # broker's own topic log. Self-contained: it starts its own broker and static server.
 node web-runtime/static-broker-test.mjs
+# Backgrounded-tab behaviour: starves the engine loop (CDP CPU throttle) and asserts the timestep
+# accumulator drops the lost time rather than paying it back, then churns focus/pointer events over
+# the proxied path. Self-contained (starts its own server on the shrunk bundle). It canNOT test a
+# genuinely hidden tab -- headless Chrome will not hide one; that half is MANUAL-TESTS.md T4.
+node web-runtime/lifecycle-test.mjs
 # Needs the built engine above: it drives a replay and asserts on the telemetry stream,
 # including tel.dropped. Without it in this list the drop-count gate -- the thing that lets a
 # "zero records of X" claim be honest -- was only ever run by hand.
