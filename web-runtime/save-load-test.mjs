@@ -384,26 +384,50 @@ const code = await withSession(url, async ({ send, sessionId, logs, screenshot }
     } catch { /* best effort */ }
 
     await shot('6-after-load');
-    if (sawGap && resumed >= RESUME_SPANS) {
-      console.log(`PASS (load half, proxy oracle): logic frames stopped for ${stall} ms after ` +
-        `ButtonLoadConfirm and then ${resumed} frames resumed — the shape of a blocking save ` +
-        `restore. Normal play never goes a full second without a logic frame.`);
-      console.log('  This does NOT prove the restored state matches what was saved; it proves a ' +
-        'load ran. Confirm visually in /tmp/save-load-6-after-load.png: a real restore ' +
-        're-initialises the control bar (faction insignia back, build queue emptied). The engine ' +
-        'change that would make this decisive is in the comment above.');
+
+    // THE REAL LOAD ORACLE, and it is the filesystem again — not the timing proxy above.
+    //
+    // Restoring a save makes the engine write the MAP into the save directory:
+    // /gxuser/Save/<map name>.map appears where it did not exist after the save. That is
+    // deterministic and causally tied to the restore, unlike the frame-timing proxy, which failed
+    // twice before happening to fire once (telemetry reaches this harness in BATCHES from CDP
+    // console events, so Node-side arrival time says nothing reliable about when the engine
+    // actually stopped). The gap is kept below as corroboration only.
+    //
+    // This was found by dumping /gxuser after the load instead of inventing a fourth proxy. Every
+    // decisive signal in this harness has come from the filesystem; every proxy has misled.
+    let loadMap = [], postLoad = [];
+    const mapDeadline = Date.now() + 60000;
+    while (Date.now() < mapDeadline) {
+      postLoad = await listUser();
+      loadMap = (Array.isArray(postLoad) ? postLoad : [])
+        .filter((f) => /^\/gxuser\/Save\/.*\.map:/i.test(f));
+      if (loadMap.length) break;
+      await sleep(2000);
+    }
+    console.log('/gxuser after the load:');
+    for (const f of (Array.isArray(postLoad) ? postLoad : [])) console.log('  ' + f);
+
+    if (loadMap.length) {
+      console.log(`PASS (load half): the restore wrote ${loadMap.join(', ')} into the save ` +
+        `directory — a file that did not exist after the save, so a load genuinely ran.`);
+      console.log(`  corroboration (proxy, may legitimately read 'none' — telemetry arrives in ` +
+        `batches): logic gap=${sawGap ? gapMs + ' ms' : 'none'}, spans after gap=${afterGap}.`);
+      console.log('  NOTE: this proves a load RAN. It does not prove the restored state matches ' +
+        'what was saved — see the engine-change note above for what would. Shot 6 ' +
+        '(/tmp/save-load-6-after-load.png) shows the re-initialised control bar.');
       console.log('PASS: save/load UI round-trip drove both halves.');
       return 0;
     }
-
-    console.error(`FAIL (load half): after ButtonLoadConfirm, logic gap=${stall || 'none'} ms, ` +
-      `spans after gap=${resumed}, fresh spans=${freshCount}. Expected logic frames to STOP for ` +
-      `>=1 s (the blocking restore) and then resume. Note what this does NOT mean: plenty of fresh ` +
-      `spans with no gap is what a load that never started looks like. Check, in order — shot 4: ` +
-      `is row ${SAVE_ROW} highlighted and are LOAD GAME/DELETE bright rather than grey? shot 5: is ` +
-      `the "Current game data will be lost" dialog up? shot 6: did the control bar re-initialise? ` +
-      `If shot 6 shows a fresh game, the LOAD WORKED and this oracle is what is broken — that has ` +
-      `already happened once here.`);
+    console.error(`FAIL (load half): no <map>.map appeared under /gxuser/Save after ` +
+      `ButtonLoadConfirm within 60 s, so no restore ran. The frame-timing proxy read logic ` +
+      `gap=${stall || 'none'} ms, spans after gap=${resumed}, fresh spans=${freshCount} — treat that ` +
+      `as a hint only; it has been wrong in BOTH directions. Check, in order — shot 4: is row ` +
+      `${SAVE_ROW} highlighted and are LOAD GAME/DELETE bright rather than grey (row 0 is the ` +
+      `"NEW GAME" placeholder and carries no item data)? shot 5: is the "Current game data will be ` +
+      `lost" dialog up? shot 6: did the control bar re-initialise anyway? If shot 6 shows a fresh ` +
+      `game then the load DID work and this oracle is what is broken — that has already happened ` +
+      `three times in this file's history, so check before debugging the engine.`);
     try {
       const { writeFileSync } = await import('node:fs');
       writeFileSync('/tmp/save-load-fail.png', await screenshot());
