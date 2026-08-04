@@ -27,6 +27,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 //      truthy (CAPGPU=1 convention) renders on the real GPU via ANGLE/GL.
 // windowSize: [width, height] for --window-size, default 1280x800.
 export async function withSession(url, fn, { gpu, windowSize = [1280, 800] } = {}) {
+  // Fail fast when nothing is serving `url`. Without this, a dead or never-started server looks
+  // exactly like a slow boot: Chrome attaches fine, the page loads nothing, and the harness sits
+  // out its full boot timeout before reporting a miss. That cost 25 minutes of polling a server
+  // that had already exited, and the failure it printed pointed at the game rather than the setup.
+  //
+  // Only a CONNECTION failure is fatal. A non-2xx status is not: some harnesses point at a path
+  // that legitimately 404s while the origin is up, and turning that into a hard error here would
+  // break them for no gain. Reaching the socket at all is the thing worth checking.
+  if (/^https?:/.test(url)) {
+    try {
+      await fetch(url, { method: 'GET', signal: AbortSignal.timeout(5000) });
+    } catch (e) {
+      // Node wraps connection errors as `TypeError: fetch failed` and hides the useful part in
+      // `cause`, so name/message alone reads as a bug in this file rather than a dead server.
+      const why = e?.cause?.code || e?.cause?.message || e?.name || 'unknown';
+      throw new Error(`nothing is serving ${url} (${why}). ` +
+        `Start the server first and confirm it with ` +
+        `\`curl -sf -o /dev/null ${url} && echo server-up\`. Failing now rather than waiting out ` +
+        `the boot timeout, which makes a dead server look like a slow game.`);
+    }
+  }
+
   // Randomised over a wide range rather than the older `9333 + (Date.now() % 500)`: that
   // derivation collided whenever two captures started within the same 500 ms window (and
   // wrapped onto the same 500 ports every half-second), which is easy to hit when harnesses
