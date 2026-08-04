@@ -13,9 +13,12 @@ close; it is the single source of truth for "what's left" — and it drifted fro
 six hours the one time nobody did, so close items in the same commit that fixes them.
 
 > **Latest handover: [`HANDOVER-2026-08-04.md`](HANDOVER-2026-08-04.md)** — Tier C closed and
-> accepted (2.10 -> 1.27 GiB), the `clickAt` frame flake fixed, gadget coordinates now derived
-> from the game's own `.wnd` layouts, and Tier D's D1 harness scaffolded but not yet passing.
-> It also lists the traps that cost time, and what is deliberately unverified.
+> accepted (2.10 -> 1.27 GiB), the `clickAt` frame flake fixed (5/5 under GPU contention), gadget
+> coordinates now derived from the game's own `.wnd` layouts, and **Tier D task D1 passing** — the
+> save/load UI is driven end to end in a real match.
+> **If you are writing another capture harness, read its §2.0 first:** four oracles were tried for
+> one event and three of them lied, one by passing a run it should have failed. It also lists the
+> traps that cost time, and what is deliberately unverified.
 
 **Legend:** ❌ not built · ⏸️ parked/deprioritized · ⚠️ untested (may already work or be broken) ·
 🔧 partially done · ✅ done (kept briefly for context, then removed)
@@ -122,8 +125,8 @@ have been wired up yet.
 | ⏸️ **Bink/FFmpeg cinematics** | `FFmpegVideoPlayer.cpp` (real); decode+render **verified headless** via `web-runtime/video-test.mjs` | Confirm in a live tab (headless already passed) | Parked — **user: "videos not important for now"** |
 | ✅ **Options menu** | engine shell menus; `Options.ini` persists via `/gxuser` | `web-runtime/options-lod-test.mjs` (persistence), `web-runtime/options-roundtrip-test.mjs` (the menu click path itself, end to end) | Resolved — persistence verified; found and fixed the Detail=High blanking bug; the click path is now driven, not just seeded |
 | ✅ **Campaign / single-player missions** | `-campaign` flag; USA01 verified end-to-end | see the note below | Resolved — was a doubled map path, not campaign |
-| ⚠️🔧 **Save / load UI** | storage fixed (`/gxuser` IDBFS, flush on save); now drivable — `options-roundtrip-test.mjs` proves the click path into a shell submenu works, the same recipe applies to Save/Load's menu buttons | Extend `options-roundtrip-test.mjs`'s pattern to the Save/Load buttons | Low-medium — writes persist and the input wall is down; only the specific click sequence is unwritten |
-| ⚠️🔧 **Replay menu UI** | recording + persistence verified; `ReplayMenu.cpp` never driven on wasm; now drivable by the same recipe as Save/Load | Extend `options-roundtrip-test.mjs`'s pattern to the Replay menu buttons | Low-medium — same shape as save/load |
+| ✅ **Save / load UI** | storage fixed (`/gxuser` IDBFS, flush on save); the **UI** is now driven end to end in a real match by `web-runtime/save-load-test.mjs` | `MAP='Maps\Alpine Assault.map' GX_BUILD_DIR=build/shrunk-audio-only PORT=8195 node scripts/serve-game.mjs` then `CAPGPU=1 node web-runtime/save-load-test.mjs http://127.0.0.1:8195/ 480000` | Resolved (task D1) — save half asserted by a real `.sav` appearing (~1.34 MB, 5 consecutive runs); load half by `Save/<map>.map` appearing. Does **not** yet prove restored state == saved state: see `HANDOVER-2026-08-04.md` §2.2 for the one engine field that would |
+| ⚠️🔧 **Replay menu UI** | recording + persistence verified; `ReplayMenu.cpp` never driven on wasm. Coordinates already derived (`HANDOVER-2026-08-04.md` §2.3) and a replay is a by-product of any D1 run | Clone `save-load-test.mjs`; **read §2.0 of the handover first** — pick a filesystem oracle, not a timing one | Low — same shape as save/load, which is now done; the traps are written down |
 
 ### Campaign: ✅ works (task #27)
 
@@ -622,6 +625,7 @@ already been bitten by once. **All three are now closed**; the descriptions are 
 | `web-runtime/user-data-test.mjs` | saves/replays/options survive a reload (write → flush → reload → read) |
 | `web-runtime/options-lod-test.mjs` | a persisted detail level boots to a drawn menu (`none`/`Low`/`Medium`/`High`) |
 | `web-runtime/options-roundtrip-test.mjs` | Main Menu -> Options -> toggle a setting -> Back works end to end via synthetic clicks, asserted from `Options.ini` |
+| `web-runtime/save-load-test.mjs` | in a live match: ESC -> Save/Load -> Save -> confirm writes a real `.sav`, then row-select -> Load -> confirm runs a restore. Coordinates derived from `.wnd` layouts and calibrated; oracles are filesystem, not pixels or timing. Writes one PNG per click to `/tmp/save-load-*.png` |
 | `web-runtime/mp-mesh-n.mjs` | N-player mesh, broadcast, joiner↔joiner unicast, drop/rejoin |
 | `web-runtime/byo-mount-test.mjs` | BYO stored install mounts from OPFS into the engine FS |
 | `web-runtime/touch-test.mjs` | touch gestures map to the right mouse/wheel/key events |
