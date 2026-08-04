@@ -252,15 +252,38 @@ const code = await withSession(url, async ({ send, sessionId, logs, screenshot }
     const beforeSpans = spanMs();
 
     console.log('--- load half ---');
-    for (const type of ['keyDown', 'keyUp']) {
-      await send('Input.dispatchKeyEvent',
-        { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 },
-        sessionId);
-      await sleep(120);
-    }
-    await sleep(1500);
+    // Shoot the screen before each click. Without this the load half can only report that the
+    // pattern did not match, and every explanation stays equally plausible — menu never opened,
+    // wrong dialog, disabled button, load failed. One PNG per step tells you which, and costs
+    // nothing next to the ~4-minute boot it saves. (Caveat from the layout: the three confirm
+    // dialogs share a rect, so shot 4 cannot identify WHICH confirm is up — only that one is.)
+    const shot = async (tag) => {
+      try {
+        const { writeFileSync } = await import('node:fs');
+        const p = `/tmp/save-load-${tag}.png`;
+        writeFileSync(p, await screenshot());
+        console.log(`  shot -> ${p}`);
+      } catch { /* best effort */ }
+    };
+    await shot('1-after-save');
+
+    // DO NOT PRESS ESC AGAIN HERE. ButtonSaveDescConfirm's handler calls closeSaveMenu(), which
+    // closes only the save POPUP — the QuitMenu underneath is still open, as shot 1 shows plainly
+    // (SAVE/LOAD, OPTIONS, RESTART GAME, EXIT GAME, RETURN TO GAME). ESC runs ToggleQuitMenu(), so
+    // pressing it here CLOSES the menu instead of opening it, and every following click lands on
+    // the running game world. That is exactly what happened on the first run that got this far: the
+    // load silently did nothing while logic frames ticked along at a healthy 40 ms, and the harness
+    // could only report that its pattern had not matched.
+    //
+    // DANGER, and the reason this is not merely a wasted click: with the popup closed, the
+    // ButtonLoadConfirm coordinate 554,418 falls inside the QuitMenu's **EXIT GAME** button
+    // (roughly x 460-818, y 390-434). Clicking blind into a menu you have not confirmed is up can
+    // quit the match. Verify the popup is open before clicking a confirm coordinate.
+    console.log('QuitMenu is still open after the save (closeSaveMenu only closes the popup) — ' +
+      'going straight to ButtonSaveLoad, no ESC');
     await clickAt(send, sessionId, saveLoadBtn.x, saveLoadBtn.y);
-    await sleep(2000);
+    await sleep(2500);
+    await shot('3-saveload-popup');
 
     // ButtonLoad starts DISABLED: updateMenuActions() enables it only when the selected listbox
     // row carries item data. So the row must be clicked before the button, or the click is a no-op
@@ -271,22 +294,35 @@ const code = await withSession(url, async ({ send, sessionId, logs, screenshot }
     console.log(`clicking ListboxGames first row at ${firstRow.x},${rowY}`);
     await clickAt(send, sessionId, firstRow.x, rowY);
     await sleep(1000);
+    await shot('4-row-selected');
 
     const loadBtn = at(saveLoad, 'ButtonLoad');
     console.log(`clicking PopupSaveLoad ButtonLoad at ${loadBtn.x},${loadBtn.y}`);
     await clickAt(send, sessionId, loadBtn.x, loadBtn.y);
     await sleep(1500);
+    await shot('5-load-confirm-dialog');
 
     const loadConfirm = at(saveLoad, 'ButtonLoadConfirm');
     console.log(`clicking PopupSaveLoad ButtonLoadConfirm at ${loadConfirm.x},${loadConfirm.y}`);
     await clickAt(send, sessionId, loadConfirm.x, loadConfirm.y);
 
     // Wait for the load-shaped stall, then for normal spans to resume after it.
-    let stall = 0, resumed = 0;
+    //
+    // OBSERVABILITY NOTE, learned the hard way on the first run that got this far: report how many
+    // fresh spans arrived, not just whether the pattern matched. The first version printed
+    // "stall=none, frames after it=0" while a screenshot showed the game running at 60 FPS — which
+    // looks like a contradiction until you notice frame.logic is the LOGIC loop and the FPS overlay
+    // is the RENDER loop. They stop independently: QuitMenu.cpp calls setGamePaused(TRUE) for
+    // skirmish when the ESC menu opens, so logic frames can be at a standstill while rendering
+    // continues perfectly. Zero fresh spans is therefore a MEANINGFUL state (paused), not a broken
+    // probe, and the numbers below are what let the next reader tell those apart without a reboot.
+    let stall = 0, resumed = 0, freshCount = 0, maxFresh = 0;
     const loadDeadline = Date.now() + 120000;
     while (Date.now() < loadDeadline) {
       const now = spanMs();
       const fresh = now.slice(beforeSpans.length);
+      freshCount = fresh.length;
+      maxFresh = fresh.length ? Math.max(...fresh) : 0;
       const big = fresh.findIndex((ms) => ms > 400);
       if (big >= 0) {
         stall = fresh[big];
@@ -295,6 +331,18 @@ const code = await withSession(url, async ({ send, sessionId, logs, screenshot }
       }
       await sleep(2000);
     }
+    console.log(`load-half telemetry: spans before=${beforeSpans.length}, fresh=${freshCount}, ` +
+      `max fresh span=${maxFresh.toFixed(1)} ms`);
+
+    // Dump the console tail so the next reader can diagnose without another ~4-minute boot. Engine
+    // fprintf(stderr) runs on a Web Worker and never reaches a page-attached CDP harness, so this
+    // file is console + telemetry only — absence of an engine error here is NOT evidence there
+    // wasn't one.
+    try {
+      const { writeFileSync } = await import('node:fs');
+      writeFileSync('/tmp/save-load-console.log', logs.slice(-4000).join('\n'));
+      console.log('  console tail -> /tmp/save-load-console.log');
+    } catch { /* best effort */ }
 
     if (stall && resumed >= 20) {
       console.log(`PASS (load half, weak oracle): a ${stall.toFixed(0)} ms load stall appeared ` +
