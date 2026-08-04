@@ -186,30 +186,45 @@ const code = await withSession(url, async ({ send, sessionId, logs, screenshot }
   console.log(`clicking PopupSaveLoad ButtonSaveDescConfirm at ${descConfirm.x},${descConfirm.y}`);
   await clickAt(send, sessionId, descConfirm.x, descConfirm.y);
 
-  // 5. Poll for a new file under /gxuser. The engine writes the save and the IDBFS flush
-  //    follows, so give it a real window rather than one sample.
-  let after = before, appeared = [];
-  const saveDeadline = Date.now() + 60000;
+  // 5. Poll for a new .sav under /gxuser. The engine writes the save and the IDBFS flush follows,
+  //    so give it a real window rather than one sample.
+  //
+  //    TWO ORACLE BUGS WERE FOUND HERE BY RUNNING IT, and both would have produced a confident
+  //    wrong answer:
+  //
+  //    (a) DIFF BY PATH, NOT BY "path:size". listUser() returns entries as `path:size` so sizes are
+  //        visible, but diffing those strings makes any file whose size CHANGED look brand new. A
+  //        match is continuously recording /gxuser/Replays/00000000.rep, so that file grows every
+  //        few frames and showed up as "new" on the very first poll.
+  //    (b) WAIT FOR THE RIGHT FILE, not for any change. The first version broke out of this loop on
+  //        the first new entry — which was that growing replay, 2 seconds in, long before a save
+  //        could possibly have landed. It then declared no save had been written. The save might
+  //        well have worked; the harness simply never waited for it.
+  //
+  //    Both bugs point the same way: a "something changed" oracle is not an oracle when the system
+  //    under test writes to the same tree for other reasons. Name the artifact you expect.
+  const pathsOf = (list) => new Set((Array.isArray(list) ? list : [])
+    .map((f) => f.slice(0, f.lastIndexOf(':'))));
+  const isSav = (f) => /\.sav$/i.test(f.slice(0, f.lastIndexOf(':')));
+  const beforePaths = pathsOf(before);
+
+  let after = before, appeared = [], sav = [];
+  const saveDeadline = Date.now() + 90000;
   while (Date.now() < saveDeadline) {
     after = await listUser();
-    if (Array.isArray(after) && Array.isArray(before)) {
-      const b = new Set(before);
-      appeared = after.filter((f) => !b.has(f));
-      if (appeared.length) break;
+    if (Array.isArray(after)) {
+      appeared = after.filter((f) => !beforePaths.has(f.slice(0, f.lastIndexOf(':'))));
+      sav = appeared.filter(isSav);
+      if (sav.length) break;
     }
     await sleep(2000);
   }
 
   console.log(`/gxuser after : ${Array.isArray(after) ? after.length : '?'} file(s)`);
   if (appeared.length) {
-    console.log('NEW FILES:'); for (const f of appeared) console.log('  ' + f);
-    const sav = appeared.filter((f) => /\.sav:/i.test(f));
-    if (!sav.length) {
-      console.error(`FAIL: files appeared under /gxuser but none is a .sav — got ${appeared.join(', ')}. ` +
-        `GameState::getSaveDirectory() is getPath_UserData() + "Save/" and names files ` +
-        `########.sav, so something else wrote these.`);
-      return 1;
-    }
+    console.log('NEW PATHS:'); for (const f of appeared) console.log('  ' + f);
+  }
+  if (sav.length) {
     console.log(`PASS (save half): the save UI wrote ${sav.length} .sav file(s) under /gxuser.`);
 
     // ---- 6. The LOAD half. -------------------------------------------------------------------
@@ -313,10 +328,19 @@ const code = await withSession(url, async ({ send, sessionId, logs, screenshot }
     console.error('FAIL (harness): no animation frames counted, so the page was not running ' +
       'when clicks were sent.');
   } else {
-    console.error('FAIL: no new file under /gxuser after clicking Save. The clicks were sent to ' +
-      'derived, calibrated coordinates, so the likely causes are: the ESC menu did not open, ' +
-      'Save needs a name typed into the dialog first, or the save landed outside /gxuser.');
-    console.error('  Next step: read the PNG below to see which screen is actually up.');
+    console.error('FAIL (save half): no .sav appeared under /gxuser within 90 s of clicking ' +
+      'ButtonSaveDescConfirm. The clicks went to derived, calibrated coordinates and the chain ' +
+      'matches PopupSaveLoad.cpp, so the live causes left are: the ESC menu never opened (no ' +
+      'QuitMenu means ButtonSaveLoad at 640,241 hit the running match instead), one of the three ' +
+      'clicks landed on a disabled or absent gadget, or UserData points somewhere outside /gxuser ' +
+      'so getSaveDirectory() writes where this walk cannot see it.');
+    if (appeared.length) {
+      console.error(`  NOTE: other paths DID appear (${appeared.join(', ')}), so the FS walk works ` +
+        `and the engine is writing — just not a save. A growing Replays/*.rep is normal during a ` +
+        `match and is not evidence of anything.`);
+    }
+    console.error('  Next step: read the PNG below — but remember SaveDesc, Overwrite and Load ' +
+      'confirms all render at 554,418, so the PNG cannot tell those three apart.');
   }
   try {
     const { writeFileSync } = await import('node:fs');
