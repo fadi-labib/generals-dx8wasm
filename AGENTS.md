@@ -12,12 +12,16 @@ Integration project: **C&C Generals: Zero Hour in the browser via the clean-room
 - **Layout**: `engine/GeneralsX/` (the GeneralsX engine submodule, `wasm-build` branch — the actual
   game tree), `web-mp/` (multiplayer JS bridge + signaling broker), `bringup/` (the standalone SDK
   harness), `cmake/`, `docs/`, `scripts/`, `PLAN.md`.
-- **Picking this up cold**: [`docs/HANDOVER-2026-08-04.md`](docs/HANDOVER-2026-08-04.md) — state,
-  build/verify commands, the traps that have already cost time, and **§7, the ordered plan for what
-  to do next**. Start there. Then [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md), which is the authority
-  on *what is left* (close items in the same commit that fixes them — it has drifted otherwise).
-- **Writing a capture harness?** Read §2.0 of that handover first. Four oracles were tried for one
-  event and three lied, one of them by *passing* a run it should have failed.
+- **Picking this up cold**: [`docs/HANDOVER-2026-08-05.md`](docs/HANDOVER-2026-08-05.md) — the latest
+  state, what is actually left (§5), and §1, the traps. Its predecessor
+  [`docs/HANDOVER-2026-08-04.md`](docs/HANDOVER-2026-08-04.md) still carries the build/verify
+  commands and the D2 build sheet. Then [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md), which is the
+  authority on *what is left* (close items in the same commit that fixes them — it has drifted
+  otherwise).
+- **Writing a capture harness?** Read §2.0 of the 08-04 handover and §1 of the 08-05 one. Between
+  them, six oracles have now lied here, and **three lied by passing** — including two that asserted
+  a state the code was never in (a stall that never happened; "in a match" while sitting in a menu).
+  Pick an oracle the wrong state cannot produce.
 - **Needs a human** (phone, eyes, ears, a second player):
   [`docs/MANUAL-TESTS.md`](docs/MANUAL-TESTS.md).
 - **Subsystem docs**: [`docs/STATUS.md`](docs/STATUS.md) (current state),

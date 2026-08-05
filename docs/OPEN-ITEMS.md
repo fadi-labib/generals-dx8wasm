@@ -14,7 +14,14 @@ driven end to end. Ordered by tier (unknown → missing → loose ends
 close; it is the single source of truth for "what's left" — and it drifted from the tree inside
 six hours the one time nobody did, so close items in the same commit that fixes them.
 
-> **Latest handover: [`HANDOVER-2026-08-04.md`](HANDOVER-2026-08-04.md)** — Tier C closed and
+> **Latest handover: [`HANDOVER-2026-08-05.md`](HANDOVER-2026-08-05.md)** — an autonomous session
+> that closed §3 entirely (3- and 4-player matches driven through the lobby GUI, plus a real
+> lossy-link defect fixed), §4c (CI does run on hosted runners, and the gate was proved to fire
+> there), §6 (the "don't tell the user" text traced to the harness's own file-changed reminder), and
+> the §1b lifecycle claims (timestep clamp proven; the premise named the wrong rAF). Its §1 is the
+> trap list — **two harnesses that session passed while asserting a state the code was never in**.
+>
+> Previous handover: [`HANDOVER-2026-08-04.md`](HANDOVER-2026-08-04.md) — Tier C closed and
 > accepted (2.10 -> 1.27 GiB), the `clickAt` frame flake fixed (5/5 under GPU contention), gadget
 > coordinates derived from the game's own `.wnd` layouts, **Tier D task D1 passing** (the save/load
 > UI driven end to end, now proving the *restore* and not just that a load ran), and **the mobile
