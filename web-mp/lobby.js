@@ -234,9 +234,16 @@ class GxLobby {
     // still reports readyState 'open' (ICE 'disconnected' does not close DataChannels), so
     // _waitOpen would return true instantly for a peer whose tab has already closed and we
     // would keep it in the mesh forever. See GxRtcPeer.verifyAlive.
+    // Which rung actually saves a link was invisible before: both phases end with the same
+    // "restored" status, so a run could not tell an ICE restart from a full re-dial. Say so.
     let recovered = false;
-    if (initiator && await entry.peer.restartIce()) {
-      recovered = await entry.peer.verifyAlive(GX_REDIAL_AFTER_MS);
+    if (initiator) {
+      const restarted = await entry.peer.restartIce();
+      this._status('ICE restart on ' + gxVipToString(vip) + (restarted ? ' issued…' : ' not possible.'));
+      if (restarted) {
+        recovered = await entry.peer.verifyAlive(GX_REDIAL_AFTER_MS);
+        this._status('ICE restart on ' + gxVipToString(vip) + (recovered ? ' recovered the link.' : ' did not recover it.'));
+      }
     }
 
     // Phase 2: full re-dial via signaling with the same vip.

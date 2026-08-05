@@ -130,6 +130,13 @@ MiB bundle, peak Pss across the whole Chrome process tree:
 | `file_packager` chunks + concatenate | 2.83 GiB | **3.10 GiB** |
 | one preallocated buffer (current) | 2.78 GiB | **1.66 GiB** |
 
+⚠️ **Side effect worth knowing:** because the hook must have the bundle in hand synchronously, the
+page now injects `cursors.js`/`assets.js`/`GeneralsXZH.js` itself *after* the stream completes, so
+the engine script (and the globals it defines, e.g. `HEAPU8`) arrives later than it used to. Two
+transport harnesses were quietly depending on `HEAPU8` existing within a few seconds of page load
+and started failing with `HEAPU8 is not defined`; they now seed a stand-in buffer, which is what
+they should have done anyway since they run without the engine on purpose.
+
 **Read the throttled column, not the localhost one.** Over localhost the bytes arrive faster than
 the JS reader drains them, so Chrome buffers ~1.25 GiB inside the network service — a transient the
 same size as the copy being removed, overlapping it, which hides the entire effect. Proof that it is

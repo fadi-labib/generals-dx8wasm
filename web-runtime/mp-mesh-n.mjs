@@ -62,6 +62,15 @@ function check(ok, msg) {
 async function newPeer() {
   const ctx = await browser.newContext({ viewport: { width: 640, height: 480 } });
   const p = await ctx.newPage();
+  // gxNet.send() copies its payload out of the engine's HEAPU8, but this test deliberately runs
+  // WITHOUT the engine (see the header: transport only, no 50 s boot). So supply a small stand-in
+  // buffer before any page script runs. Until 2026-08-05 this test relied on the engine script
+  // having defined HEAPU8 by the time the mesh formed, which was luck: the page now streams the
+  // asset bundle before injecting the engine (Module.getPreloadedPackage), so the global arrives
+  // much later and phase 2 died with "HEAPU8 is not defined". A stub makes it deterministic and
+  // keeps the test independent of engine boot time. The engine's own `var HEAPU8` supersedes it
+  // harmlessly if it does load.
+  await p.addInitScript(() => { if (typeof window.HEAPU8 === 'undefined') window.HEAPU8 = new Uint8Array(64); });
   await p.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'load', timeout: 30000 });
   await p.waitForFunction(() => window.gxNet && window.gxLobby && window.gxGenRoomKey,
     null, { timeout: 30000 });

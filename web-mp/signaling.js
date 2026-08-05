@@ -286,6 +286,22 @@ const GX_MAX_BUFFERED = 512 * 1024;
 // Reconnect queue cap: keep only the freshest frames while a channel re-opens.
 const GX_MAX_QUEUE = 64;
 
+// TEST-ONLY loss injection. A lossy-but-open link is the one failure mode the multiplayer stack
+// had never been exercised against: clean drop/rejoin was covered, but the recovery ladder
+// (keepalive misses -> ICE restart -> re-dial) only runs when a connection *degrades*, and closing
+// a channel outright skips it. Set window.gxNetLoss = { in: 0.3, out: 0 } to drop that fraction of
+// BINARY frames -- which includes keepalive ping/pong, so a brownout looks to the stack exactly
+// like a silent peer. JSON control frames are deliberately left intact so a test isolates "lossy
+// media path" from "broken handshake". Both default to 0; nothing reads this in normal play.
+// Driven by web-runtime/mp-loss-test.mjs.
+function gxLossDrop(dir, isBinary) {
+  if (!isBinary) return false;
+  const cfg = typeof window !== 'undefined' && window.gxNetLoss;
+  if (!cfg) return false;
+  const p = dir === 'in' ? cfg.in : cfg.out;
+  return p > 0 && Math.random() < p;
+}
+
 class GxRtcPeer {
   /**
    * @param sig       GxSignaling
@@ -379,6 +395,18 @@ class GxRtcPeer {
         try { this.onMsg(JSON.parse(e.data)); } catch {}
         return;
       }
+      // Test-only inbound loss. Deliberately BEFORE the keepalive interception below, so an
+      // injected brownout costs the pings too and the link degrades the way a real one does.
+      if (gxLossDrop('in', true)) { this.lossDroppedIn = (this.lossDroppedIn || 0) + 1; return; }
+      // ANY inbound frame is proof of life, not just a pong. Without this, a lossy-but-working
+      // link gets torn down: a keepalive round trip needs both the ping and the pong to survive,
+      // so at 30% per-frame loss one succeeds only ~49% of the time and three consecutive misses
+      // (the death threshold) arrives well inside a 14 s window — measured, it did, while 221/300
+      // game datagrams were arriving on that same channel (web-runtime/mp-loss-test.mjs phase 2).
+      // Death should mean "nothing at all is arriving", which is what this makes it mean; a true
+      // blackout still trips it, since then nothing arrives either. _kaAwait is left alone so RTT
+      // sampling still comes only from real pongs.
+      this._kaMisses = 0;
       // Binary: intercept keepalive frames, pass everything else to the game.
       if (e.data.byteLength === 12) {
         const dv = new DataView(e.data);
@@ -405,6 +433,9 @@ class GxRtcPeer {
 
   _sendKA(kind, ts) {
     if (!this._open || !this.dc || this.dc.readyState !== 'open') return;
+    // Keepalive bypasses send(), so outbound loss has to be applied here too or an injected
+    // brownout would leave the pings suspiciously immune to it.
+    if (gxLossDrop('out', true)) { this.lossDroppedOut = (this.lossDroppedOut || 0) + 1; return; }
     const buf = new ArrayBuffer(12);
     const dv = new DataView(buf);
     dv.setUint32(0, GX_KA_MAGIC, true);
@@ -488,6 +519,11 @@ class GxRtcPeer {
     const payload = data instanceof ArrayBuffer || ArrayBuffer.isView(data)
       ? data : JSON.stringify(data);
     if (this._open && this.dc && this.dc.readyState === 'open') {
+      // Test-only outbound loss (see gxLossDrop). Binary only, so control JSON still gets through.
+      if (gxLossDrop('out', typeof payload !== 'string')) {
+        this.lossDroppedOut = (this.lossDroppedOut || 0) + 1;
+        return;
+      }
       // UDP semantics under congestion: if SCTP's send buffer is backed up,
       // drop instead of queueing latency (the game's own resends recover).
       if (typeof payload !== 'string' && this.dc.bufferedAmount > GX_MAX_BUFFERED) {

@@ -495,8 +495,28 @@ same-frame pair; a check box appears not to.
 - ⚠️ **A real 3–4 player in-game match** — the *transport* is proven; driving four instances
   through the lobby GUI into a live match is not. The lobby above it is stock retail code, so this
   is lower-risk than it was, but it is still unexercised.
-- ⚠️ **Reconnect under real packet loss** — clean drop/rejoin is covered; lossy links are not
-  (the ICE-restart path only runs when a connection actually degrades).
+- ✅ **Reconnect under real packet loss — tested, and it found a real defect**
+  (`web-runtime/mp-loss-test.mjs`, 2026-08-05). Loss is injected in `web-mp/signaling.js` via
+  `window.gxNetLoss = {in,out}` (test-only, default 0, binary frames only so keepalive ping/pong is
+  affected too while JSON control frames stay intact). Five phases, and every rung of the recovery
+  ladder has now been observed:
+  - 🐛 **Moderate loss tore down a working link.** At 30% inbound loss the host declared the channel
+    dead inside 14 s and re-dialled it — while **221/300 game datagrams were arriving on that same
+    channel**. Cause: `_kaMisses` was only cleared by a *pong*, and a keepalive round trip needs
+    both the ping and the pong to survive, so at 30% per-frame loss one succeeds ~49% of the time
+    and three consecutive misses is likely. **Fixed:** any inbound frame now counts as proof of
+    life, so "dead" means "nothing at all is arriving". A true blackout still trips it (phase 3
+    below), and `mp-mesh-n`'s drop/rejoin still passes 26/26, which is the check that real death
+    detection survived. Asymmetry note: if our sends stop reaching *them*, they declare death and
+    re-dial from their side, so the two-way case is still covered.
+  - ✅ **A 24 s blackout runs the ladder and recovers** — the lobby reports the loss, a re-dial
+    brings the channel back, and 100/100 datagrams flow again in **both** directions.
+  - ✅ **ICE restart (ladder phase 1) actually works — first time observed.** It only ever runs on
+    the *initiator*, which is the host, so blinding the joiner (the obvious way to write this test)
+    always skips to re-dial and phase 1 stays untested — exactly why it had never been seen. With an
+    8 s brownout on the **host** instead: `ICE restart on 10.77.0.2 recovered the link.`, zero fresh
+    channels. The lobby now names the rung in its status text rather than reporting the same
+    "restored" for both paths, so a future run can tell them apart without inference.
 - ✅ **Static-host MP can now use a broker you control** (2026-08-05). `build-static.mjs` had no way
   to point a static export at `web-mp/broker-server.mjs`, so it fell back to three free public MQTT
   brokers — the documented workaround was to hand-edit the emitted page. Now `BROKER=wss://…/mqtt`

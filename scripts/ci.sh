@@ -133,6 +133,10 @@ node web-runtime/mp-mesh-n.mjs
 # that broker -- witnessed twice, by the mesh forming with public brokers removed and by the
 # broker's own topic log. Self-contained: it starts its own broker and static server.
 node web-runtime/static-broker-test.mjs
+# Lossy-but-open links: injects loss at the signaling layer and walks the whole recovery ladder
+# (keepalive death -> ICE restart -> re-dial). Guards the fix that stopped a 30%-loss link from
+# being torn down while it was still delivering traffic. Transport only, starts its own server.
+node web-runtime/mp-loss-test.mjs
 # Backgrounded-tab behaviour: starves the engine loop (CDP CPU throttle) and asserts the timestep
 # accumulator drops the lost time rather than paying it back, then churns focus/pointer events over
 # the proxied path. Self-contained (starts its own server on the shrunk bundle). It canNOT test a
