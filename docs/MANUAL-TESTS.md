@@ -90,6 +90,37 @@ GX_BUILD_DIR=build/shrunk-audio-only PORT=8195 HOST=0.0.0.0 node scripts/serve-g
 ⚠️ Do not conclude "mobile is impossible" from a T2 failure. It bounds the *current delivery*, not
 the port. T1 is what tells you whether the platform works.
 
+## T2b — Phone on the OPFS path (`?opfs=1`) ★ the one that most changes the answer
+
+**Decides:** whether the asset footprint is still the mobile blocker *at all*. As of 2026-08-05 the
+bring-your-own-assets path can read archives straight from OPFS instead of holding them in memory,
+and on desktop that took whole-browser Pss from **1892 → 807 MiB** with **0 MiB** of archive resident
+in the wasm heap (`RESULTS-2026-08-05-opfs-ondemand-reads.md`). Nobody has run it on a phone. If T2
+fails and this passes, the delivery blocker is gone and §1c's mobile question changes shape.
+
+This needs the BYO flow, so it needs a way to give the phone a Zero Hour folder — either the phone's
+own copy (Android: the folder picker works in Chrome) or a desktop-hosted static export the phone
+imports from. Serve the static export over **HTTPS or `localhost`**: OPFS and the folder picker need
+a secure context, and `http://<LAN-IP>` is not one (see the secure-context note above).
+
+```bash
+SKIRMISH_ONLY=1 GX_BUILD_DIR=build/wasm-engine-release BYO=1 node scripts/build-static.mjs
+# serve dist/ over HTTPS (or tunnel it), then on the phone open:  …/GeneralsMD/?opfs=1
+```
+- [ ] the import completes (it writes ~1.1 GB into OPFS — watch for a quota prompt or failure)
+- [ ] the menu appears, and the console logs `[byo] OPFS on-demand reads active: N sync handle(s)`
+- [ ] **if that line says `0 sync handle(s), N async fallback(s)`, note it** — that would mean iOS
+      Safari (or that phone's Chrome) refuses sync access handles, which is the untested risk
+- [ ] a skirmish starts and stays playable — reading on demand costs a round trip per read, so this
+      is where a frame-rate cost would show up if there is one
+- [ ] compare against the same build **without** `?opfs=1`: if that one dies and this one does not,
+      that is the result worth writing down
+- [ ] Android: `chrome://inspect` → Memory, to see the difference rather than infer it
+
+⚠️ Everything about this feature falls back to the in-memory copy when it cannot run, **and the
+fallback boots identically**. So "it worked" is not evidence the OPFS path was used — the console
+line above, or `window.__gxOpfs`, is.
+
 ## T3 — Touch feel
 
 **Decides:** the tunables, which came from Android/iOS native hardware and have never been judged in

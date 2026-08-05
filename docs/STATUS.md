@@ -35,6 +35,11 @@ backend and runs a real, playable build.
   The Debug default is 74.6 MB / 23.5 MB gzipped at 24–35 FPS; ship Release.
 - **Distribution** — static-host build (COI service worker supplies COOP/COEP) and
   **BYO-assets** (import your own install into OPFS; ships no game data). See **[DISTRIBUTION.md](DISTRIBUTION.md)**.
+- **On-demand OPFS reads** (`?opfs=1`, BYO path) — archives are read from storage instead of held in
+  memory: **1133 MiB → 0** of archive resident in the wasm heap, whole-browser Pss **1892 → 807 MiB**
+  (retail set, boot to menu, desktop Chrome). Falls back to the in-memory copy if anything is
+  unavailable, so it is opt-in and safe. Untried on any phone —
+  **[RESULTS-2026-08-05-opfs-ondemand-reads.md](RESULTS-2026-08-05-opfs-ondemand-reads.md)**.
 
 **Not confirmed / parked (see [OPEN-ITEMS.md](OPEN-ITEMS.md) for the full backlog):**
 - **Video / Bink cinematics** — decode+render was **verified headless** (`web-runtime/video-test.mjs`)
@@ -73,8 +78,10 @@ backend and runs a real, playable build.
   ([`ASSET-SIZE.md`](ASSET-SIZE.md#why-this-still-matters-mobile)).
 - **On-demand OPFS reads are not blocked** — the second untested claim of that week, also false.
   The engine thread is a worker, sync access handles open there, and reads run at 1385 MB/s while
-  the thread is blocked in wasm (`scripts/opfs-probe/`). Handles must be opened during startup
-  (opening is async); that is the only real constraint.
+  the thread is blocked in wasm (`scripts/opfs-probe/`). ✅ **Built the same day** for the BYO path;
+  the measured result is in the feature list above. One correction that survived into the design: a
+  `read()` syscall's JS handler runs on the **main** browser thread, so this could not be an
+  Emscripten filesystem backend — it intercepts at the engine's file layer instead.
 - **Gadget coordinates are derived from the game's own `.wnd` layouts** (`scripts/wnd-coords.mjs`)
   rather than read off screenshots, so a layout or canvas change fails calibration loudly.
 

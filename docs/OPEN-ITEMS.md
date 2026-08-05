@@ -385,6 +385,8 @@ tier, price the experiment that would disprove it before planning around it.
   archive bytes resident in the heap **1133 MiB → 0**, browser-tree Pss **1892 → 807 MiB**, with
   **208.8 MiB actually served through OPFS** and the simulation stepping. Gated by
   `web-runtime/opfs-archive-test.mjs` on `opfs.read.count`, not on booting — the fallback boots too.
+  Full execution record, including five places the plan was wrong:
+  [`RESULTS-2026-08-05-opfs-ondemand-reads.md`](RESULTS-2026-08-05-opfs-ondemand-reads.md).
   - **Still open: the bundled `assets.data` path.** It needs a one-time streaming import into OPFS
     before it can benefit, whereas BYO already had the files there. The default dev bundle therefore
     still holds its archives in RAM.
