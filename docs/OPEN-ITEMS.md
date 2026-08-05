@@ -487,22 +487,30 @@ same-frame pair; a check box appears not to.
 
 ---
 
-## 3. Multiplayer loose ends 🔧
+## 3. Multiplayer 🔧
 
 - ✅ **4-player transport verified** — `web-runtime/mp-mesh-n.mjs` (26/26): full-mesh formation,
   broadcast fan-out from every peer, every ordered joiner↔joiner unicast pair, and drop/rejoin.
   This is what surfaced the phantom-peer bug in §0.
-- ✅ **A real 3-player in-game match, driven through the lobby GUI** (`web-runtime/mp-lobby-n.mjs`,
-  2026-08-05). Three engine instances go Main Menu → MULTIPLAYER → NETWORK → LAN lobby → host CREATE
-  GAME → joiners rename and JOIN → ACCEPT → PLAY GAME, and end up in one match. Host lobby confirmed
-  showing `emscripten` + `joiner2` + `joiner3` on Dogs of War (4). Oracles, none of which the shell
-  can fake:
-  - **a match START is a backwards step in `logic.frame`** (shell values 1584/1905/2239 → near zero);
-  - **match traffic on port 8088** (568/183/184 datagrams) — the LAN lobby uses 8086, so the port
-    itself says which screen an instance is on, with no reference to pixels;
-  - **lockstep spread 27 frames** across the three (comparable only *after* the reset, since each
-    instance's counter otherwise starts at its own boot);
-  - mesh intact in-game `[2,2,2]`, zero desync reports.
+- ✅ **Real 3- AND 4-player in-game matches, driven through the lobby GUI**
+  (`web-runtime/mp-lobby-n.mjs`, 2026-08-05). N engine instances go Main Menu → MULTIPLAYER →
+  NETWORK → LAN lobby → host CREATE GAME → joiners rename and JOIN → ACCEPT → PLAY GAME, and end up
+  in one match. Host lobby confirmed showing `emscripten` + `joiner2` + `joiner3` on Dogs of War (4).
+  Oracles, none of which the shell can fake:
+
+  | | N=2 | N=3 | N=4 |
+  |---|---|---|---|
+  | `logic.frame` reset (shell value → ~0) | 1769, 2094 | 1584, 1905, 2239 | 1464, 1674, 1943, 2194 |
+  | match traffic on port 8088 (datagrams) | 367, 242 | 568, 183, 184 | 488, 126, 125, 127 |
+  | lockstep spread (frames) | **2** | **27** | **11** |
+  | mesh in-game | `[1,1]` | `[2,2,2]` | `[3,3,3,3]` |
+  | desync reports | 0 | 0 | 0 |
+
+  - a match START is a **backwards step in `logic.frame`** — starting a game resets `TheGameLogic`;
+  - the **port** says which screen an instance is on (8086 lobby, 8088 match), with no reference to
+    any pixel;
+  - the spread is comparable only *after* the reset, since each instance's counter otherwise starts
+    at its own boot.
 
   Two traps cost most of the build and are written up in the harness header. **`logic.frame`
   advancing is NOT evidence of being in a match** — the shell runs a game world too, so the first
@@ -511,7 +519,9 @@ same-frame pair; a check box appears not to.
   harness seeds `Map` into `/gxuser/Network.ini` (read when the game is *created*, so no reload is
   needed) with a 4-slot map.
 
-  ⚠️ **N=4 is not verified** — see the note under §3 below if a run was attempted.
+  What a machine still cannot judge is whether a long match *feels* right — that stays in
+  [`MANUAL-TESTS.md`](MANUAL-TESTS.md) T5, now narrowed to feel and drift over minutes rather than
+  "does it work at all".
 - ✅ **Reconnect under real packet loss — tested, and it found a real defect**
   (`web-runtime/mp-loss-test.mjs`, 2026-08-05). Loss is injected in `web-mp/signaling.js` via
   `window.gxNetLoss = {in,out}` (test-only, default 0, binary frames only so keepalive ping/pong is

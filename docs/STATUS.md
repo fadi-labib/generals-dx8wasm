@@ -19,6 +19,13 @@ backend and runs a real, playable build.
   written into MEMFS and lost on every reload.
 - **4-player multiplayer transport** — full mesh, broadcast, joiner↔joiner unicast and
   drop/rejoin all verified (`web-runtime/mp-mesh-n.mjs`, 26/26).
+- **3- and 4-player matches driven through the lobby GUI** — Main Menu → LAN lobby → host →
+  join → launch, with every instance asserted to be in the *same* match: the `logic.frame`
+  counter resets, match traffic appears on port 8088, and the lockstep spread stays at
+  11–27 frames (`web-runtime/mp-lobby-n.mjs`).
+- **Lossy links survive** — a 30%-loss channel is no longer mistaken for a dead one, and the
+  full recovery ladder (keepalive death → ICE restart → re-dial) is exercised
+  (`web-runtime/mp-loss-test.mjs`).
 - **Campaign missions** — `MAP='maps\USA01.map' EXTRA='-campaign'` runs a real single-player
   mission with its own scripts and objectives.
 - **Authentic cursors** (`.ico`/`.cur` decoder) and **smooth fonts** (bilinear).
