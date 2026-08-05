@@ -110,10 +110,100 @@
     var mw = await mfh.createWritable(); await mw.write(new Blob([String(Date.now())])); await mw.close();
   }
 
+  // ---- on-demand OPFS reads (?opfs=1) ----
+  //
+  // Without this, every archive is copied OPFS -> MEMFS at boot: ~1.3 GiB of the player's own
+  // data, held in the wasm heap for the whole session, when it is already sitting in storage.
+  // With ?opfs=1 the archive list goes to an I/O worker instead and the engine reads ranges
+  // through it on demand (dx8wasm_opfs_read). Loose Data/Scripts files are kilobytes and are
+  // still written to MEMFS, so only the archives change.
+  //
+  // Every failure path here returns false, and the caller then does the full in-RAM mount — the
+  // previous behaviour, exactly. That is deliberate: this can ship enabled without the risk
+  // landing on the player. It is also why a harness must assert on opfs.read.count and not on
+  // the game booting, since the fallback boots too.
+  function opfsRequested() {
+    try { return /(^|[?&])opfs=1(&|$)/.test(location.search) || window.GX_OPFS === true; }
+    catch (e) { return false; }
+  }
+
+  async function mountViaOpfs(Module, entries) {
+    if (!self.crossOriginIsolated || typeof SharedArrayBuffer === 'undefined') {
+      console.warn('[byo] ?opfs=1 ignored: no cross-origin isolation, so no shared memory');
+      return false;
+    }
+    if (!Module._dx8wasm_opfs_init || !Module._dx8wasm_opfs_control_addr) {
+      console.warn('[byo] ?opfs=1 ignored: engine lacks the OPFS exports (rebuild needed)');
+      return false;
+    }
+    Module._dx8wasm_opfs_init();                     // 0 means "already allocated", not failure
+    var addr = Module._dx8wasm_opfs_control_addr();
+    if (!addr) { console.warn('[byo] ?opfs=1 ignored: control block allocation failed'); return false; }
+
+    // The worker needs the wasm memory object itself — it is the SharedArrayBuffer the control
+    // block lives in. Both of these are Emscripten runtime exports (see emscripten.cmake); if
+    // neither is present, say so instead of throwing inside the promise below.
+    var mem = (Module.HEAPU8 && Module.HEAPU8.buffer) || (Module.wasmMemory && Module.wasmMemory.buffer);
+    if (!mem) { console.warn('[byo] ?opfs=1 ignored: no HEAPU8/wasmMemory export on Module'); return false; }
+    if (typeof SharedArrayBuffer !== 'undefined' && !(mem instanceof SharedArrayBuffer)) {
+      console.warn('[byo] ?opfs=1 ignored: wasm memory is not shared (build lacks -pthread?)');
+      return false;
+    }
+
+    var worker = new Worker('opfs-io-worker.js');
+    var ready = await new Promise(function (resolve) {
+      var t = setTimeout(function () { resolve(null); }, 15000);
+      worker.onmessage = function (e) { clearTimeout(t); resolve(e.data); };
+      worker.onerror = function (e) { clearTimeout(t); resolve({ type: 'error', message: String(e.message || e) }); };
+      worker.postMessage({ type: 'init', memory: mem, addr: addr, files: entries });
+    });
+    if (!ready || ready.type !== 'ready') {
+      console.warn('[byo] OPFS I/O worker did not come up:', ready && ready.message || ready);
+      worker.terminate();
+      return false;
+    }
+    // addr is published so a harness (or DevTools) can read the control header live — state,
+    // epoch, current request — which is the only way to tell "the engine is blocked waiting on a
+    // read" apart from "the engine never asked", since a blocked engine thread also stops
+    // flushing telemetry.
+    window.__gxOpfs = { on: true, sync: ready.sync, async: ready.async, addr: addr,
+      files: entries.map(function (f) { return f.name; }) };
+    console.log('[byo] OPFS on-demand reads active: ' + ready.sync + ' sync handle(s), ' +
+      ready.async + ' async fallback(s), ' + entries.length + ' archive(s) NOT copied to RAM');
+    return true;
+  }
+
   // Recursively copy OPFS assets into the emscripten FS (MEMFS) at the root, matching the
   // preload bundle's mount points. Called from Module.preRun; gates boot via a run dependency.
   async function mountToFS(Module) {
     var assetDir = await getAssetDir(false);
+
+    // With ?opfs=1, hand the top-level archives to the I/O worker and skip copying them. The
+    // list is gathered before the walk so a worker failure can still fall back to copying
+    // everything.
+    var served = {};
+    if (opfsRequested()) {
+      var entries = [];
+      for await (var top of assetDir.values()) {
+        if (top.kind === 'file' && /\.big$/i.test(top.name)) {
+          entries.push({ name: top.name, path: OPFS_DIR + '/' + top.name, size: (await top.getFile()).size });
+        }
+      }
+      if (entries.length && await mountViaOpfs(Module, entries)) {
+        entries.forEach(function (e) {
+          served[e.name] = true;
+          // A ZERO-BYTE placeholder still has to exist in MEMFS. The engine discovers archives
+          // by globbing the filesystem — StdBIGFileSystem::loadBigFilesFromDirectory asks
+          // TheLocalFileSystem for "*.big" — so an archive that is not listed there is never
+          // opened, never mounted, and the game boots with no assets at all. (Measured: without
+          // these, opfs.read.count stayed 0 and the engine never reached the simulation, while
+          // every OPFS handle opened perfectly.) The placeholder costs nothing: the open() that
+          // follows is intercepted before it ever touches this file.
+          try { Module.FS.writeFile('/' + e.name, new Uint8Array(0)); } catch (err) {}
+        });
+      }
+    }
+
     async function walk(dir, prefix) {
       for await (var entry of dir.values()) {
         if (entry.name === MARKER) continue;
@@ -122,6 +212,7 @@
           try { Module.FS.mkdirTree ? Module.FS.mkdirTree('/' + path) : Module.FS.mkdir('/' + path); } catch (e) {}
           await walk(entry, path + '/');
         } else {
+          if (prefix === '' && served[entry.name]) continue;   // served from OPFS on demand
           var file = await entry.getFile();
           var buf = new Uint8Array(await file.arrayBuffer());
           Module.FS.writeFile('/' + path, buf);

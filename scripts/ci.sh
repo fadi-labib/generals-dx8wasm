@@ -38,6 +38,11 @@ echo "  ok"
 echo "== unit suites (no browser, no engine) =="
 node web-runtime/cdp-input-test.mjs
 
+# The OPFS I/O worker against a stand-in SharedArrayBuffer: needs a browser but no engine and no
+# game data, so it belongs in the fast list. It is the only automated cover for the second-tab
+# exclusive-lock fallback, which the asset-dependent gate below cannot run on a hosted runner.
+node web-runtime/opfs-worker-test.mjs
+
 # web-mp/broker-test.mjs is a plain WebSocket/MQTT client against the standalone
 # broker (web-mp/broker-server.mjs) -- no browser, no engine boot. Spawn the broker,
 # run the round-trip, and make sure it's dead either way.
@@ -150,5 +155,15 @@ node web-runtime/lifecycle-test.mjs
 # including tel.dropped. Without it in this list the drop-count gate -- the thing that lets a
 # "zero records of X" claim be honest -- was only ever run by hand.
 node web-runtime/replay-determinism-test.mjs
-
+# On-demand OPFS archive reads. Needs the player's OWN game folder, which no CI runner has and
+# which cannot be shipped, so this SKIPS loudly rather than failing when the assets are absent --
+# a silent skip would let the gate rot unnoticed. Everything it covers that does NOT need assets
+# is already gated above by dx8wasm's opfs_smoke (the protocol) and opfs-worker-test (the worker).
+if [ -d "${GX_ASSET_SRC:-build/asset-work/shadow-sfxonly}" ]; then
+  BYO=1 SKIRMISH_ONLY=1 GX_BUILD_DIR=build/wasm-engine-release node scripts/build-static.mjs >/dev/null
+  node web-runtime/opfs-archive-test.mjs
+else
+  echo "  SKIP: opfs-archive-test (no game folder at ${GX_ASSET_SRC:-build/asset-work/shadow-sfxonly};" \
+       "set GX_ASSET_SRC to run it)"
+fi
 echo "ALL GREEN"
