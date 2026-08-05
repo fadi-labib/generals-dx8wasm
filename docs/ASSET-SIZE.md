@@ -169,13 +169,16 @@ Note the transcoding above **doesn't fully fix this either**: 2.0 GB → 1.2 GB 
 past a phone's budget. Combined with `SPEECH=0` it would land under 1 GB, which might be enough.
 The robust fix is on-demand reads instead of preloading everything:
 
-- **Custom OPFS-backed filesystem** — reads straight from storage, no RAM copy. ✅ **Viable; probed
-  2026-08-05.** This bullet used to say "blocked, probably: sync access handles are worker-only and
-  `PROXY_TO_PTHREAD` proxies filesystem operations to the main thread". Untested and wrong — the
-  engine thread *is* a worker (`DedicatedWorkerGlobalScope`), handles open there, and reads through
-  an open handle work at **1385 MB/s while the thread is blocked inside wasm**. Reproduce with
-  `node scripts/opfs-probe/run.mjs`; the one real constraint (handles must be opened during startup,
-  because opening is async) and the untested exclusive-lock question are in
+- **On-demand OPFS reads** — read straight from storage, no RAM copy. ✅ **Viable, at the engine's
+  file layer** (probed 2026-08-05; approved design in
+  [`superpowers/specs/2026-08-05-opfs-ondemand-reads-design.md`](superpowers/specs/2026-08-05-opfs-ondemand-reads-design.md)).
+  The engine thread *is* a worker, handles open there, and reads run at **1385 MB/s while the thread
+  is blocked inside wasm**. ⚠️ But **not as a custom filesystem backend**, which is what this bullet
+  and an earlier draft of §1c both assumed: a `read()` syscall's JS handler runs on the **main
+  browser thread**, where `createSyncAccessHandle` does not exist and where blocking is forbidden.
+  Reproduce both halves with `node scripts/opfs-probe/run.mjs` and
+  `scripts/opfs-probe/fsthread-probe.cpp`. Remaining constraint: handles must be opened during
+  startup because opening is async; plus the untested exclusive-lock question in
   [`OPEN-ITEMS.md`](OPEN-ITEMS.md) §1c.
 - **`FS.createLazyFile`** — sync XHR, fetch-on-read. Plausible for an HTTP-hosted bundle since the
   engine runs on a worker, but no help to BYO, and fetched chunks still accumulate in RAM.

@@ -301,13 +301,29 @@ fall back toward the working set.
 Note a third pool while budgeting: textures are uploaded to **WebGL**, so they live in GPU/browser
 memory, not the wasm heap — part of why 256 MiB suffices.
 
-### On-demand reads: the OPFS blocker was tested, and it is NOT real
+### On-demand reads: viable, but NOT the way this section first said
 
-✅ **Probed 2026-08-05 — the claim below was wrong, exactly like the heap claim before it.** The
-stated blocker was that OPFS *synchronous* access handles exist only on workers, while under
-`PROXY_TO_PTHREAD` the engine's FS operations are proxied to the **main thread**, where they are
-unavailable. Reasoned from the proxy model, never tested. `scripts/opfs-probe/` now tests it with
-the engine's own threading model (`-pthread -sPROXY_TO_PTHREAD`, nothing else in the picture):
+⚠️ **This subsection over-claimed when first written on 2026-08-05 and is corrected here the same
+day.** It said "the blocker is NOT real". Two different claims were tangled:
+
+- **Capability** — can the engine thread open and use a sync OPFS access handle? **Yes**, measured,
+  and the evidence below stands.
+- **Placement** — does a `read()` syscall's handler run on that thread? **No.** §1c's original
+  sentence was *right* about this. Measured with `scripts/opfs-probe/fsthread-probe.cpp`: a device
+  registered from the engine thread is invisible to `open()` (the legacy FS is JS-side with
+  per-thread state, so the node does not exist where the syscall is serviced), and when the device is
+  registered from the main thread the read handler reports `MAIN BROWSER THREAD (Window)` with
+  `sync OPFS handles reachable: NO`.
+
+**Consequence: a drop-in JS filesystem backend for OPFS is not viable in this build**, and neither is
+hiding a proxy behind the FS layer — the main thread is forbidden to block, so `Atomics.wait` is
+unavailable exactly where the handler runs. On-demand reads are still open, but one layer up: at the
+**engine's file layer**, where the caller is the engine thread and blocking is legal. That is the
+approved design — see
+[`docs/superpowers/specs/2026-08-05-opfs-ondemand-reads-design.md`](superpowers/specs/2026-08-05-opfs-ondemand-reads-design.md).
+
+The capability evidence, with the engine's own threading model (`-pthread -sPROXY_TO_PTHREAD`,
+nothing else in the picture):
 
 ```
 [probe] main() thread: is_main_browser_thread=0 is_main_runtime_thread=0
@@ -326,7 +342,8 @@ Four things that result establishes, and they are not the same claim:
 2. Sync access handles exist and open there. On the main browser thread the method does not even
    exist — which is why the premise mattered, and why checking *which* thread was decisive.
 3. **Reads through an already-open handle work while the engine thread is blocked inside wasm**,
-   with no event loop turn available. That is the shape an FS backend's `read()` actually has.
+   with no event loop turn available. That is the shape an archive read has — but note it is the
+   shape of a read issued *from the engine thread*, which is not where the FS layer runs (above).
 4. Throughput is not the constraint: **1385 MB/s** in 64 KiB chunks, bytes verified.
 
 **What remains genuinely awkward** (a design question, not a blocker): `createSyncAccessHandle()` is
