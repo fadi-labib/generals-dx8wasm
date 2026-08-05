@@ -74,9 +74,35 @@ export async function moveTo(send, sessionId, x, y,
 // so the gadget state machine sees DOWN and UP in different frames — see the header for why
 // a millisecond hold is not equivalent. holdMs remains the fallback when frames are
 // unavailable, so existing callers keep their previous behaviour in that case.
+//
+// approachFrom: [x, y] — travel via that point before clicking. Needed when the PREVIOUS click was
+// at the same coordinates and a different gadget has since appeared underneath the stationary
+// cursor, which the Generals shell does constantly: MainMenu's submenus replace the list IN PLACE,
+// so MULTIPLAYER and NETWORK are the same pixel. The 1px approach above is not enough there —
+// measured: clicking that pixel twice highlights NETWORK (so hover tracking is fine) and never
+// activates it, while moving away first and clicking makes it fire every time. The gadget needs a
+// genuine leave/enter transition, not just a cursor that is nominally over it. This cost a run's
+// worth of confusion: the chain silently stayed in the submenu and every later click hit nothing.
 export async function clickAt(send, sessionId, x, y,
                               { nudgeMs = 40, holdMs = 60, nudgeFrames = 1,
-                                holdFrames = 2, holdMsMax = 1000 } = {}) {
+                                holdFrames = 2, holdMsMax = 1000,
+                                approachFrom = null, approachDwellMs = 1200 } = {}) {
+  // The dwell at the away point is the load-bearing part, and it is WALL CLOCK — the one place in
+  // this file that is deliberately not frame-counted. Measured on the MULTIPLAYER->NETWORK pair
+  // (one pixel, submenu replaces the list in place), driving two engine instances at ~41 logic
+  // frames/s each:
+  //     one stray motion event + 1-frame settle   -> fails
+  //     full moveTo + 2-frame dwell (~33 ms)      -> fails
+  //     full moveTo + 12-frame dwell (~200 ms)    -> works with ONE instance, fails with two
+  //     full moveTo + 600 ms                      -> fails
+  //     full moveTo + 1200 ms                     -> works
+  // Both instances were running at full speed, so this is not frame starvation and counting frames
+  // does not capture it; something in the menu's own state machine needs the time. If a future
+  // change makes this cheaper, shorten it with a measurement, not a guess.
+  if (approachFrom) {
+    await moveTo(send, sessionId, approachFrom[0], approachFrom[1], { nudgeMs, nudgeFrames, holdMsMax });
+    await sleep(approachDwellMs);
+  }
   await moveTo(send, sessionId, x, y, { nudgeMs, nudgeFrames, holdMsMax });
   await send('Input.dispatchMouseEvent',
     { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }, sessionId);

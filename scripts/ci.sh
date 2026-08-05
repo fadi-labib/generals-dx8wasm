@@ -137,6 +137,10 @@ node web-runtime/static-broker-test.mjs
 # (keepalive death -> ICE restart -> re-dial). Guards the fix that stopped a 30%-loss link from
 # being torn down while it was still delivering traffic. Transport only, starts its own server.
 node web-runtime/mp-loss-test.mjs
+# D3: the lobby GUI chain into a live match, asserted (frame-counter reset + match-port traffic +
+# lockstep spread), not eyeballed. Pinned to N=2 here because each extra player is another full
+# engine instance and boot; run N=3 by hand for the mesh-shaped case.
+N=2 node web-runtime/mp-lobby-n.mjs
 # Backgrounded-tab behaviour: starves the engine loop (CDP CPU throttle) and asserts the timestep
 # accumulator drops the lost time rather than paying it back, then churns focus/pointer events over
 # the proxied path. Self-contained (starts its own server on the shrunk bundle). It canNOT test a

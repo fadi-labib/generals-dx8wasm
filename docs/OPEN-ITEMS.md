@@ -492,9 +492,26 @@ same-frame pair; a check box appears not to.
 - ✅ **4-player transport verified** — `web-runtime/mp-mesh-n.mjs` (26/26): full-mesh formation,
   broadcast fan-out from every peer, every ordered joiner↔joiner unicast pair, and drop/rejoin.
   This is what surfaced the phantom-peer bug in §0.
-- ⚠️ **A real 3–4 player in-game match** — the *transport* is proven; driving four instances
-  through the lobby GUI into a live match is not. The lobby above it is stock retail code, so this
-  is lower-risk than it was, but it is still unexercised.
+- ✅ **A real 3-player in-game match, driven through the lobby GUI** (`web-runtime/mp-lobby-n.mjs`,
+  2026-08-05). Three engine instances go Main Menu → MULTIPLAYER → NETWORK → LAN lobby → host CREATE
+  GAME → joiners rename and JOIN → ACCEPT → PLAY GAME, and end up in one match. Host lobby confirmed
+  showing `emscripten` + `joiner2` + `joiner3` on Dogs of War (4). Oracles, none of which the shell
+  can fake:
+  - **a match START is a backwards step in `logic.frame`** (shell values 1584/1905/2239 → near zero);
+  - **match traffic on port 8088** (568/183/184 datagrams) — the LAN lobby uses 8086, so the port
+    itself says which screen an instance is on, with no reference to pixels;
+  - **lockstep spread 27 frames** across the three (comparable only *after* the reset, since each
+    instance's counter otherwise starts at its own boot);
+  - mesh intact in-game `[2,2,2]`, zero desync reports.
+
+  Two traps cost most of the build and are written up in the harness header. **`logic.frame`
+  advancing is NOT evidence of being in a match** — the shell runs a game world too, so the first
+  version passed "advanced > 150 frames" on all three instances while every one of them sat in the
+  submenu. And **the default LAN map is a 2-player map**, so a third player has nowhere to sit; the
+  harness seeds `Map` into `/gxuser/Network.ini` (read when the game is *created*, so no reload is
+  needed) with a 4-slot map.
+
+  ⚠️ **N=4 is not verified** — see the note under §3 below if a run was attempted.
 - ✅ **Reconnect under real packet loss — tested, and it found a real defect**
   (`web-runtime/mp-loss-test.mjs`, 2026-08-05). Loss is injected in `web-mp/signaling.js` via
   `window.gxNetLoss = {in,out}` (test-only, default 0, binary frames only so keepalive ping/pong is

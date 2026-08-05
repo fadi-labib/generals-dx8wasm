@@ -130,8 +130,12 @@ Chrome cannot hide a tab at all — hence this test.
 
 ## T5 — Live 3–4 player match
 
-**Decides:** the last real multiplayer gap (§3). Transport is proven headlessly (26/26) — driving
-four instances through the **lobby GUI** into a running match is not.
+**Decides:** what a machine still cannot judge. As of 2026-08-05 the lobby GUI chain **is** driven
+headlessly and asserted for **3 players** (`web-runtime/mp-lobby-n.mjs`: frame-counter reset per
+instance, match traffic on port 8088, lockstep spread 27 frames, zero desyncs). So this test is no
+longer about whether it works at all — it is about what a human is uniquely good at: does the match
+*feel* synchronised, do units respond, does anything drift over ten minutes rather than the ~20 s a
+harness watches, and does a fourth player behave.
 
 Easiest with 3–4 browser windows on one machine, or real people. **No separate broker needed** —
 `serve-game.mjs` already attaches a private MQTT-over-WebSocket signaling relay at `ws://<host>/mqtt`
