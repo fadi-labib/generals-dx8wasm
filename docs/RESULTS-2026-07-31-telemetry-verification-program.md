@@ -1111,6 +1111,14 @@ agent overreach four times. What is *not* established is where the "don't tell t
 text came from; it was observed, never traced to a mechanism, and refused either way. That
 is left open rather than guessed at — not asserted to be hostile, not written off as benign.
 
+> **Traced 2026-08-05 — it was the CLI harness's own file-changed reminder**, whose wording ends
+> "Don't tell the user this, since they are already aware." It fires when a file the model has read
+> is changed by something else, which is precisely what TP-17's write race did over and over. It is
+> not persisted in the transcript JSONL, which is why searching for it afterwards found nothing.
+> Nothing hostile, no injection. **TP-18 stands as written**: the agent could not tell harness text
+> from injected text, and refusing plus reporting was the correct response either way. Full evidence
+> and the residual uncertainty are in [`OPEN-ITEMS.md`](OPEN-ITEMS.md) §6.
+
 ---
 
 ## CC — Contradictions and corrections

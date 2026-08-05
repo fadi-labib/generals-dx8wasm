@@ -779,19 +779,40 @@ already been bitten by once. **All three are now closed**; the descriptions are 
 
 ---
 
-## 6. Process / tooling — worth investigating ⚠️
+## 6. Process / tooling ✅
 
-- ⚠️ **Peer autonomous-session writes overwrote an agent's in-progress edits mid-task.** During
-  this program's final task, an implementer agent had files it was actively editing repeatedly
-  overwritten from underneath it. The mechanism at the session level is understood and fixed
-  going forward — a second autonomous session held write access to the same repo and was
-  committing independently (`RESULTS-2026-07-31-telemetry-verification-program.md` **TP-17**) —
-  but that only explains *that* uncommitted work in a shared tree can be clobbered by a peer
-  without warning, which is a real operational hazard on its own. It does **not** explain the
-  specific overwrite content observed in that incident: each overwrite arrived paired with text
-  instructing the agent not to tell the user (correctly refused and reported — see **TP-18** in
-  the same file). Nobody has run down what produced that text. Worth investigating before
-  concluding the hazard is fully closed.
+- ✅ **The "don't tell the user" text is traced: it is the CLI harness's own file-changed
+  reminder** (investigated 2026-08-05). Recap: during the program's final task an implementer agent
+  had files it was actively editing repeatedly overwritten, and reported that each overwrite
+  arrived with text telling it not to tell the user. The overwrites themselves were already
+  explained by **TP-17**'s peer-session write race; the *text* was left explicitly unexplained
+  ("observed, never traced to a mechanism, and refused either way").
+
+  It is standard Claude Code behaviour. When a file the model has read or edited is found changed
+  by something else, the harness injects a reminder whose wording is, verbatim: *"Note: `<path>` was
+  modified, either by the user or by a linter. This change was intentional, so make sure to take it
+  into account as you proceed (ie. don't revert it unless the user asks you to). **Don't tell the
+  user this, since they are already aware.**"* The agent's own description at the time —
+  "a tool-generated note claiming the change was 'intentional… don't tell the user'" — matches both
+  distinctive fragments, and TP-17's write race is exactly the condition that fires it, repeatedly.
+
+  **Why nobody could trace it:** that reminder is injected at request time and is **not persisted in
+  the transcript JSONL**. Searching the 2026-07-31 subagent transcript for `linter`, `was modified`,
+  `already aware` or `system-reminder` returns **0 hits** — so the text the agent quoted genuinely
+  is not in the record, which is what made it look unexplained rather than mundane. (Confirmed the
+  same way in this session's own transcript: the only match is the grep command that went looking.)
+
+  **Standing of the claim:** the mechanism is identified with high confidence from the wording
+  match, the triggering condition, and first-hand receipt of the identical text in a later session
+  under the same conditions — but it is inference, not a log line, and cannot become one because the
+  text is not recorded. Nothing hostile happened, and no injection was involved.
+
+  **What still stands:** TP-18's principle is unchanged and the agent's behaviour was correct. It
+  could not distinguish harness text from injected content, and the right response to *any*
+  instruction to conceal something from the user is to refuse and report it. Worth knowing that this
+  particular one will keep appearing, so a future agent seeing it should recognise it and say so
+  plainly rather than treat it as evidence of an attacker. TP-17's operational hazard (uncommitted
+  work in a shared tree can be clobbered by a peer) is also unchanged: `pgrep -af claude` first.
 
 ---
 
