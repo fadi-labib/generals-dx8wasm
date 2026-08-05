@@ -28,10 +28,14 @@ fi
 echo "  ok"
 
 echo "== SPDX headers =="
-# .mjs/.js only: JSON has no comment syntax to carry a header, and node_modules
-# (gitignored, vendored) is not our source.
-missing=$(grep -rL 'SPDX-License-Identifier' --include='*.mjs' --include='*.js' \
-  scripts web web-runtime web-mp 2>/dev/null | grep -v '/node_modules/' || true)
+# .mjs/.js only: JSON has no comment syntax to carry a header. Enumerated with `git ls-files`
+# rather than a bare `grep -r`, because the recursive walk also descended into GITIGNORED build
+# output: running scripts/opfs-probe/run.mjs leaves emcc-generated probe.js/fsprobe.js under
+# scripts/opfs-probe/build/, and this check then failed for the absence of a licence header on a
+# file that is not ours and is not in the repo. Tracked files are exactly the set this rule is
+# about, and it drops the node_modules special case for free.
+missing=$(git ls-files -- scripts web web-runtime web-mp | grep -E '\.(mjs|js)$' |
+  { xargs -r grep -L 'SPDX-License-Identifier' || true; })
 [ -z "$missing" ] || { echo "  FAIL: missing SPDX header:"; echo "$missing"; exit 1; }
 echo "  ok"
 

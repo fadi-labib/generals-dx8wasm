@@ -315,6 +315,8 @@ day.** It said "the blocker is NOT real". Two different claims were tangled:
   registered from the main thread the read handler reports `MAIN BROWSER THREAD (Window)` with
   `sync OPFS handles reachable: NO`.
 
+**Built on this 2026-08-05 — see "Which fix is open" below for what shipped and what it measured.**
+
 **Consequence: a drop-in JS filesystem backend for OPFS is not viable in this build**, and neither is
 hiding a proxy behind the FS layer — the main thread is forbidden to block, so `Atomics.wait` is
 unavailable exactly where the handler runs. On-demand reads are still open, but one layer up: at the
@@ -351,10 +353,14 @@ async, so handles must be opened *before* the engine starts blocking — during 
 sidesteps this with `-sASYNCIFY` to yield, which a shipping engine would not do. ~25 `.big` archives
 means ~25 handles opened once at boot.
 
-**Untested and worth checking before building on this:** a sync access handle takes an *exclusive*
-lock on its file, so a second tab (or a second handle to the same archive) should fail to open —
-consequences for multi-tab and for the BYO import path. And this is desktop Chrome; iOS Safari
-implements the API but was not tried here.
+**Answered 2026-08-05 while building this:** a sync access handle does take an *exclusive* lock, and
+a second tab's attempt fails with `NoModificationAllowedError` — but an async `getFile()` + `slice()`
+read of the same file succeeds while the lock is held, so the I/O worker falls back per file and the
+second tab is slower rather than broken. Both tabs verified booting and reading
+(`web-runtime/opfs-worker-test.mjs`, `web-runtime/opfs-archive-test.mjs`). **Testing trap:** two
+Playwright *contexts* are two storage partitions, so a "second tab" in a fresh context gets its own
+empty OPFS and acquires the handle happily — the case must be two pages in ONE context. iOS Safari
+is still untried.
 - **`FS.createLazyFile`** (sync XHR range requests, fetch-on-read) — plausible for the
   HTTP-hosted bundle since the engine runs on a worker, but it does not help the BYO path at all,
   and fetched chunks still accumulate in RAM.
@@ -371,11 +377,29 @@ tier, price the experiment that would disprove it before planning around it.
 
 ### Which fix is open
 
-- **Custom OPFS-backed FS backend** (reads go straight to storage, no RAM copy) — ✅ **the route is
-  open.** The "sync handles are unavailable to the engine because FS ops are proxied to the main
-  thread" objection was probed on 2026-08-05 and is false: the engine thread is a worker, handles
-  open there, and reads work at 1385 MB/s while it is blocked in wasm. Details, output and the two
-  remaining unknowns are in the §1c subsection above ("On-demand reads: the OPFS blocker was tested").
+- **On-demand OPFS reads, BYO path** — ✅ **DONE 2026-08-05** (`?opfs=1`). Not as a filesystem
+  backend, which is not possible in this build (above), but at the engine's file layer:
+  `OpfsFile : LocalFile` reads through `dx8wasm_opfs_read`, which blocks the engine thread on the
+  wasm heap's own shared memory while `web/opfs-io-worker.js` — the only thread holding OPFS sync
+  handles — serves ranged reads. Measured on the retail set (1.11 GB, 14 archives, boot to menu):
+  archive bytes resident in the heap **1133 MiB → 0**, browser-tree Pss **1892 → 807 MiB**, with
+  **208.8 MiB actually served through OPFS** and the simulation stepping. Gated by
+  `web-runtime/opfs-archive-test.mjs` on `opfs.read.count`, not on booting — the fallback boots too.
+  - **Still open: the bundled `assets.data` path.** It needs a one-time streaming import into OPFS
+    before it can benefit, whereas BYO already had the files there. The default dev bundle therefore
+    still holds its archives in RAM.
+  - **Three findings worth keeping**, each of which only surfaced by running the whole stack:
+    (a) a **zero-byte placeholder** per archive must remain in MEMFS, because archive discovery is a
+    `*.big` glob over the filesystem — remove the names and no archive is ever opened, which
+    presented as "14 OPFS handles open, zero reads, engine never reaches the simulation";
+    (b) **small reads must be buffered** — the archive-table parse reads one byte at a time
+    (`StdBIGFileSystem.cpp:591`), which unbuffered is ~370 reads/s on the async fallback and looked
+    exactly like a hang; diagnosed by reading the live control header (`length=1`, offset creeping
+    1700→3049, epoch advancing), which is why `window.__gxOpfs.addr` is published;
+    (c) **a wasm-heap size delta cannot measure this** — `-sINITIAL_MEMORY=3.5G` with
+    `ALLOW_MEMORY_GROWTH=0` means `byteLength` is 3584 MiB on both paths, so resident bytes and Pss
+    are the metrics.
+  - ⚠️ **Untested:** iOS Safari, and any phone at all — the Pss figure is desktop Chrome.
 - **`FS.createLazyFile`** (sync XHR range requests, fetch-on-read) — plausible for the
   HTTP-hosted bundle since the engine runs on a worker, but it does not help the BYO path at all,
   and fetched chunks still accumulate in RAM.

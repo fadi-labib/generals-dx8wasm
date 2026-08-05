@@ -46,9 +46,12 @@ Verified either in a live tab or by a real-GPU headless capture:
 
 Gaps and unverified areas are tracked in [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md), and the tests
 that need a human are in [`docs/MANUAL-TESTS.md`](docs/MANUAL-TESTS.md). The short version:
-cinematics are deprioritised, phones are limited by how the assets are *delivered* (the whole
-bundle is downloaded into memory — not by the heap size, which was a long-standing mistake, see
-[Troubleshooting](#troubleshooting)), and several menus have never been clicked through by a human.
+cinematics are deprioritised, phones are limited by how the assets are *delivered* (not by the heap
+size, which was a long-standing mistake — see [Troubleshooting](#troubleshooting)), and several menus
+have never been clicked through by a human. The browser-import path can now read its archives
+**straight from storage on demand** with `?opfs=1`, which takes 1133 MiB of archive out of memory
+(whole-browser Pss 1892 → 807 MiB, measured on desktop); the packaged-bundle path still loads
+everything into memory, and no phone has run either yet.
 
 ---
 
@@ -120,6 +123,11 @@ tree — no need to re-pack when switching between Debug and Release.
 The player picks their own install folder on first run; it's stored privately in the browser
 (OPFS) and reused afterwards. **Nothing is uploaded.** The site ships no game data, which is both
 the licensing-safe option and the one that removes the multi-GB download.
+
+Add `?opfs=1` to the URL and the archives are also *read* from OPFS on demand rather than copied
+into memory — 1133 MiB → 0 of archive resident in the wasm heap, whole-browser Pss 1892 → 807 MiB
+(retail set, boot to menu, desktop Chrome). It falls back to the in-memory copy if anything about it
+is unavailable, so it is safe to try; see [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md).
 
 ```bash
 SKIRMISH_ONLY=1 GX_BUILD_DIR=build/wasm-engine-release BYO=1 node scripts/build-static.mjs

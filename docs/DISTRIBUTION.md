@@ -44,6 +44,15 @@ Generals: Zero Hour* folder; `web/byo-assets.js` reads the needed `.big` archive
 persistent), and on every later load mounts them into the engine's in-memory filesystem at the
 same paths the bundle would have used. Nothing is uploaded; the data never leaves the machine.
 
+- **`?opfs=1` serves the archives from OPFS on demand instead of copying them into memory.** Same
+  data, same paths, but nothing is duplicated into the engine's in-memory filesystem: an I/O worker
+  holds the OPFS handles and the engine reads ranges through it. Measured on the retail set (1.11 GB,
+  14 archives, boot to menu): archive bytes resident in the wasm heap **1133 MiB → 0**, whole-browser
+  Pss **1892 → 807 MiB**. If anything about it fails — no cross-origin isolation, no worker, a
+  missing engine export — the page falls back to the old in-RAM mount and boots exactly as before,
+  so the flag is safe to hand to a player. Verified by `web-runtime/opfs-archive-test.mjs`, which
+  asserts on read counters rather than on the game booting, precisely because the fallback boots too.
+  Not yet default, and not yet tried on a phone or on iOS Safari.
 - Requires a Chromium browser (File System Access API + OPFS). ~2.1GB of OPFS quota (desktop).
 - The folder must contain the Zero Hour archives (`INIZH.big`, `MapsZH.big`, …); the base
   Generals archives (`maps.big`, `W3D.big`, …) are found in a `ZH_Generals/` or `Generals/`

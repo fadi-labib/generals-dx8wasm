@@ -169,17 +169,34 @@ Note the transcoding above **doesn't fully fix this either**: 2.0 GB → 1.2 GB 
 past a phone's budget. Combined with `SPEECH=0` it would land under 1 GB, which might be enough.
 The robust fix is on-demand reads instead of preloading everything:
 
-- **On-demand OPFS reads** — read straight from storage, no RAM copy. ✅ **Viable, at the engine's
-  file layer** (probed 2026-08-05; approved design in
-  [`superpowers/specs/2026-08-05-opfs-ondemand-reads-design.md`](superpowers/specs/2026-08-05-opfs-ondemand-reads-design.md)).
-  The engine thread *is* a worker, handles open there, and reads run at **1385 MB/s while the thread
-  is blocked inside wasm**. ⚠️ But **not as a custom filesystem backend**, which is what this bullet
-  and an earlier draft of §1c both assumed: a `read()` syscall's JS handler runs on the **main
-  browser thread**, where `createSyncAccessHandle` does not exist and where blocking is forbidden.
-  Reproduce both halves with `node scripts/opfs-probe/run.mjs` and
-  `scripts/opfs-probe/fsthread-probe.cpp`. Remaining constraint: handles must be opened during
-  startup because opening is async; plus the untested exclusive-lock question in
-  [`OPEN-ITEMS.md`](OPEN-ITEMS.md) §1c.
+- **On-demand OPFS reads** — ✅ **BUILT AND MEASURED for the BYO path, 2026-08-05** (`?opfs=1`).
+  Archives are served from OPFS through an I/O worker; nothing is copied into MEMFS. Measured on the
+  retail set (1.11 GB, 14 archives; desktop Chrome, Release engine, boot to menu):
+
+  | | archive bytes resident in the heap | browser-tree Pss |
+  |---|---|---|
+  | copy into MEMFS (previous behaviour) | 1133 MiB | 1892 MiB |
+  | on demand from OPFS (`?opfs=1`) | **0 MiB** | **807 MiB** |
+
+  208.8 MiB was actually served through OPFS to reach the menu, with the simulation stepping and no
+  page exceptions — asserted, because the fallback path boots identically and would otherwise look
+  like success (`web-runtime/opfs-archive-test.mjs`). No throttling is involved or needed: this
+  measures resident memory, not a download.
+
+  Three things learned building it, each of which had to be found by running the whole stack:
+  1. **It is at the engine's file layer, not a filesystem backend.** A `read()` syscall's JS handler
+     runs on the **main browser thread**, where `createSyncAccessHandle` does not exist and blocking
+     is forbidden. The engine thread is a worker and may block; that is where the interception sits.
+  2. **A zero-byte placeholder per archive must stay in MEMFS.** The engine discovers archives by
+     globbing `*.big` over the filesystem, so removing the names means no archive is ever opened.
+  3. **Small reads must be buffered.** The archive-table parse reads one byte at a time; unbuffered
+     that is ~370 reads/s on the async fallback, i.e. a boot that never completes.
+
+  ⚠️ **A wasm-heap size delta cannot show this win** — the engine links `-sINITIAL_MEMORY=3.5G` with
+  `ALLOW_MEMORY_GROWTH=0`, so `wasmMemory.buffer.byteLength` reads 3584 MiB either way. What changes
+  is how much of that reservation is written to, which is what the OS pages in. Still open: the
+  bundled `assets.data` path (needs a one-time streaming import into OPFS first), and whether a phone
+  grants what remains — the Pss figure above is desktop Chrome.
 - **`FS.createLazyFile`** — sync XHR, fetch-on-read. Plausible for an HTTP-hosted bundle since the
   engine runs on a worker, but no help to BYO, and fetched chunks still accumulate in RAM.
 
