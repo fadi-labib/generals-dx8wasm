@@ -87,6 +87,11 @@ copyFileSync(join(repo, 'web', 'telemetry.js'), join(out, 'telemetry.js'));
 copyFileSync(join(repo, 'web', 'user-data.js'), join(out, 'user-data.js'));
 // Touch controls (tap/hold/pinch/2-finger scroll). No-ops on non-touch devices.
 copyFileSync(join(repo, 'web', 'touch-controls.js'), join(out, 'touch-controls.js'));
+// OPFS I/O worker: serves archive reads on demand instead of holding them in RAM. Constructed by
+// byo-assets.js with ?opfs=1, so it is only reachable if it sits at the site root — a 404 here
+// makes the page fall back to the in-RAM mount silently, which is the whole failure mode this
+// feature is designed to survive and therefore the one that would go unnoticed.
+copyFileSync(join(repo, 'web', 'opfs-io-worker.js'), join(out, 'opfs-io-worker.js'));
 for (const f of ['netbridge.js', 'signaling.js', 'lobby.js'])
   copyFileSync(join(repo, 'web-mp', f), join(out, 'mp', f));
 
