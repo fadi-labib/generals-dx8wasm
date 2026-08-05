@@ -68,7 +68,7 @@
   #endif
   ```
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 The protocol is the risky part, so test it without threads: a fake responder fills the reply in place, exactly as the worker would.
 
@@ -128,14 +128,14 @@ int main() {
 }
 ```
 
-- [ ] **Step 2: Run it and confirm it fails**
+- [x] **Step 2: Run it and confirm it fails**
 
 ```bash
 cd /home/fla/projects/personal/dx8wasm && bash scripts/check.sh 2>&1 | tail -20
 ```
 Expected: a compile failure — `dx8wasm/opfs.h` does not exist.
 
-- [ ] **Step 3: Implement the header, the block and the read loop**
+- [x] **Step 3: Implement the header, the block and the read loop**
 
 `runtime/platform/opfs_internal.h` holds what the test needs to see; `opfs_bridge.cpp` has the logic. In a browser build the wait is `emscripten_atomic_wait_u32` on `hdr[STATE]`; in a host build (the unit test) a test responder is called instead, so the protocol is exercised without a browser.
 
@@ -237,14 +237,14 @@ int dx8wasm_opfs_read(int idx, uint32_t offset, void* dst, uint32_t len) {
 }
 ```
 
-- [ ] **Step 4: Run the test and confirm it passes**
+- [x] **Step 4: Run the test and confirm it passes**
 
 ```bash
 cd /home/fla/projects/personal/dx8wasm && bash scripts/check.sh 2>&1 | tail -8
 ```
 Expected: `opfs_protocol_test: PASS`, and the pre-existing smoke suite still fully green (it was 35/35 before this task — it must not drop).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 cd /home/fla/projects/personal/dx8wasm
@@ -279,7 +279,7 @@ via a test responder: chunking across the 4 MiB window, contiguity, and a bad in
   { type: 'error', message }
   ```
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 The worker is testable with **no engine at all**: hand it a plain `SharedArrayBuffer` standing in for the wasm heap, then drive requests from the page exactly as the C++ side would.
 
@@ -306,14 +306,14 @@ import { chromium } from 'playwright';
 //      return correct bytes  (the exclusive-lock fallback)
 ```
 
-- [ ] **Step 2: Run it and confirm it fails**
+- [x] **Step 2: Run it and confirm it fails**
 
 ```bash
 cd /home/fla/projects/personal/generals-dx8wasm && node web-runtime/opfs-worker-test.mjs
 ```
 Expected: fails because `web/opfs-io-worker.js` does not exist (404 → worker never signals ready).
 
-- [ ] **Step 3: Implement the worker**
+- [x] **Step 3: Implement the worker**
 
 ```js
 // web/opfs-io-worker.js — SPDX-License-Identifier: GPL-3.0-only
@@ -368,14 +368,14 @@ async function serve() {
 // encodeList(): "name\0size\0" pairs into `win`, returns byte length written
 ```
 
-- [ ] **Step 4: Run the test and confirm it passes**
+- [x] **Step 4: Run the test and confirm it passes**
 
 ```bash
 cd /home/fla/projects/personal/generals-dx8wasm && node web-runtime/opfs-worker-test.mjs
 ```
 Expected: `PASS: opfs-worker-test — 0 failure(s)`, with the second-tab case reporting `sync=0 async=1`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add web/opfs-io-worker.js web-runtime/opfs-worker-test.mjs scripts/serve-game.mjs scripts/build-static.mjs
@@ -402,7 +402,7 @@ and the bytes must still be right."
 
 Subclass `LocalFile`, **not** `File`: `File` has ~15 pure virtuals, but `LocalFile` already implements `readChar`, `readWideChar`, `scanInt`, `scanReal`, `scanString`, `nextLine`, `readEntireAndClose` and `convertToRAMFile` **in terms of `read()`/`seek()`/`size()`** (verified: `LocalFile::readChar` calls `read(&c, 1)`). Overriding the three primitives inherits correct behaviour for all of them.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```cpp
 // engine test is impractical here (no engine unit-test rig), so the gate is the harness in
@@ -417,7 +417,7 @@ CAPGPU=1 node scripts/cap-shot.mjs http://127.0.0.1:8199/ /tmp/opfs-flagoff.png 
 ```
 Expected before the change: a running skirmish (this is the baseline to preserve).
 
-- [ ] **Step 2: Implement `OpfsFile`**
+- [x] **Step 2: Implement `OpfsFile`**
 
 ```cpp
 // OpfsFile.cpp — read/seek/size against dx8wasm_opfs_*; no file descriptor is ever opened.
@@ -474,7 +474,7 @@ Hook in `StdLocalFileSystem::openFile`, immediately after the `path.empty()` gua
 #endif
 ```
 
-- [ ] **Step 3: Build the engine and re-link the bundle**
+- [x] **Step 3: Build the engine and re-link the bundle**
 
 ```bash
 cd /home/fla/projects/personal/generals-dx8wasm
@@ -485,7 +485,7 @@ strings build/shrunk-audio-only/GeneralsMD/GeneralsXZH.wasm | grep -x opfs.read.
 ```
 Expected: the `grep` prints `opfs.read.count`.
 
-- [ ] **Step 4: Confirm no regression with the flag off**
+- [x] **Step 4: Confirm no regression with the flag off**
 
 ```bash
 GX_BUILD_DIR=build/shrunk-audio-only PORT=8199 MAP='Maps\Alpine Assault.map' node scripts/serve-game.mjs &
@@ -493,7 +493,7 @@ CAPGPU=1 node scripts/cap-shot.mjs http://127.0.0.1:8199/ /tmp/opfs-flagoff2.png
 ```
 Expected: same running skirmish as Step 1 — `dx8wasm_opfs_ready()` is 0 without a worker, so every path takes the old branch.
 
-- [ ] **Step 5: Commit (submodule first)**
+- [x] **Step 5: Commit (submodule first)**
 
 ```bash
 cd engine/GeneralsX && git add -A && git -c user.name="Fadi Labib" -c user.email="github@fadilabib.com" \
@@ -519,7 +519,7 @@ cd ../.. && git add engine/GeneralsX && git -c user.name="Fadi Labib" -c user.em
 - Consumes: the worker's `{type:'init'}` / `{type:'ready'}` contract (Task 2) and `Module._dx8wasm_opfs_init` / `_dx8wasm_opfs_control_addr` (Task 1; add both to `EXPORTED_FUNCTIONS` in the engine link flags in `engine/GeneralsX/cmake/emscripten.cmake`).
 - Produces: `window.__gxOpfs = { on: bool, sync: n, async: n, files: [...] }` for harnesses to assert on.
 
-- [ ] **Step 1: Write the failing assertion into a quick check**
+- [x] **Step 1: Write the failing assertion into a quick check**
 
 ```bash
 # With ?opfs=1 the page must report the worker ready before the engine finishes booting.
@@ -532,7 +532,7 @@ GX_BUILD_DIR=build/shrunk-audio-only PORT=8199 node scripts/serve-game.mjs &
 ```
 Expected before the change: `undefined`.
 
-- [ ] **Step 2: Implement the branch in `byo-assets.js`**
+- [x] **Step 2: Implement the branch in `byo-assets.js`**
 
 ```js
   // ?opfs=1 (or GX_OPFS in the page) serves archives straight from OPFS: hand the file list to the
@@ -556,7 +556,7 @@ Expected before the change: `undefined`.
   }
 ```
 
-- [ ] **Step 3: Verify the archives are no longer in MEMFS**
+- [x] **Step 3: Verify the archives are no longer in MEMFS**
 
 ```bash
 GX_BUILD_DIR=build/shrunk-audio-only PORT=8199 node scripts/serve-game.mjs &
@@ -565,7 +565,7 @@ GX_BUILD_DIR=build/shrunk-audio-only PORT=8199 node scripts/serve-game.mjs &
 ```
 Expected: the archive is absent from MEMFS while the game still loads it — that pair is the point of the whole change.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add web/byo-assets.js engine/GeneralsX  # submodule bump for EXPORTED_FUNCTIONS
@@ -587,7 +587,7 @@ returns false and the old full mount runs, so the fallback is the previous behav
 **Interfaces:**
 - Consumes: `window.__gxOpfs` (Task 4), the `opfs.read.*` counters (Task 1), `logic.frame` gauge, `scripts/mem-peak.mjs`.
 
-- [ ] **Step 1: Write the harness with the five assertions from the spec**
+- [x] **Step 1: Write the harness with the five assertions from the spec**
 
 ```js
 // web-runtime/opfs-archive-test.mjs — SPDX-License-Identifier: GPL-3.0-only
@@ -600,21 +600,21 @@ returns false and the old full mount runs, so the fallback is the previous behav
 //    (never over plain localhost — ASSET-SIZE.md), and assert the OPFS run's peak is lower.
 ```
 
-- [ ] **Step 2: Run it and confirm it fails for the right reason**
+- [x] **Step 2: Run it and confirm it fails for the right reason**
 
 ```bash
 cd /home/fla/projects/personal/generals-dx8wasm && node web-runtime/opfs-archive-test.mjs
 ```
 Expected at this point: passes 1–4 if Tasks 1–4 are correct; if assertion 1 fails while the game runs, the fallback silently took over — that is exactly the failure this assertion exists to catch.
 
-- [ ] **Step 3: Run the determinism gate**
+- [x] **Step 3: Run the determinism gate**
 
 ```bash
 node web-runtime/replay-determinism-test.mjs
 ```
 Expected: green. Changing where bytes come from must not change what the simulation does. (A re-record after the relink is normal.)
 
-- [ ] **Step 4: Add to CI and commit**
+- [x] **Step 4: Add to CI and commit**
 
 ```bash
 git add web-runtime/opfs-archive-test.mjs scripts/ci.sh
@@ -635,15 +635,15 @@ fallback, a throttled mem-peak comparison, and the determinism gate."
 - Modify: `docs/DISTRIBUTION.md` (BYO now serves from OPFS; note the flag)
 - Modify: `README.md` (the "asset delivery" limitation)
 
-- [ ] **Step 1: Update all four with the measured numbers**
+- [x] **Step 1: Update all four with the measured numbers**
 
 Use the actual `mem-peak.mjs` figures from Task 5 — no estimates, and state the throttle used.
 
-- [ ] **Step 2: Close the items in the same commit as the fix**
+- [x] **Step 2: Close the items in the same commit as the fix**
 
 `OPEN-ITEMS.md`'s own header warns it drifted within six hours the one time nobody did.
 
-- [ ] **Step 3: Commit and push**
+- [x] **Step 3: Commit and push**
 
 ```bash
 git add docs/OPEN-ITEMS.md docs/ASSET-SIZE.md docs/DISTRIBUTION.md README.md
@@ -662,3 +662,49 @@ env -u GH_TOKEN git push
 **Type consistency.** `dx8wasm_opfs_read(int, uint32_t, void*, uint32_t)` is used identically in Tasks 1 and 3. Header slot names (`GX_OPFS_STATE` …) match between the C++ (`hdr[GX_OPFS_STATE]`) and JS (`HDR.STATE`) sides, both against the Global Constraints table. `{type:'init', memory, addr, files}` matches between Task 2's contract and Task 4's `postMessage`. `window.__gxOpfs` fields (`on`, `sync`, `async`, `files`) are produced in Task 4 and consumed in Task 5.
 
 **Known gap, deliberate:** the bundled `assets.data` path is out of scope, so after this plan the *default dev bundle* still holds archives in RAM. `OPEN-ITEMS.md` keeps that slice open (Task 6).
+
+---
+
+## What actually happened (2026-08-05, all six tasks done)
+
+Shipped: dx8wasm `90cd3fb`, `edb918f`; engine `6f5ef449f`, `54db2f189`; game `59db706`, `0031827`,
+`f3029b4`. Every gate green, including the determinism re-record (0 mismatches over 4273 logic
+frames, no `tel.dropped`) and both repos' CI.
+
+**Measured** (retail set, 1.11 GB / 14 archives, desktop Chrome, Release engine, boot to menu):
+archive bytes resident in the wasm heap **1133 MiB → 0**, browser-tree Pss **1892 → 807 MiB**,
+**208.8 MiB** served through OPFS, second tab boots on the async fallback.
+
+**Five places this plan was wrong, all found by running things rather than reading them.** Each is
+now a comment at the site of the fix.
+
+1. **Task 1's test could not exist as written.** dx8wasm has no host build (`CMakeLists.txt`
+   hard-fails unless `EMSCRIPTEN`) and no `runtime/test/CMakeLists.txt`, and `scripts/check.sh` never
+   compiles anything. The test became an Emscripten smoke (`opfs_smoke`) in the existing headless
+   harness, and the atomics path is keyed on `__EMSCRIPTEN_PTHREADS__` — not `__EMSCRIPTEN__`, which
+   would have made it un-compilable in the very target that runs the test.
+2. **The worker's dispatch loop as sketched spins a core.** `Atomics.waitAsync(hdr, STATE, 0)`
+   returns `not-equal` immediately while the state is still 2 (waiting for the engine thread's
+   reset), forever if that thread dies mid-read. It must wait on the value it just observed.
+3. **`LocalFile` does not implement the text primitives in terms of `read()`/`seek()`** in this tree —
+   `readChar`/`scanInt`/`nextLine`/… call `_read`/`fread` on the private handle. Inheriting them would
+   have read from a descriptor that was never opened: a silent EOF that looks like an empty file.
+4. **The `openFile` hook must go BEFORE `fixFilenameFromWindowsPath`, and discovery needs
+   placeholders.** That helper resolves against the filesystem the archive is deliberately absent
+   from; and `StdBIGFileSystem::loadBigFilesFromDirectory` *globs* `*.big`, so with no names in MEMFS
+   no archive is ever opened. First full-stack run: 14 handles open, **zero reads**, engine never
+   reached the simulation. Zero-byte placeholders fix it page-side.
+5. **Small reads must be buffered, and the counters must be batched.** The archive table is parsed
+   one byte at a time (`StdBIGFileSystem.cpp:591`) — ~370 reads/s on the async fallback, which
+   presented as a hang. Diagnosed from the live control header (`length=1`, offset creeping
+   1700→3049, epoch climbing), which is why `window.__gxOpfs.addr` is now published. One record per
+   read also overran the 1024-entry telemetry ring, under-reporting 2201 reads as 845 and 208.8 MiB
+   as 50.5 MiB — a reminder that a flooded ring invalidates *every* counter in the window.
+
+**Also corrected:** assertion 5 cannot be a wasm-heap delta. `-sINITIAL_MEMORY=3.5G` with
+`ALLOW_MEMORY_GROWTH=0` means `byteLength` is 3584 MiB on both paths; resident bytes and Pss are the
+metrics. And the "hundreds of MiB" threshold was tuned to 20 MiB for a menu boot after measuring what
+a menu boot actually reads.
+
+**Still open, deliberately:** the bundled `assets.data` path (needs a one-time streaming import into
+OPFS), iOS Safari, and any phone at all.
