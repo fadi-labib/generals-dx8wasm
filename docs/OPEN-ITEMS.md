@@ -504,6 +504,32 @@ same-frame pair; a check box appears not to.
 
 ## 2. Genuinely missing — not built ❌
 
+### A bundle over ~2 GB silently loses half its data ❌ **found 2026-08-06**
+`file_packager` splits a large bundle into `assets.data` + `assets_1.data` (+ `assets_1.js`), and
+it warns while doing it: *"file packager is splitting bundle into 2 chunks"*. But
+[`web/game-html.mjs:98`](../web/game-html.mjs) injects **only `assets.js`**. The second chunk is
+never loaded, so the data it holds is simply absent and the engine dies during init.
+
+Measured: a 2031 MB `IN_GAME=1 MOVIES=1` bundle reported `[gx] assets 100%`, logged
+`WW3D::Init() returned: 0`, and then produced **zero telemetry spans** at 20 s, 55 s and 120 s —
+never reaching the simulation. A 1467 MB single-chunk bundle on the *same engine* reached the shell
+menu at 60 FPS in 7 s. Evidence:
+[`img/2026-08-06-split-bundle-dead.png`](img/2026-08-06-split-bundle-dead.png).
+
+Why it has not bitten before: the shipped bundle is 1.27 GiB, under the threshold. It bites the
+moment anyone adds the full movie set, or full art plus speech.
+
+**Fix:** have `game-html.mjs` inject every `assets_N.js` the build produced (or make
+`pack-assets.sh` fail loudly on a split rather than emitting a bundle that cannot load). Either
+way, a silent 100% progress bar in front of missing data is the part to remove.
+
+### Cinematics do not reach the player ❌ **found 2026-08-06**
+The intro never plays in a live tab even with the movies correctly packed — see
+[`VIDEO.md`](VIDEO.md) for the measurement and the two unexamined candidate causes. The decode
+path passes its headless test, so this is a "works in isolation, absent in the product" gap rather
+than a broken decoder. Consequence for distribution: the BYO onboarding wizard does **not** offer
+cinematics ([`superpowers/specs/2026-08-06-byo-onboarding-wizard-design.md`](superpowers/specs/2026-08-06-byo-onboarding-wizard-design.md) D6).
+
 ### Mobile / touch controls (part of task #26)
 - ✅ **Built** — `web/touch-controls.js`, a port of the device-tuned iOS/Android translator
   (`Generals-Android` fork: `SDL3GameEngine.cpp` + `docs/port/TOUCH_CONTROLS.md`). The engine

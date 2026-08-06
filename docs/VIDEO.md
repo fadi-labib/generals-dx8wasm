@@ -1,10 +1,29 @@
 # Video / Bink cinematics on wasm
 
-> **2026-07-26 — deprioritized.** Cinematics are not a priority ("videos not important for now").
-> The decode+render pipeline below was verified **headless** (`web-runtime/video-test.mjs`); it has
-> not been re-confirmed in a live browser tab since. Kept for reference; no active work planned.
+> **2026-08-06 — the intro does NOT play in a live tab.** Measured, not assumed: a Release engine
+> served a bundle containing `EA_LOGO.BIK` and `sizzle_review.bik` preloaded at the paths the
+> engine reads (`/Data/English/Movies/…`, confirmed in `assets.js`), with an empty
+> `Module.arguments` so nothing suppressed the intro. Real-GPU captures at 7 s, 9 s, 11 s, 12 s,
+> 16 s, 20 s and 30 s **all show the shell menu** — at 7 s with only 68 telemetry spans, so the
+> menu is up essentially at boot and there is no window in which a movie played.
+> Evidence: [`img/2026-08-06-cinematics-no-intro.png`](img/2026-08-06-cinematics-no-intro.png).
+>
+> **The cause was not investigated** and is not known. Two candidates, neither ruled out: an INI
+> `PlayIntro` flag clearing `m_playIntro` (`GlobalData.cpp:450`) before
+> `GameClient.cpp:531` ever tests it, or `playLogoMovie` failing to open the file and returning
+> immediately. `GameClient.cpp` has no Emscripten guard around the intro, so the code path is
+> compiled in.
+>
+> Note the engine's own output cannot help here: `web/game-html.mjs` filters `printErr` to
+> error/warn lines only, so "no movie lines in the log" is not evidence of anything. Screenshots
+> were the only usable oracle.
 
-**Status: working and verified (headless).** The EA logo and the Zero Hour sizzle reel decode
+**Status of the claim below: unconfirmed in a live tab.** The headless verification
+(`web-runtime/video-test.mjs`) still passes, which now means the decode path works in isolation
+while the intro does not reach a player. Everything from here down describes the pipeline as
+built, not as observed end to end.
+
+**Previously (2026-07-20, headless only).** The EA logo and the Zero Hour sizzle reel decode
 and render in the browser (full colour, multi-scene, letterboxed) before the shell
 menu. Verified headless via
 [`../web-runtime/video-test.mjs`](../web-runtime/video-test.mjs) — see

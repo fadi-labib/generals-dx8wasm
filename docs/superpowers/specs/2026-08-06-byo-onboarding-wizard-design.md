@@ -168,6 +168,18 @@ GPU. If they play, the "Everything" preset offers the full 589 MB with confidenc
 the cinematics option is cut and the presets collapse to Skirmish / Full game, with `docs/VIDEO.md`
 corrected to say so.
 
+> **OUTCOME, 2026-08-06 — they do not play. Cinematics are cut.** Real-GPU captures at 7 s, 9 s,
+> 11 s, 12 s, 16 s, 20 s and 30 s against a bundle holding `EA_LOGO.BIK` and `sizzle_review.bik`
+> at the engine's own paths, with empty `Module.arguments`, all show the shell menu — at 7 s with
+> 68 telemetry spans, so no movie ever occupied the screen. The cause is unexamined (see
+> `docs/VIDEO.md`); it does not change this decision. **The `cinematics` group and the
+> "Everything" preset are removed from the design**: presets are Skirmish (1.56 GB) and Full game
+> (2.07 GB), and the only optional groups are speech and music.
+>
+> Found on the way, unrelated to the wizard but recorded because it blocked this measurement: a
+> bundle over ~2 GB is split by `file_packager` into two chunks and `web/game-html.mjs` loads only
+> the first, so the engine boots into missing data and dies — `OPEN-ITEMS.md` §2.
+
 This is deliberately a gate, not a caveat: the whole point of showing a size number is that the
 player can trust it, and "2.65 GB, but 589 MB of it might not do anything" spends that trust.
 

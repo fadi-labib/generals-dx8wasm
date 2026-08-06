@@ -25,6 +25,12 @@
 
 ## Phase 0 — Prerequisite
 
+> **TASK 0 IS COMPLETE (2026-08-06). Outcome: cinematics DO NOT play — the group is CUT.**
+> Every later task must omit the `cinematics` group and the "Everything" preset. Presets are
+> **Skirmish** and **Full game**; the only optional groups are `music` and `speech`. Where a task's
+> code below still mentions cinematics, drop it. Evidence and the unexamined causes are in
+> `docs/VIDEO.md`; a separate bug found on the way is `OPEN-ITEMS.md` §2. Do not re-run Task 0.
+
 ### Task 0: Verify cinematics play in a live tab
 
 Spec D6 makes this a gate: the wizard must not offer a 589 MB import for content only ever verified headlessly. The outcome changes Task 1's group table.
