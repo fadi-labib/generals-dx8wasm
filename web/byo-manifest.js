@@ -70,5 +70,39 @@
     };
   }
 
-  window.GXByoManifest = { NAME: NAME, write: write, read: read, verify: verify };
+  // A pre-wizard install has files and a .gx-complete marker but no manifest. Synthesise one
+  // from what is actually on disk and mark it inferred: those sizes become the baseline from
+  // then on, and nobody is re-imported merely for upgrading. Dotfiles are skipped -- the marker
+  // is not an asset, and adopting it would make every later verify() fail once it is removed.
+  async function adopt(assetDir) {
+    var G = window.GXByoGroups, files = [];
+
+    async function walk(dir, prefix) {
+      for await (var entry of dir.values()) {
+        if (entry.name.charAt(0) === '.') continue;
+        var path = prefix + entry.name;
+        if (entry.kind === 'directory') { await walk(entry, path + '/'); continue; }
+        files.push({
+          name: entry.name, path: path,
+          size: (await entry.getFile()).size,
+          group: G.groupOf(entry.name) || 'core'
+        });
+      }
+    }
+    await walk(assetDir, '');
+
+    if (!files.some(function (f) { return /\.big$/i.test(f.name); })) return null;
+
+    var has = function (gid) { return files.some(function (f) { return f.group === gid; }); };
+    return {
+      schema: 1,
+      createdAt: new Date().toISOString(),
+      inferred: true,
+      selection: { music: has('music'), speech: has('speech'), cinematics: has('cinematics') },
+      skirmishOnly: false,
+      files: files
+    };
+  }
+
+  window.GXByoManifest = { NAME: NAME, write: write, read: read, verify: verify, adopt: adopt };
 })();

@@ -97,6 +97,30 @@ const r = await page.evaluate(async () => {
   await dir.removeEntry(M.NAME);
   out.readsNull = (await M.read(dir)) === null;
 
+  // Adoption: a legacy install (files + .gx-complete, no manifest) must be adopted from what is
+  // on disk, not re-imported. Clear the leftover nested probe file from the verify() checks above
+  // so the directory holds exactly the two archives being adopted.
+  await dir.removeEntry('Data', { recursive: true });
+  await put('INIZH.big', 100);
+  await put('MapsZH.big', 200);
+  {
+    const fh = await dir.getFileHandle('.gx-complete', { create: true });
+    const w = await fh.createWritable(); await w.write(new Blob(['1'])); await w.close();
+  }
+  const adopted = await M.adopt(dir);
+  out.adoptedInferred = adopted && adopted.inferred === true;
+  out.adoptedCount = adopted ? adopted.files.length : -1;
+  out.adoptedNoMarker = adopted ? !adopted.files.some(f => f.name === '.gx-complete') : false;
+  out.adoptedGroups = adopted ? adopted.files.map(f => f.group) : [];
+  out.adoptedVerifies = adopted ? (await M.verify(dir, adopted)).ok : false;
+
+  // An empty directory has nothing to adopt.
+  await dir.removeEntry('INIZH.big');
+  await dir.removeEntry('MapsZH.big');
+  await dir.removeEntry('.gx-complete');
+  await dir.removeEntry(M.NAME).catch(() => {});
+  out.adoptEmpty = await M.adopt(dir);
+
   return out;
 });
 
@@ -114,6 +138,13 @@ check(r.clean.missing.indexOf('probe.txt') === -1, 'a nested-path file at the ri
 check(r.nestedTruncated.short.some(x => x.name === 'probe.txt' && x.want === 42 && x.got === 5),
   'a truncated nested-path file is caught via the same directory traversal');
 check(r.readsNull, 'read() returns null when there is no manifest');
+check(r.adoptedInferred, 'adopt() marks the manifest inferred');
+check(r.adoptedCount === 2, 'adopt() finds both archives on disk');
+check(r.adoptedNoMarker, 'adopt() excludes the .gx-complete marker from files');
+check(r.adoptedGroups.indexOf('core') >= 0 && r.adoptedGroups.indexOf('ingame') >= 0,
+  'adopt() assigns each archive its group');
+check(r.adoptedVerifies, 'an adopted manifest verifies clean against the same directory');
+check(r.adoptEmpty === null, 'adopt() returns null when there is nothing installed');
 
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: byo-manifest — ${failures.length} failing check(s)`);
 await browser.close(); srv.close();
