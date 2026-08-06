@@ -257,6 +257,56 @@
     };
   }
 
+  // ---- folder scan (wizard step 2 -> step 3) ----
+  //
+  // Sizes shown to the player must come from THEIR copy, not from a table baked in here:
+  // installs differ (no base-game subfolder, a language pack missing, movies deleted), and a
+  // number that does not match what gets written is the fastest way for this screen to lose
+  // trust. getFile() is metadata-only, so scanning ~22 archives reads no bytes.
+  async function scanFolder(dirHandle) {
+    var G = window.GXByoGroups, groups = {}, hasBase = false;
+
+    // Base-game archives live in a subfolder on a Zero-Hour-over-Generals install.
+    for (var s = 0; s < BASE_SUBDIRS.length; s++) {
+      try { await dirHandle.getDirectoryHandle(BASE_SUBDIRS[s], { create: false }); hasBase = true; break; }
+      catch (e) {}
+    }
+
+    // Cinematics never reach the player in a browser tab, so they no longer feed a group — but
+    // the .bik count/size is still reported so a later step can tell the player what was found.
+    var bikCount = 0, bikBytes = 0;
+    try {
+      for await (var entry of dirHandle.values()) {
+        if (entry.kind === 'file' && /\.bik$/i.test(entry.name)) {
+          bikCount++; bikBytes += (await entry.getFile()).size;
+        }
+      }
+    } catch (e) {}
+
+    var ids = Object.keys(G.GROUPS);
+    for (var i = 0; i < ids.length; i++) {
+      var def = G.GROUPS[ids[i]];
+      var found = [], missing = [], bytes = 0;
+
+      var wanted = def.zh.concat(def.base);
+      for (var j = 0; j < wanted.length; j++) {
+        var fh = await findFile(dirHandle, wanted[j]);
+        if (!fh) { missing.push(wanted[j]); continue; }
+        found.push(wanted[j]);
+        bytes += (await fh.getFile()).size;
+      }
+
+      groups[def.id] = { id: def.id, label: def.label, required: def.required,
+        found: found, missing: missing, bytes: bytes };
+    }
+
+    var totalRequired = 0;
+    ids.forEach(function (id) { if (G.GROUPS[id].required) totalRequired += groups[id].bytes; });
+
+    return { groups: groups, hasBase: hasBase, bikCount: bikCount, bikBytes: bikBytes,
+      totalRequiredBytes: totalRequired };
+  }
+
   // ---- first-run picker UI ----
   function showPicker(onPick) {
     var ov = document.createElement('div');
@@ -320,6 +370,7 @@
   // Surface for the wizard (web/byo-wizard.js). Everything above stays private.
   window.GXByo = {
     probeCapabilities: probeCapabilities,
+    scanFolder: scanFolder,
     getAssetDir: getAssetDir,
     OPFS_DIR: OPFS_DIR
   };

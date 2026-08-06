@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Unit test for GXByo.scanFolder(). The trick that makes this testable without a user gesture:
+// navigator.storage.getDirectory() hands back a FileSystemDirectoryHandle with the same
+// interface as the folder picker's, so we build a fake Zero Hour install in OPFS and pass that
+// handle straight in. scanFolder cannot tell the difference.
+//
+// Usage: node web-runtime/byo-scan-test.mjs
+import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
+const PORT = Number(process.env.PORT || 8174);
+const files = ['byo-groups.js', 'byo-manifest.js', 'byo-assets.js']
+  .map(f => readFileSync(join(repo, 'web', f), 'utf8'));
+
+const srv = createServer((q, s) => {
+  s.writeHead(200, { 'Content-Type': 'text/html' });
+  s.end(`<!doctype html>${files.map(f => `<script>${f}</script>`).join('')}`);
+});
+await new Promise(r => srv.listen(PORT, '127.0.0.1', r));
+
+const browser = await chromium.launch({ headless: true });
+const page = await browser.newPage();
+await page.goto(`http://127.0.0.1:${PORT}/`);
+
+const failures = [];
+const check = (ok, msg) => { console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${msg}`); if (!ok) failures.push(msg); };
+
+const r = await page.evaluate(async () => {
+  const root = await navigator.storage.getDirectory();
+  const fake = await root.getDirectoryHandle('fake-install', { create: true });
+  const sub = await fake.getDirectoryHandle('ZH_Generals', { create: true });
+
+  async function put(dir, name, bytes) {
+    const fh = await dir.getFileHandle(name, { create: true });
+    const w = await fh.createWritable(); await w.write(new Uint8Array(bytes)); await w.close();
+  }
+
+  // Zero Hour archives in the root; base-game archives in ZH_Generals/. Speech deliberately
+  // absent from the root so the scan has something to report as missing.
+  for (const n of ['INIZH.big', 'EnglishZH.big', 'W3DEnglishZH.big', 'WindowZH.big',
+                   'TexturesZH.big', 'TerrainZH.big', 'W3DZH.big', 'MapsZH.big'])
+    await put(fake, n, 1000);
+  for (const n of ['Textures.big', 'W3D.big', 'Terrain.big', 'maps.big'])
+    await put(sub, n, 2000);
+  await put(fake, 'EALogoMovie.bik', 5000);
+  await put(fake, 'Sizzle.bik', 7000);
+
+  const scan = await window.GXByo.scanFolder(fake);
+
+  const bare = await root.getDirectoryHandle('empty-install', { create: true });
+  const emptyScan = await window.GXByo.scanFolder(bare);
+
+  return { scan, emptyBytes: emptyScan.groups.core.bytes, emptyFound: emptyScan.groups.core.found.length };
+});
+
+const g = r.scan.groups;
+check(g.core.found.length === 6, 'core group finds all six root archives');
+check(g.core.bytes === 6000, 'core group sums the right byte total');
+check(g.ingame.found.length === 6, 'in-game group finds root and ZH_Generals archives together');
+check(g.ingame.bytes === 2000 * 4 + 1000 * 2, 'in-game group sums across both folders');
+check(g.speech.found.length === 0, 'speech reports nothing found when absent');
+check(g.speech.missing.length > 0, 'speech names the archives it could not find');
+check(g.speech.bytes === 0, 'an absent group sizes to zero');
+check(r.scan.hasBase === true, 'detects the ZH_Generals base-game subfolder');
+check(r.scan.bikCount === 2, 'counts the .bik cinematics');
+check(r.scan.bikBytes === 12000, 'sums the .bik bytes');
+check(r.scan.totalRequiredBytes === g.core.bytes + g.ingame.bytes, 'required total is core + in-game');
+check(r.emptyFound === 0 && r.emptyBytes === 0, 'an empty folder scans to nothing rather than throwing');
+
+console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: byo scan — ${failures.length} failing check(s)`);
+await browser.close(); srv.close();
+process.exit(failures.length ? 1 : 0);
