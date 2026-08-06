@@ -222,6 +222,41 @@
     await walk(assetDir, '');
   }
 
+  // ---- capability probe (wizard step 1) ----
+  //
+  // Every dead-end this feature has is detectable before the player invests any effort: no
+  // picker (Firefox/Safari), no secure context (an http:// LAN address on a phone), no
+  // cross-origin isolation (so no SharedArrayBuffer, so no on-demand reads), or not enough
+  // storage. Today they surface at the picker or, worse, as a silent fallback to the in-RAM
+  // mount that boots identically. Step 1 asks all of them up front.
+  async function probeCapabilities() {
+    var picker = typeof window.showDirectoryPicker === 'function';
+    var secure = !!window.isSecureContext;
+    var isolated = !!self.crossOriginIsolated;
+    var shared = typeof SharedArrayBuffer !== 'undefined';
+
+    var quota = 0, usage = 0;
+    try {
+      var est = await navigator.storage.estimate();
+      quota = est.quota || 0; usage = est.usage || 0;
+    } catch (e) {}
+
+    var blocking = null;
+    if (!secure) blocking = 'This page is not a secure context. Use https:// or localhost.';
+    else if (!picker) blocking = 'This browser cannot open a folder picker. Use Chrome or Edge on a computer.';
+    else if (quota && quota < 1200 * 1048576) blocking = 'Not enough browser storage available.';
+
+    return {
+      picker: picker, secure: secure, isolated: isolated, sharedMemory: shared,
+      quotaBytes: quota, usageBytes: usage, freeBytes: Math.max(0, quota - usage),
+      // On-demand reads need shared memory, which needs cross-origin isolation. Without them
+      // the archives are copied into the wasm heap instead -- it still works, it is just fat,
+      // and the wizard has to say so rather than promise a disk-resident install.
+      opfsReads: isolated && shared,
+      blocking: blocking
+    };
+  }
+
   // ---- first-run picker UI ----
   function showPicker(onPick) {
     var ov = document.createElement('div');
@@ -281,4 +316,11 @@
       Module.removeRunDependency('gx-byo-assets');
     })();
   });
+
+  // Surface for the wizard (web/byo-wizard.js). Everything above stays private.
+  window.GXByo = {
+    probeCapabilities: probeCapabilities,
+    getAssetDir: getAssetDir,
+    OPFS_DIR: OPFS_DIR
+  };
 })();
