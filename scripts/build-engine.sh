@@ -15,8 +15,26 @@
 # that the BYO-assets flow has removed the multi-GB game data. Point the serve/static scripts at
 # a Release tree with GX_BUILD_DIR (see scripts/serve-game.mjs).
 set -euo pipefail
-command -v emcc >/dev/null 2>&1 || source "$HOME/emsdk/emsdk_env.sh" >/dev/null 2>&1
 cd "$(dirname "$0")/.."
+
+# Locate the SDK if the caller has not sourced it. The previous one-liner --
+#   command -v emcc || source "$HOME/emsdk/emsdk_env.sh" >/dev/null 2>&1
+# -- failed *silently*: this checkout's emsdk is the sibling ../emsdk, not ~/emsdk, so the source
+# errored, the 2>&1 ate the message, and `set -e` then aborted the whole script on the failed ||
+# list. Exit 1, zero output, indistinguishable from a build that did nothing. Try the likely
+# locations, then insist -- loudly. `if ...; then` keeps the probes exempt from `set -e`.
+if ! command -v emcc >/dev/null 2>&1; then
+  for env_sh in "${EMSDK:-}/emsdk_env.sh" ../emsdk/emsdk_env.sh "$HOME/emsdk/emsdk_env.sh"; do
+    if [ -f "$env_sh" ] && source "$env_sh" >/dev/null 2>&1; then break; fi
+  done
+fi
+for tool in emcc emcmake embuilder; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "error: $tool is not on PATH. Source the SDK first:" >&2
+    echo "       source \"\${EMSDK:-<path-to>/emsdk}/emsdk_env.sh\"" >&2
+    exit 1
+  fi
+done
 
 BUILD_TYPE="${BUILD_TYPE:-Debug}"
 case "$BUILD_TYPE" in
@@ -24,13 +42,20 @@ case "$BUILD_TYPE" in
   *)     BD="build/wasm-engine-$(echo "$BUILD_TYPE" | tr '[:upper:]' '[:lower:]')" ;;
 esac
 
-if [ ! -f "$BD/CMakeCache.txt" ]; then
-  # Materialise the Emscripten ports BEFORE configuring. Emscripten builds ports lazily, so on a
-  # fresh SDK the sysroot holds no zlib.h/libz.a at configure time and the engine's
-  # Core/Libraries/Source/Compression/CMakeLists.txt takes its find_package(ZLIB) else-branch,
-  # fetching a second zlib from GitHub. -sUSE_ZLIB=1 (cmake/emscripten.cmake) then links the port
-  # too, and wasm-ld dies on "duplicate symbol: inflate_copyright". A no-op once cached.
-  embuilder build zlib freetype
+# Materialise the Emscripten ports BEFORE any configure. Emscripten builds ports lazily, so on a
+# fresh SDK the sysroot holds no zlib.h/libz.a at configure time and the engine's
+# Core/Libraries/Source/Compression/CMakeLists.txt takes its find_package(ZLIB) else-branch,
+# fetching a second zlib from GitHub. -sUSE_ZLIB=1 (cmake/emscripten.cmake) then links the port
+# too, and wasm-ld dies on "duplicate symbol: inflate_copyright". A no-op (0.01s) once cached.
+#
+# Unconditional, not inside the guard below: ninja re-runs cmake by itself whenever a CMakeLists.txt
+# changes, and that implicit reconfigure re-evaluates find_package(ZLIB) where no guard can see it.
+embuilder build zlib freetype
+
+# Keyed on build.ninja rather than CMakeCache.txt: a *failed* configure still leaves a cache behind
+# (a glm FetchContent error, say, aborts long before Compression/CMakeLists.txt is even read), and
+# keying on the cache made this skip straight to `cmake --build` against a never-generated tree.
+if [ ! -f "$BD/build.ninja" ]; then
   emcmake cmake -G Ninja -S engine/GeneralsX -B "$BD" \
     -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
     -DDX8WASM_DIR="$PWD/../dx8wasm" \
