@@ -288,6 +288,35 @@ const result = await page.evaluate(() => window.__result);
 check(result && result.action === 'installed', 'finishing resolves run() with action "installed"');
 await page.close();
 
+// --- filenames from the player's folder must not be able to inject ---
+// byo-wizard-steps.js renders through innerHTML so its own copy can carry <b>/<code>. Every
+// value that did NOT come from that file is therefore escaped. This is not theoretical: the
+// install status line is assembled in byo-assets.js as 'Copying ' + <filename>, and the repair
+// screen lists filenames straight from the verdict -- all of them attacker-chosen if the player
+// was handed a prepared folder. Verified by sabotage: deleting the esc() call makes this fail
+// with window.__pwned === 1 and a real <img> in the DOM.
+const EVIL = '<img src=x onerror="window.__pwned=1">';
+page = await browser.newPage();
+await page.goto(`http://127.0.0.1:${PORT}/`);
+const xss = await page.evaluate(async (evil) => {
+  window.__pwned = 0;
+  window.GXByoHandle = { load: async () => ({}), permission: async () => 'granted' };
+  window.GXByo = { probeCapabilities: async () => ({ picker: 1, secure: 1, freeBytes: 9e9,
+    quotaBytes: 9e9, opfsReads: 1, blocking: null }) };
+  window.GXByoWizard.setFlow('repair');
+  window.GXByoWizard.run({ mode: 'repair',
+    verdict: { missing: [evil], short: [], groups: [], requiredAffected: false },
+    manifest: { files: [], selection: {}, skirmishOnly: false } });
+  await new Promise(r => setTimeout(r, 400));
+  const host = document.querySelector('#gxw-host');
+  return { pwned: window.__pwned, imgs: host.querySelectorAll('img').length,
+    literal: host.textContent.includes(evil) };
+}, EVIL);
+check(xss.pwned === 0, 'a malicious filename does not execute script');
+check(xss.imgs === 0, 'a malicious filename creates no element');
+check(xss.literal, 'the malicious filename is shown to the player as plain text');
+await page.close();
+
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: wizard steps 0-2 — ${failures.length} failing check(s)`);
 await browser.close(); srv.close();
 process.exit(failures.length ? 1 : 0);

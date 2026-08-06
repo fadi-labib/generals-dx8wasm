@@ -178,6 +178,33 @@ That is the lesson worth keeping: a correct-looking test that is red and unrefer
 indistinguishable from one that passes. Nobody has swept the rest of `web-runtime/` for the same
 shape.
 
+### 3e. Player-supplied filenames could inject script ❌ → fixed
+
+Found while restyling the wizard, not by a security pass — which is the uncomfortable part.
+
+`byo-wizard-steps.js` renders through `innerHTML` so its own copy can carry `<b>` and `<code>`.
+Several values flowing into it are **not** from that file:
+
+| Value | Origin |
+|---|---|
+| the install status line | `byo-assets.js` builds `'Copying ' + found[j].name` — a filename from the picked folder |
+| `Data/Scripts/` entries | enumerated from the folder, name used verbatim |
+| the repair screen's damaged list | filenames out of the boot verdict |
+| the deep check's problem list | the same |
+
+A folder holding a file named `<img src=x onerror=…>` therefore executed script inside a
+**cross-origin-isolated page holding the player's game data**. It needs a prepared folder rather
+than a remote attacker, so it is self-XSS in the common case — but "download this Zero Hour rip"
+is exactly how people acquire these files, and the wizard's entire pitch is that pointing it at a
+folder is safe.
+
+Fixed with an `esc()` on every value that is not a source literal. Gated in
+`byo-wizard-steps-test.mjs` with three checks (no script ran, no element was created, the name is
+shown as text), and **verified by sabotage**: deleting the one `esc(name)` call makes the gate fail
+with `window.__pwned === 1` and a real `<img>` in the DOM.
+
+The general rule now written into that file: **source literal → raw, anything else → `esc()`.**
+
 ### 3d. Eight defects in the plan itself, caught by implementers
 
 The plan was written with complete code in each task. Implementers found eight places where that

@@ -7,7 +7,13 @@
 //     (coi-serviceworker.js is a header proxy with no cache), so only the DATA is local;
 //   * step 4 must say the skirmish choice does not change the size, because it does not: a .big
 //     cannot be split, so campaign maps ship inside MapsZH.big either way;
-//   * "verified" means present and the expected length, never "contents checked".
+//   * "verified" means present and the expected length, never "contents checked". The Manage
+//     screen must not use the words "verified" or "complete" at all -- byo-manage-test asserts
+//     their ABSENCE, because both overclaim what a size check proves.
+//
+// Tone: this screen asks a stranger to hand over their game folder. It should read like a person
+// explaining that, not a EULA. Short sentences, the reassurance BEFORE the mechanics, and the
+// scary parts said plainly rather than softened -- a hedge here reads as something being hidden.
 (function () {
   'use strict';
 
@@ -18,9 +24,54 @@
     return e;
   }
   function gb(bytes) { return (bytes / 1073741824).toFixed(2) + ' GB'; }
+  // "3 file(s)" is how a form letter counts. Say "1 file" or "3 files" like a person would.
+  function n(count, word) { return count + ' ' + word + (count === 1 ? '' : 's'); }
+
+  // h() assigns innerHTML so the copy above can carry <b>/<code>, which means ANY value that did
+  // not come from this file must be escaped on the way in. That is not hypothetical: the install
+  // status line is built in byo-assets.js as 'Copying ' + <filename>, and those filenames come
+  // from whatever folder the player pointed the picker at -- including a folder someone else
+  // prepared. A file called `<img src=x onerror=...>` would otherwise execute inside a
+  // cross-origin-isolated page holding their game data. Rule: source literal -> raw, anything
+  // else -> esc().
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
 
   var P = 'margin:0 0 12px';
-  var MUTED = 'margin:0 0 12px;opacity:.75';
+  var MUTED = 'margin:0 0 12px;color:#9aa4b2';
+
+  // ---- inline SVG, because the page must stay self-contained (no external requests at all) ----
+  function icon(body, color, size) {
+    var s = size || 16;
+    return '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" fill="none" stroke="' +
+      (color || 'currentColor') + '" stroke-width="2" stroke-linecap="round" ' +
+      'stroke-linejoin="round" style="vertical-align:-3px;flex:none">' + body + '</svg>';
+  }
+  var I_CHECK = '<polyline points="20 6 9 17 4 12"/>';
+  var I_X = '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>';
+  var I_DASH = '<line x1="5" y1="12" x2="19" y2="12"/>';
+  var I_WARN = '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>' +
+    '<line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>';
+  var I_SHIELD = '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>';
+  var I_FOLDER = '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>';
+
+  // A callout with an icon down the left. `tone` picks the palette: amber warns, red is damage,
+  // olive reassures. The wizard's two genuinely irreversible moments both get one.
+  function callout(tone, iconBody, html) {
+    var c = tone === 'danger'
+      ? { bg: 'var(--gx-red-dk)', line: 'var(--gx-red)', ink: '#f3a9a1' }
+      : tone === 'good'
+        ? { bg: '#16210f', line: '#4d6b2c', ink: 'var(--gx-olive)' }
+        : { bg: 'var(--gx-amber-dk)', line: '#7a5a1e', ink: 'var(--gx-amber)' };
+    var box = h('div', 'display:flex;gap:11px;align-items:flex-start;margin:0 0 14px;' +
+      'padding:12px 14px;border-radius:10px;background:' + c.bg + ';border:1px solid ' + c.line);
+    box.appendChild(h('span', 'flex:none;line-height:0;margin-top:3px', icon(iconBody, c.ink, 18)));
+    box.appendChild(h('div', 'flex:1', html));
+    return box;
+  }
 
   // Whether THIS page load will even attempt on-demand OPFS reads (?opfs=0 opts out). Guarded
   // because the step tests stub window.GXByo down to the handful of calls they exercise.
@@ -47,19 +98,20 @@
     id: 'welcome', title: 'Command & Conquer Generals: Zero Hour',
     nextLabel: 'Get started',
     render: function (host) {
-      host.appendChild(h('p', P, 'This runs the real game in your browser. It needs your own ' +
-        'copy of the game files — none are included here.'));
-      host.appendChild(h('p', P, '<b>Your game files stay on this PC.</b> They are copied into ' +
-        'private browser storage on this machine and are never uploaded or downloaded. Only the ' +
-        '3 MB game engine loads from the server.'));
-      host.appendChild(h('p', MUTED, 'You will choose what to copy and see exactly how much ' +
-        'space it takes before anything is written.'));
+      host.appendChild(h('p', P, 'This is the real game, running in your browser. It plays from ' +
+        'your own copy of Zero Hour. No game files are bundled with this page.'));
+      host.appendChild(callout('good', I_SHIELD,
+        '<b>Your files never leave this PC.</b> They are copied into private browser storage on ' +
+        'this machine, and nothing is uploaded. The only thing that comes down from the server ' +
+        'is the 3 MB game engine.'));
+      host.appendChild(h('p', MUTED, 'Next you will pick what to copy. You will see the exact ' +
+        'size before a single byte is written.'));
     },
     canAdvance: function () { return true; }
   };
 
   var compat = {
-    id: 'compat', title: 'Checking this browser',
+    id: 'compat', title: 'Checking your browser',
     // Always re-probes: this screen's whole job is to report the browser's state now.
     onEnter: function (ctx) {
       window.GXByo.probeCapabilities().then(function (caps) {
@@ -72,12 +124,14 @@
       var c = ctx.caps;
       var list = h('ul', 'list-style:none;padding:0;margin:0 0 16px');
       function row(ok, text) {
-        list.appendChild(h('li', 'margin:0 0 8px',
-          (ok ? '<span style="color:#22c55e">✓</span> ' : '<span style="color:#f87171">✗</span> ') + text));
+        list.appendChild(h('li', 'display:flex;gap:10px;align-items:center;padding:7px 0;' +
+          'border-bottom:1px solid #222b36',
+          icon(ok ? I_CHECK : I_X, ok ? 'var(--gx-olive)' : 'var(--gx-red)') +
+          '<span>' + text + '</span>'));
       }
       row(c.picker, 'Folder access');
       row(c.secure, 'Secure connection');
-      row(c.quotaBytes > 0, 'Storage available — ' + gb(c.freeBytes) + ' free');
+      row(c.quotaBytes > 0, 'Storage available, ' + gb(c.freeBytes) + ' free');
       // The probe only answers "could this browser do on-demand reads". Loading with ?opfs=0
       // opts out of them regardless, and the row must not promise a disk-resident install that
       // this page has already been told not to take.
@@ -88,11 +142,10 @@
       host.appendChild(list);
 
       if (c.blocking) {
-        host.appendChild(h('p', 'margin:0;padding:12px;border-radius:8px;background:#3f1d1d;' +
-          'border:1px solid #7f1d1d', c.blocking));
+        host.appendChild(callout('danger', I_WARN, esc(c.blocking)));
       } else if (!onDisk) {
-        host.appendChild(h('p', MUTED, 'You can still play. The game will use more memory than ' +
-          'it would otherwise.'));
+        host.appendChild(h('p', MUTED, 'You can still play. The game will just use more memory ' +
+          'while it runs.'));
       }
     },
     canAdvance: function (ctx) { return !!ctx.caps && !ctx.caps.blocking; }
@@ -101,12 +154,15 @@
   var folder = {
     id: 'folder', title: 'Find your game',
     render: function (host, ctx) {
-      host.appendChild(h('p', P, 'Choose the folder that contains <code>INIZH.big</code> — ' +
-        'usually your <i>Command &amp; Conquer Generals Zero Hour</i> install folder.'));
+      host.appendChild(h('p', P, 'Pick your Zero Hour install folder. It is the one with ' +
+        '<code style="color:var(--gx-sand)">INIZH.big</code> inside, usually called ' +
+        '<i>Command &amp; Conquer Generals Zero Hour</i>.'));
 
-      var btn = h('button', 'padding:10px 18px;border-radius:8px;border:1px solid #22c55e;' +
-        'background:transparent;color:#dfe6f2;cursor:pointer;margin-bottom:16px',
-        ctx.scan ? 'Choose a different folder' : 'Choose folder');
+      var btn = h('button', 'display:inline-flex;align-items:center;gap:9px;padding:11px 18px;' +
+        'border-radius:9px;border:1px solid var(--gx-amber);background:transparent;' +
+        'color:var(--gx-amber);cursor:pointer;margin-bottom:18px;font-weight:600',
+        icon(I_FOLDER, 'var(--gx-amber)', 17) +
+        '<span>' + (ctx.scan ? 'Choose a different folder' : 'Choose folder') + '</span>');
       btn.onclick = function () {
         window.showDirectoryPicker({ id: 'gx-zh', mode: 'read' }).then(function (dir) {
           ctx.dirHandle = dir;
@@ -124,7 +180,7 @@
 
       if (ctx.scanning) { host.appendChild(h('p', P, 'Looking through the folder…')); return; }
       if (ctx.scanError) {
-        host.appendChild(h('p', 'margin:0;color:#f87171', ctx.scanError));
+        host.appendChild(callout('danger', I_WARN, esc(ctx.scanError)));
         return;
       }
       if (!ctx.scan) return;
@@ -133,17 +189,20 @@
       Object.keys(G.GROUPS).forEach(function (id) {
         var g = ctx.scan.groups[id];
         var ok = g.found.length > 0;
-        table.appendChild(h('div', 'display:flex;justify-content:space-between;padding:6px 0;' +
-          'border-bottom:1px solid #1f2937',
-          '<span>' + (ok ? '<span style="color:#22c55e">✓</span> ' : '<span style="opacity:.5">—</span> ') +
-          g.label + '</span><span style="opacity:.7">' + (ok ? gb(g.bytes) : 'not found') + '</span>'));
+        table.appendChild(h('div', 'display:flex;justify-content:space-between;align-items:center;' +
+          'padding:8px 0;border-bottom:1px solid #222b36',
+          '<span style="display:flex;gap:10px;align-items:center">' +
+          icon(ok ? I_CHECK : I_DASH, ok ? 'var(--gx-olive)' : '#5c6672') + g.label + '</span>' +
+          '<span style="color:' + (ok ? 'var(--gx-sand)' : '#5c6672') + '">' +
+          (ok ? gb(g.bytes) : 'not found') + '</span>'));
       });
       host.appendChild(table);
-      host.appendChild(h('p', 'margin:14px 0 0;opacity:.75',
+      host.appendChild(h('p', 'margin:14px 0 0;color:#9aa4b2',
         ctx.scan.hasBase
-          ? 'Base Generals files found in a subfolder — good, Zero Hour needs both.'
-          : 'No base Generals subfolder found. Zero Hour installs over Generals, so some content ' +
-            'may be missing in game.'));
+          ? 'Found the base Generals files in a subfolder too. Zero Hour needs both, so that is ' +
+            'exactly what you want.'
+          : 'No base Generals subfolder here. Zero Hour installs on top of Generals, so some ' +
+            'content may be missing in game.'));
     },
     canAdvance: function (ctx) {
       return !!ctx.scan && ctx.scan.groups.core.found.length > 0 &&
@@ -162,6 +221,19 @@
     return total;
   }
 
+  // Shared look for the big pick-one buttons on the content and mode screens.
+  function choice(chosen, id, titleHtml, note) {
+    var b = h('button', 'display:block;width:100%;text-align:left;margin:0 0 9px;padding:13px 15px;' +
+      'border-radius:10px;cursor:pointer;color:var(--gx-text);background:' +
+      (chosen ? '#241a09' : 'transparent') + ';border:1px solid ' +
+      (chosen ? 'var(--gx-amber)' : 'var(--gx-line)'),
+      '<span style="display:flex;justify-content:space-between;align-items:center;gap:12px">' +
+      titleHtml + '</span>' +
+      '<span style="display:block;color:#9aa4b2;font-size:13px;margin-top:3px">' + note + '</span>');
+    b.id = id;
+    return b;
+  }
+
   var content = {
     id: 'content', title: 'What to install',
     // Lazily, and only when compat never ran -- see ensureCaps. The quota line and canAdvance
@@ -170,18 +242,14 @@
     render: function (host, ctx) {
       var G = window.GXByoGroups;
       var presets = [
-        { id: 'skirmish', label: 'Skirmish', note: 'No voices' },
+        { id: 'skirmish', label: 'Skirmish', note: 'Everything except the spoken voices' },
         { id: 'full', label: 'Full game', note: 'Recommended' }
       ];
 
       presets.forEach(function (p) {
-        var chosen = ctx.preset === p.id;
-        var b = h('button', 'display:block;width:100%;text-align:left;margin:0 0 8px;padding:12px 14px;' +
-          'border-radius:10px;cursor:pointer;color:#dfe6f2;background:' +
-          (chosen ? '#14351f' : 'transparent') + ';border:1px solid ' + (chosen ? '#22c55e' : '#374151'),
-          '<b>' + p.label + '</b> — ' + gb(totalFor(ctx, G.PRESETS[p.id])) +
-          '<br><span style="opacity:.7;font-size:13px">' + p.note + '</span>');
-        b.id = 'gxw-preset-' + p.id;
+        var b = choice(ctx.preset === p.id, 'gxw-preset-' + p.id,
+          '<b>' + p.label + '</b><span style="color:var(--gx-sand);font-weight:600">' +
+          gb(totalFor(ctx, G.PRESETS[p.id])) + '</span>', p.note);
         b.onclick = function () {
           ctx.preset = p.id;
           ctx.selection = { music: G.PRESETS[p.id].music, speech: G.PRESETS[p.id].speech };
@@ -190,7 +258,8 @@
         host.appendChild(b);
       });
 
-      var toggle = h('button', 'background:none;border:0;color:#93c5fd;cursor:pointer;padding:8px 0',
+      var toggle = h('button', 'background:none;border:0;color:var(--gx-amber);cursor:pointer;' +
+        'padding:9px 0;font-weight:600',
         (ctx.customising ? '▾ ' : '▸ ') + 'Customise');
       toggle.id = 'gxw-customise';
       toggle.onclick = function () { ctx.customising = !ctx.customising; ctx.refresh(); };
@@ -199,26 +268,33 @@
       if (ctx.customising) {
         ['music', 'speech'].forEach(function (id) {
           var g = ctx.scan.groups[id];
-          var row = h('label', 'display:flex;align-items:center;gap:10px;padding:6px 0;cursor:pointer');
+          var row = h('label', 'display:flex;align-items:center;gap:11px;padding:7px 0;' +
+            'cursor:pointer;border-bottom:1px solid #222b36');
           var cb = document.createElement('input');
           cb.type = 'checkbox'; cb.id = 'gxw-group-' + id; cb.checked = !!ctx.selection[id];
+          cb.style.cssText = 'accent-color:#f0a23c;width:16px;height:16px;cursor:pointer';
           cb.onchange = function () {
             ctx.selection[id] = cb.checked; ctx.preset = 'custom'; ctx.refresh();
           };
           row.appendChild(cb);
           row.appendChild(h('span', 'flex:1', g.label));
-          row.appendChild(h('span', 'opacity:.7', gb(g.bytes)));
+          row.appendChild(h('span', 'color:var(--gx-sand)', gb(g.bytes)));
           host.appendChild(row);
         });
       }
 
       var total = totalFor(ctx, ctx.selection);
       var over = ctx.caps && total > ctx.caps.freeBytes;
-      var line = h('p', 'margin:16px 0 0;font-weight:600;color:' + (over ? '#f87171' : '#dfe6f2'));
-      line.innerHTML = '<span id="gxw-total">' + gb(total) + '</span> of ' +
-        gb(ctx.caps ? ctx.caps.freeBytes : 0) + ' free' +
-        (over ? ' — not enough space. Choose less, or free up storage.' : '');
+      var line = h('p', 'margin:18px 0 0;font-weight:600;font-size:16px;color:' +
+        (over ? 'var(--gx-red)' : 'var(--gx-text)'));
+      line.innerHTML = '<span id="gxw-total">' + gb(total) + '</span>' +
+        '<span style="color:#9aa4b2;font-weight:400"> of ' +
+        gb(ctx.caps ? ctx.caps.freeBytes : 0) + ' free</span>';
       host.appendChild(line);
+      if (over) {
+        host.appendChild(callout('danger', I_WARN,
+          'That is not enough room. Pick less, or clear some space in this browser.'));
+      }
     },
     canAdvance: function (ctx) {
       if (!ctx.scan || !ctx.caps) return false;
@@ -234,18 +310,14 @@
         { id: 'skirmish', on: true, label: 'Skirmish only',
           note: 'Hides campaign, saved games and replays' }
       ].forEach(function (o) {
-        var chosen = ctx.skirmishOnly === o.on;
-        var b = h('button', 'display:block;width:100%;text-align:left;margin:0 0 8px;padding:12px 14px;' +
-          'border-radius:10px;cursor:pointer;color:#dfe6f2;background:' +
-          (chosen ? '#14351f' : 'transparent') + ';border:1px solid ' + (chosen ? '#22c55e' : '#374151'),
-          '<b>' + o.label + '</b><br><span style="opacity:.7;font-size:13px">' + o.note + '</span>');
-        b.id = 'gxw-mode-' + o.id;
+        var b = choice(ctx.skirmishOnly === o.on, 'gxw-mode-' + o.id, '<b>' + o.label + '</b>', o.note);
         b.onclick = function () { ctx.skirmishOnly = o.on; ctx.refresh(); };
         host.appendChild(b);
       });
       // Load-bearing sentence: campaign maps live inside MapsZH.big and a .big cannot be split,
       // so this choice genuinely costs nothing. Saying otherwise would make the size number a lie.
-      host.appendChild(h('p', MUTED, 'This does not change the size of the install.'));
+      host.appendChild(h('p', MUTED, 'Either one is fine. This does not change the size of the ' +
+        'install, so you can pick on taste alone.'));
     },
     canAdvance: function () { return true; }
   };
@@ -262,24 +334,30 @@
         ['Copied to', 'private storage on this PC'],
         ['Uploaded', 'nothing']
       ];
-      var table = h('div', '');
+      var table = h('div', 'margin:0 0 18px');
       rows.forEach(function (r) {
-        table.appendChild(h('div', 'display:flex;justify-content:space-between;padding:7px 0;' +
-          'border-bottom:1px solid #1f2937',
-          '<span style="opacity:.75">' + r[0] + '</span><span>' + r[1] + '</span>'));
+        table.appendChild(h('div', 'display:flex;justify-content:space-between;padding:8px 0;' +
+          'border-bottom:1px solid #222b36',
+          '<span style="color:#9aa4b2">' + r[0] + '</span>' +
+          '<span style="color:var(--gx-sand)">' + r[1] + '</span>'));
       });
       host.appendChild(table);
-      host.appendChild(h('p', 'margin:16px 0 0;opacity:.75',
-        'Your game files are never uploaded. Copying happens entirely on this computer -- ' +
-        'keep this tab open until it finishes. The 3 MB game engine is fetched from the server ' +
-        'each time you play; only your game data stays local.'));
+
+      host.appendChild(callout('warn', I_WARN,
+        '<b>Keep this tab open while it copies.</b> Closing it partway leaves an unfinished ' +
+        'install, and you will have to run this again from the start.'));
+
+      host.appendChild(h('p', 'margin:0;color:#9aa4b2',
+        'Nothing is uploaded. The copying happens entirely on this computer. Each time you play, ' +
+        'the 3 MB engine loads from the server, and your game data stays here.'));
     },
     canAdvance: function () { return true; },
     onNext: function (ctx) { ctx.goTo('install'); }
   };
 
   var install = {
-    id: 'install', title: 'Copying your game files', hideBack: true, nextLabel: 'Please wait',
+    id: 'install', title: 'Copying your game files', hideBack: true, hideNext: true,
+    nextLabel: 'Please wait',
     onEnter: function (ctx) {
       ctx.progress = 0; ctx.progressText = ''; ctx.status = 'Starting…'; ctx.installError = null;
 
@@ -308,9 +386,9 @@
     },
     render: function (host, ctx) {
       if (ctx.installError) {
-        host.appendChild(h('p', 'margin:0 0 12px;color:#f87171', ctx.installError));
-        var again = h('button', 'padding:10px 16px;border-radius:8px;border:1px solid #374151;' +
-          'background:transparent;color:#dfe6f2;cursor:pointer', 'Start over');
+        host.appendChild(callout('danger', I_WARN, esc(ctx.installError)));
+        var again = h('button', 'padding:10px 16px;border-radius:8px;border:1px solid var(--gx-line);' +
+          'background:transparent;color:var(--gx-text);cursor:pointer', 'Start over');
         // A repair's step list is [repair, install, ready] -- it has no 'folder' step, so a plain
         // goTo('folder') here fails silently (returns false, nothing re-renders) and run()'s
         // promise never resolves, leaking the boot-time run dependency forever. Switch to the
@@ -329,17 +407,18 @@
         host.appendChild(again);
         return;
       }
-      var bar = h('div', 'width:100%;height:10px;background:#1f2937;border-radius:5px;overflow:hidden');
+      var bar = h('div', 'width:100%;height:12px;background:#0e131b;border:1px solid #222b36;' +
+        'border-radius:7px;overflow:hidden');
       bar.id = 'gxw-bar';
       var fill = h('div', 'height:100%;width:' + Math.round((ctx.progress || 0) * 100) +
-        '%;background:#22c55e;transition:width .2s');
+        '%;transition:width .2s');
       fill.id = 'gxw-fill';
       bar.appendChild(fill);
       host.appendChild(bar);
-      host.appendChild(h('p', 'margin:12px 0 4px', ctx.status || ''));
-      host.appendChild(h('p', MUTED, ctx.progressText || ''));
-      host.appendChild(h('p', 'margin:16px 0 0;opacity:.75',
-        'Please keep this tab open — do not close it until copying finishes.'));
+      host.appendChild(h('p', 'margin:14px 0 4px;font-weight:600', esc(ctx.status || '')));
+      host.appendChild(h('p', MUTED, esc(ctx.progressText || '')));
+      host.appendChild(callout('warn', I_WARN,
+        'Keep this tab open. Closing it now leaves the copy unfinished.'));
     },
     canAdvance: function () { return false; }
   };
@@ -348,10 +427,10 @@
     id: 'ready', title: 'Ready to play', hideBack: true, nextLabel: 'Play',
     render: function (host, ctx) {
       var count = ctx.manifest ? ctx.manifest.files.length : 0;
-      host.appendChild(h('p', P, '<b>Installed.</b> ' + count + ' file(s) are now in private ' +
-        'storage on this PC.'));
-      host.appendChild(h('p', MUTED, 'Your game files were never uploaded. Next time you visit, ' +
-        'the game starts straight away — only the 3 MB engine loads from the server.'));
+      host.appendChild(callout('good', I_CHECK,
+        '<b>Done.</b> ' + n(count, 'file') + ' now sit in private storage on this PC.'));
+      host.appendChild(h('p', MUTED, 'Nothing was uploaded. Next time you visit, the game starts ' +
+        'straight away, and only the 3 MB engine loads from the server.'));
     },
     canAdvance: function () { return true; },
     onNext: function (ctx) {
@@ -366,7 +445,8 @@
   // 'prompt' -- which needs a click, so the re-grant happens inside the button handler and never
   // speculatively at boot.
   var repair = {
-    id: 'repair', title: 'Some game files are missing', hideBack: true, nextLabel: 'Repair',
+    id: 'repair', title: 'Some game files are missing', hideBack: true, hideNext: true,
+    nextLabel: 'Repair',
     onEnter: function (ctx) {
       // ingest() writes manifest.selection/skirmishOnly from the CALL's options, merging only the
       // files array. Seed from the manifest already on disk so a repair does not silently flip a
@@ -384,19 +464,26 @@
       var v = ctx.verdict || { missing: [], short: [], groups: [], requiredAffected: false };
       var damaged = v.missing.concat(v.short.map(function (s) { return s.name; }));
 
-      host.appendChild(h('p', P, 'Your installed game data is no longer complete. This usually ' +
-        'means the browser reclaimed storage space.'));
+      host.appendChild(callout('warn', I_WARN,
+        'Some of your installed game data has gone. Usually that means the browser reclaimed the ' +
+        'space for something else. Nothing is wrong with your original folder.'));
 
-      var list = h('ul', 'margin:0 0 16px;padding-left:20px');
-      damaged.slice(0, 8).forEach(function (n) { list.appendChild(h('li', 'margin:0 0 4px', n)); });
-      if (damaged.length > 8) list.appendChild(h('li', 'opacity:.7', (damaged.length - 8) + ' more'));
+      var list = h('div', 'margin:0 0 18px');
+      damaged.slice(0, 8).forEach(function (name) {
+        list.appendChild(h('div', 'display:flex;gap:10px;align-items:center;padding:6px 0;' +
+          'border-bottom:1px solid #222b36;color:var(--gx-sand)',
+          icon(I_X, 'var(--gx-red)', 14) + '<span>' + esc(name) + '</span>'));
+      });
+      if (damaged.length > 8) {
+        list.appendChild(h('div', 'padding:6px 0;color:#9aa4b2', n(damaged.length - 8, 'more file')));
+      }
       host.appendChild(list);
 
       var canRepair = ctx.handle && ctx.handlePerm !== 'gone' && ctx.handlePerm !== 'denied';
       if (canRepair) {
-        var btn = h('button', 'padding:10px 18px;border-radius:8px;border:0;background:#22c55e;' +
-          'color:#052e16;font-weight:600;cursor:pointer;margin-right:8px',
-          'Repair (' + damaged.length + ' file(s))');
+        var btn = h('button', 'padding:11px 20px;border-radius:9px;border:0;background:var(--gx-amber);' +
+          'color:#241703;font-weight:700;cursor:pointer;margin:0 8px 8px 0',
+          'Repair ' + n(damaged.length, 'file'));
         btn.id = 'gxw-repair';
         btn.onclick = function () {
           ctx.repairOnly = damaged;
@@ -412,12 +499,13 @@
         };
         host.appendChild(btn);
       } else {
-        host.appendChild(h('p', MUTED, 'The folder you installed from can no longer be reached, ' +
+        host.appendChild(h('p', MUTED, 'The folder you installed from cannot be reached any more, ' +
           'so choose it again to reinstall.'));
       }
 
-      var re = h('button', 'padding:10px 18px;border-radius:8px;border:1px solid #374151;' +
-        'background:transparent;color:#dfe6f2;cursor:pointer;margin-right:8px', 'Choose folder again');
+      var re = h('button', 'padding:11px 20px;border-radius:9px;border:1px solid var(--gx-line);' +
+        'background:transparent;color:var(--gx-text);cursor:pointer;margin:0 8px 8px 0',
+        'Choose folder again');
       re.id = 'gxw-reinstall';
       re.onclick = function () {
         ctx.mode = 'first-run';
@@ -430,8 +518,8 @@
       // Only when nothing required is damaged: the game runs, just quieter or without movies.
       // Offering this for a missing MapsZH.big would boot into a black world.
       if (!v.requiredAffected) {
-        var pw = h('button', 'padding:10px 18px;border-radius:8px;border:1px solid #374151;' +
-          'background:transparent;color:#dfe6f2;cursor:pointer', 'Play without them');
+        var pw = h('button', 'padding:11px 20px;border-radius:9px;border:1px solid var(--gx-line);' +
+          'background:transparent;color:var(--gx-text);cursor:pointer', 'Play without them');
         pw.id = 'gxw-play-without';
         pw.onclick = function () { ctx.finish({ action: 'played-without', damaged: damaged }); };
         host.appendChild(pw);
@@ -457,21 +545,26 @@
       if (!m) { host.appendChild(h('p', P, 'Nothing is installed yet.')); return; }
 
       var bytes = m.files.reduce(function (a, f) { return a + f.size; }, 0);
-      host.appendChild(h('p', P, m.files.length + ' file(s), ' + gb(bytes) +
-        ', in private storage on this PC.'));
+      host.appendChild(h('p', P, '<b style="color:var(--gx-sand)">' + n(m.files.length, 'file') +
+        ', ' + gb(bytes) + '</b> in private storage on this PC.'));
 
       var G = window.GXByoGroups;
-      var rows = h('div', 'margin:0 0 16px');
+      var rows = h('div', 'margin:0 0 18px');
       ['music', 'speech'].forEach(function (id) {
-        rows.appendChild(h('div', 'display:flex;justify-content:space-between;padding:6px 0;' +
-          'border-bottom:1px solid #1f2937',
-          '<span>' + G.GROUPS[id].label + '</span><span style="opacity:.7">' +
-          (m.selection[id] ? 'installed' : 'not installed') + '</span>'));
+        var on = !!m.selection[id];
+        rows.appendChild(h('div', 'display:flex;justify-content:space-between;align-items:center;' +
+          'padding:8px 0;border-bottom:1px solid #222b36',
+          '<span style="display:flex;gap:10px;align-items:center">' +
+          icon(on ? I_CHECK : I_DASH, on ? 'var(--gx-olive)' : '#5c6672') +
+          G.GROUPS[id].label + '</span><span style="color:#9aa4b2">' +
+          (on ? 'installed' : 'not installed') + '</span>'));
       });
       host.appendChild(rows);
 
-      var change = h('button', 'padding:10px 16px;border-radius:8px;border:1px solid #374151;' +
-        'background:transparent;color:#dfe6f2;cursor:pointer;margin:0 8px 8px 0', 'Change what is installed');
+      var ghost = 'padding:10px 16px;border-radius:9px;border:1px solid var(--gx-line);' +
+        'background:transparent;color:var(--gx-text);cursor:pointer;margin:0 8px 8px 0';
+
+      var change = h('button', ghost, 'Change what is installed');
       change.id = 'gxw-change';
       change.onclick = function () {
         // Seed BOTH halves of what the manifest records, exactly as the repair step does: a
@@ -488,8 +581,7 @@
       };
       host.appendChild(change);
 
-      var deep = h('button', 'padding:10px 16px;border-radius:8px;border:1px solid #374151;' +
-        'background:transparent;color:#dfe6f2;cursor:pointer;margin:0 8px 8px 0', 'Check game data');
+      var deep = h('button', ghost, 'Check game data');
       deep.id = 'gxw-deep-check';
       deep.onclick = function () {
         ctx.deep = { running: true, read: 0, bad: [] }; ctx.refresh();
@@ -513,33 +605,34 @@
       };
       host.appendChild(deep);
 
-      var del = h('button', 'padding:10px 16px;border-radius:8px;border:1px solid #7f1d1d;' +
-        'background:transparent;color:#fca5a5;cursor:pointer', 'Delete game data');
+      var del = h('button', 'padding:10px 16px;border-radius:9px;border:1px solid var(--gx-red);' +
+        'background:transparent;color:#f3a9a1;cursor:pointer', 'Delete game data');
       del.id = 'gxw-delete';
       del.onclick = function () { ctx.confirmDelete = true; ctx.refresh(); };
       host.appendChild(del);
 
       if (ctx.deep) {
-        host.appendChild(h('p', 'margin:16px 0 0',
+        // Wording is asserted by byo-manage-test: it must say what was READ and that each file was
+        // the EXPECTED LENGTH, and must never use "verified" or "complete". No hash is computed,
+        // so a file of the right length holding the wrong bytes still passes here.
+        host.appendChild(h('p', 'margin:18px 0 0;color:var(--gx-sand)',
           ctx.deep.running
-            ? 'Reading ' + ctx.deep.read + ' of ' + m.files.length + ' file(s)…'
+            ? 'Reading ' + ctx.deep.read + ' of ' + n(m.files.length, 'file') + '…'
             : (ctx.deep.bad.length
-                ? 'Read ' + ctx.deep.read + ' file(s). ' + ctx.deep.bad.length + ' problem(s): ' +
-                  ctx.deep.bad.slice(0, 5).join(', ')
-                // Not "contents complete": every byte was read, and each file turned out to be
-                // the length the manifest recorded. No hash was computed, so a file of the right
-                // length with the wrong bytes still passes -- say only what was checked.
-                : 'Read ' + ctx.deep.read + ' file(s). Each one read back at the expected length.')));
+                ? 'Read ' + n(ctx.deep.read, 'file') + '. ' + n(ctx.deep.bad.length, 'problem') +
+                  ': ' + ctx.deep.bad.slice(0, 5).map(esc).join(', ')
+                : 'Read ' + n(ctx.deep.read, 'file') + '. Each one read back at the expected length.')));
       }
 
       if (ctx.confirmDelete) {
-        var box = h('div', 'margin:16px 0 0;padding:12px;border-radius:8px;background:#3f1d1d;' +
-          'border:1px solid #7f1d1d');
-        box.appendChild(h('p', 'margin:0 0 10px',
-          'Delete ' + gb(bytes) + ' of game data from this browser? Your original game folder is ' +
-          'not touched — only this copy.'));
-        var yes = h('button', 'padding:8px 14px;border-radius:8px;border:0;background:#dc2626;' +
-          'color:#fff;cursor:pointer', 'Delete');
+        var box = h('div', 'margin:18px 0 0;padding:14px;border-radius:10px;' +
+          'background:var(--gx-red-dk);border:1px solid var(--gx-red)');
+        box.appendChild(h('p', 'margin:0 0 12px;display:flex;gap:11px;align-items:flex-start',
+          icon(I_WARN, '#f3a9a1', 18) +
+          '<span>Delete ' + gb(bytes) + ' of game data from this browser? Your original game ' +
+          'folder is not touched. Only this copy goes.</span>'));
+        var yes = h('button', 'padding:9px 16px;border-radius:8px;border:0;background:var(--gx-red);' +
+          'color:#fff;font-weight:600;cursor:pointer', 'Delete');
         yes.id = 'gxw-delete-confirm';
         yes.onclick = function () {
           navigator.storage.getDirectory().then(function (root) {

@@ -7,6 +7,14 @@
 // and the capability dead-ends (no picker, no secure context, not enough storage) are cheapest
 // to hit before any effort is invested. One decision per screen, with a review before the only
 // action that cannot be undone.
+//
+// LOAD-BEARING, do not "tidy" away:
+//   * #gxw-crumb's textContent must be exactly "Step N of M" -- byo-manage-test asserts the
+//     string equals 'Step 1 of 1' to prove Manage has no unreachable tail. The segmented rail
+//     beside it is therefore a SIBLING element, never a child of the crumb.
+//   * #gxw-next's label is compared exactly ('Install' on the review step), so that button stays
+//     text-only. An icon inside it would survive textContent, but setting .textContent wipes it,
+//     and the resulting empty-icon button is a worse bug than the one it prevents.
 (function () {
   'use strict';
 
@@ -19,27 +27,99 @@
     return e;
   }
 
+  // Hover, focus and disabled states cannot be expressed inline, and a wizard whose buttons do
+  // not react to the mouse reads as broken rather than minimal. Injected once, every selector
+  // prefixed so nothing here can leak into the game's own DOM.
+  function injectStyle() {
+    if (document.getElementById('gxw-style')) return;
+    var s = document.createElement('style');
+    s.id = 'gxw-style';
+    s.textContent = [
+      '#gxw-root{',
+      '  --gx-bg:#090b0f; --gx-panel:#141923; --gx-panel-2:#1a2029; --gx-line:#2a3341;',
+      '  --gx-text:#e7e2d6; --gx-dim:#9aa4b2;',
+      // Zero Hour's own accent: the logo, the loading bars and the shell highlights are all this
+      // range of orange. It carries the primary action; olive marks "found/ok"; red is damage.
+      '  --gx-amber:#f0a23c; --gx-amber-hi:#ffb857; --gx-amber-dk:#3a2a12;',
+      '  --gx-olive:#8fb15f; --gx-red:#c94b3f; --gx-red-dk:#3a1714; --gx-sand:#cbbb93;',
+      '}',
+      '#gxw-root *{box-sizing:border-box}',
+      '#gxw-root button{font:inherit;transition:background .15s,border-color .15s,color .15s,transform .06s}',
+      '#gxw-root button:not(:disabled):hover{border-color:var(--gx-amber)}',
+      '#gxw-root button:not(:disabled):active{transform:translateY(1px)}',
+      '#gxw-root button:focus-visible{outline:2px solid var(--gx-amber-hi);outline-offset:2px}',
+      // The primary button's colours live HERE, not inline on the element. An inline background
+      // beats any stylesheet rule short of !important, so with it inline the :disabled state
+      // below silently never rendered -- a greyed-out button that still looked clickable, which
+      // is exactly the state the wizard uses to say "you cannot go on yet".
+      '#gxw-next{background:var(--gx-amber);color:#241703}',
+      '#gxw-next:not(:disabled):hover{background:var(--gx-amber-hi)}',
+      '#gxw-next:disabled{background:#252d38;color:#6d7785;cursor:not-allowed}',
+      '#gxw-root .gxw-card{animation:gxw-in .18s ease-out}',
+      '@keyframes gxw-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}',
+      // The fill is striped so a stalled copy still looks alive; honest, because the stripes only
+      // move while the width is changing.
+      '#gxw-fill{background-image:linear-gradient(90deg,var(--gx-amber),var(--gx-amber-hi))}',
+      '@media (prefers-reduced-motion:reduce){#gxw-root *{animation:none!important;transition:none!important}}'
+    ].join('\n');
+    document.head.appendChild(s);
+  }
+
+  // A segmented rail: one block per step, filled up to the current one. Cheaper to read at a
+  // glance than "Step 4 of 8", and it sits BESIDE the crumb rather than inside it (see header).
+  function rail() {
+    var wrap = document.getElementById('gxw-rail');
+    if (!wrap) return;
+    wrap.innerHTML = '';
+    if (steps.length < 2) return;              // a one-screen flow has no progress to show
+    for (var i = 0; i < steps.length; i++) {
+      wrap.appendChild(el('span', 'display:block;height:3px;flex:1;border-radius:2px;background:' +
+        (i < idx ? 'var(--gx-amber)' : i === idx ? 'var(--gx-amber-hi)' : 'var(--gx-line)') +
+        (i === idx ? ';box-shadow:0 0 8px rgba(240,162,60,.5)' : '')));
+    }
+  }
+
   function build() {
-    root = el('div', 'position:fixed;inset:0;z-index:60;background:#0b0f17;color:#dfe6f2;' +
-      'font:15px/1.6 system-ui,sans-serif;display:flex;align-items:center;justify-content:center;padding:24px');
+    injectStyle();
+    root = el('div', 'position:fixed;inset:0;z-index:60;background:' +
+      'radial-gradient(120% 90% at 50% 0%,#141a24 0%,#090b0f 70%);color:#e7e2d6;' +
+      'font:15px/1.65 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;' +
+      'align-items:center;justify-content:center;padding:24px');
     root.id = 'gxw-root';
 
-    var card = el('div', 'width:min(680px,100%);max-height:100%;overflow:auto;' +
-      'background:#111827;border:1px solid #1f2937;border-radius:12px;padding:28px');
-    var title = el('h1', 'margin:0 0 4px;font:600 22px/1.3 system-ui,sans-serif');
+    var card = el('div', 'width:min(680px,100%);max-height:100%;overflow:auto;position:relative;' +
+      'background:#141923;border:1px solid #2a3341;border-radius:14px;padding:28px 30px 26px;' +
+      'box-shadow:0 24px 60px rgba(0,0,0,.55)');
+    card.className = 'gxw-card';
+    // Thin amber bar across the top of the card -- the shell menu's own accent, and it gives the
+    // panel a top edge instead of floating.
+    card.appendChild(el('div', 'position:absolute;left:0;right:0;top:0;height:3px;' +
+      'border-radius:14px 14px 0 0;background:linear-gradient(90deg,#f0a23c,#c9741d 60%,transparent)'));
+
+    var title = el('h1', 'margin:0 0 6px;font:600 22px/1.3 system-ui,sans-serif;color:#f4efe3;' +
+      'letter-spacing:.2px');
     title.id = 'gxw-title';
-    var crumb = el('div', 'opacity:.55;font-size:13px;margin-bottom:18px');
+
+    // Crumb + rail share a row. The crumb element itself holds ONLY "Step N of M" (see header).
+    var meta = el('div', 'display:flex;align-items:center;gap:14px;margin-bottom:20px');
+    var crumb = el('div', 'font-size:12px;letter-spacing:.08em;text-transform:uppercase;' +
+      'color:#9aa4b2;white-space:nowrap');
     crumb.id = 'gxw-crumb';
+    var railWrap = el('div', 'display:flex;gap:4px;flex:1');
+    railWrap.id = 'gxw-rail';
+    meta.appendChild(crumb); meta.appendChild(railWrap);
 
     host = el('div', 'min-height:180px');
     host.id = 'gxw-host';
 
-    var nav = el('div', 'display:flex;gap:10px;justify-content:flex-end;margin-top:24px');
-    var back = el('button', 'padding:10px 16px;border-radius:8px;border:1px solid #374151;' +
-      'background:transparent;color:#dfe6f2;cursor:pointer', 'Back');
+    var nav = el('div', 'display:flex;gap:10px;justify-content:flex-end;margin-top:26px;' +
+      'padding-top:20px;border-top:1px solid #222b36');
+    nav.id = 'gxw-nav';
+    var back = el('button', 'padding:10px 16px;border-radius:8px;border:1px solid #2a3341;' +
+      'background:transparent;color:#cbbb93;cursor:pointer', 'Back');
     back.id = 'gxw-back';
-    var next = el('button', 'padding:10px 20px;border-radius:8px;border:0;' +
-      'background:#22c55e;color:#052e16;font-weight:600;cursor:pointer', 'Next');
+    var next = el('button', 'padding:10px 22px;border-radius:8px;border:0;font-weight:700;' +
+      'cursor:pointer', 'Next');
     next.id = 'gxw-next';
 
     back.onclick = function () { if (idx > 0) { idx--; enter(); } };
@@ -50,7 +130,7 @@
     };
 
     nav.appendChild(back); nav.appendChild(next);
-    card.appendChild(title); card.appendChild(crumb); card.appendChild(host); card.appendChild(nav);
+    card.appendChild(title); card.appendChild(meta); card.appendChild(host); card.appendChild(nav);
     root.appendChild(card);
     document.body.appendChild(root);
   }
@@ -59,10 +139,18 @@
     var step = steps[idx];
     document.getElementById('gxw-title').textContent = step.title;
     document.getElementById('gxw-crumb').textContent = 'Step ' + (idx + 1) + ' of ' + steps.length;
+    rail();
     document.getElementById('gxw-back').hidden = idx === 0 || !!step.hideBack;
     var next = document.getElementById('gxw-next');
     next.textContent = step.nextLabel || 'Next';
     next.disabled = !step.canAdvance(ctx);
+    // Steps whose every action is a button in the body (repair, install) set hideNext. Leaving a
+    // permanently-disabled "Repair" in the footer next to a live "Repair 2 files" in the body was
+    // two buttons with the same word where only one did anything.
+    next.hidden = !!step.hideNext;
+    // With both buttons gone the footer is a rule and 20px of padding under nothing.
+    document.getElementById('gxw-nav').hidden =
+      document.getElementById('gxw-back').hidden && next.hidden;
     host.innerHTML = '';
     step.render(host, ctx);
   }
