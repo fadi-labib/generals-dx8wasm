@@ -2,7 +2,7 @@
 
 ## Current state — playable, deployable, multiplayer 🎮
 
-*Core state below verified 2026-07-26; see "Since 2026-07-26" for what changed through 2026-08-04.*
+*Core state below verified 2026-07-26; see "Since 2026-07-26" for what changed through 2026-08-06.*
 
 The GeneralsX Zero Hour engine builds under Emscripten against the dx8wasm D3D8
 backend and runs a real, playable build.
@@ -41,10 +41,23 @@ backend and runs a real, playable build.
   unavailable, so it is opt-in and safe. Untried on any phone —
   **[RESULTS-2026-08-05-opfs-ondemand-reads.md](RESULTS-2026-08-05-opfs-ondemand-reads.md)**.
 
+- **BYO first-run wizard** (2026-08-06) — the one-button picker is now an eight-step flow: a browser
+  capability check that fails Firefox/Safari up front with a reason, folder selection, choosing what
+  to install with sizes measured from *that* install, a review, the import. Every later boot verifies
+  the installed data against a manifest by byte size and offers a **targeted repair** instead of a
+  multi-GB re-import; pre-wizard installs are adopted, not re-imported. **On-demand OPFS reads are
+  now the DEFAULT** (`?opfs=0` opts out) — verified with no query string at `opfs.read.count = 2201`.
+  12 suites in CI. **[RESULTS-2026-08-06-byo-wizard-and-findings.md](RESULTS-2026-08-06-byo-wizard-and-findings.md)**.
+
 **Not confirmed / parked (see [OPEN-ITEMS.md](OPEN-ITEMS.md) for the full backlog):**
-- **Video / Bink cinematics** — decode+render was **verified headless** (`web-runtime/video-test.mjs`)
-  but is **deprioritized** ("videos not important for now") and not re-confirmed in a live tab this
-  session. See **[VIDEO.md](VIDEO.md)**.
+- **Video / Bink cinematics — they do NOT reach the player.** Corrected 2026-08-06: with the movies
+  correctly packed and nothing suppressing the intro, real-GPU captures at seven times from 7 s to
+  30 s all show the shell menu. The decode path still passes its headless test, so this is
+  "works in isolation, absent in the product". Cause unexamined. See **[VIDEO.md](VIDEO.md)**.
+- **A bundle over ~2 GB silently loses half its data** (found 2026-08-06) — `file_packager` splits it
+  and the page injects only the first chunk, so the engine boots into missing data and dies. The
+  shipped 1.27 GiB bundle is under the threshold; adding the full movie set crosses it.
+  [OPEN-ITEMS.md](OPEN-ITEMS.md) §2.
 - **Campaign *from the menu*** — the missions themselves work (USA01 verified end-to-end via
   `-campaign`: 1036 objects, 9 players, correct camera and HUD). What is unverified is
   starting one by clicking through the shell menus, and mission-to-mission progression.

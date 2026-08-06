@@ -59,7 +59,7 @@ everything into memory, and no phone has run either yet.
 
 | | |
 |---|---|
-| **Emscripten SDK** | activated; the scripts `source ~/emsdk/emsdk_env.sh` themselves if `emcc` isn't on `PATH` |
+| **Emscripten SDK** | **pinned to the version in [`../dx8wasm/.emscripten-version`](../dx8wasm/.emscripten-version)** — `scripts/ci.sh` hard-fails on any other. See below |
 | **CMake + Ninja** | |
 | **Node.js** | 20+ (dev server and test harnesses) |
 | **Chrome or Edge** | required — `SharedArrayBuffer` for threads, and the folder picker for browser-side asset import |
@@ -67,6 +67,34 @@ everything into memory, and no phone has run either yet.
 | **Your Zero Hour install** | the `.big` archives — see below |
 
 Budget ~12 GB of disk for build trees and packed assets.
+
+### Installing Emscripten on a fresh machine
+
+The version is pinned and enforced, so install that one rather than `latest`:
+
+```bash
+git clone https://github.com/emscripten-core/emsdk.git ~/emsdk
+cd ~/emsdk
+PIN=$(tr -d '[:space:]' < ../dx8wasm/.emscripten-version)   # adjust the path to your checkout
+./emsdk install "$PIN" && ./emsdk activate "$PIN"
+source ~/emsdk/emsdk_env.sh
+emcc --version | head -1        # must match the pin
+```
+
+`scripts/build-engine.sh` finds the SDK at `$EMSDK`, `../emsdk` or `~/emsdk`, and runs
+`embuilder build zlib freetype` before configuring. That last step is not optional and not a
+speed-up: Emscripten builds its ports lazily, so on a cold SDK the sysroot has no `zlib.h` at
+*configure* time, the engine's `find_package(ZLIB)` falls through to fetching a second zlib from
+GitHub, and `-sUSE_ZLIB=1` then links the port as well — `wasm-ld` dies on
+`duplicate symbol: inflate_copyright`. It only ever happens on a machine that has never built
+anything with `-sUSE_ZLIB=1`, which is why it reads as "works on my machine".
+
+If you hit that error on an existing checkout, delete the build tree before retrying — a failed
+configure caches `ZLIB_LIBRARY_RELEASE-NOTFOUND` and keeps taking the wrong branch:
+
+```bash
+rm -rf build/wasm-engine-release
+```
 
 ---
 
