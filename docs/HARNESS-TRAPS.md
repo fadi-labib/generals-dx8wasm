@@ -179,6 +179,11 @@ placeholder row). They cost nothing next to the ~4-minute boot they save.
   in a separate invocation.
 - **A long run launched in the background notifies the controller, not the agent that spawned it.**
   Foreground it, or poll with bounded waits.
+- **Sweep `web-runtime/` for harnesses `ci.sh` never names, and match by FULL PATH** (`GT-01`).
+  Two files share the basename `broker-test.mjs`, so a basename check reports the ungated one as
+  gated. The sweep found seven; one (`glloss-test`) was **red** for a config reason nobody could see.
+  And **write down why a test is deliberately not gated** (`GT-04`) — an undocumented omission is
+  indistinguishable from an oversight, and the next sweep pays to rediscover it.
 - **Never hardcode an absolute path in a harness.** Fifteen of them pinned
   `/home/fla/projects/personal/generals-dx8wasm`, six in the `CI_HEAVY=1` list, and none could start
   on any other checkout (`HP-05`). Resolve from the module:
@@ -230,7 +235,13 @@ placeholder row). They cost nothing next to the ~4-minute boot they save.
   remote operations with `env -u GH_TOKEN`. Everything here is the **`fadi-labib`** account.
 - **Push the submodule before its parent**, or the parent's pointer names a commit nobody can fetch.
   Order: engine → game → SDK. `ci.sh` guards a *dirty* submodule, not a *forgotten push*.
-- **`cd <submodule> && git status` reports the PARENT repo when the submodule is uninitialised.**
+- **A new pre-engine script must be added in TWO places, or it 404s in one build only** (`GT-03`).
+  `scripts/serve-game.mjs` serves `web/` scripts from an explicit **allowlist**; the static build
+  copies its own set. `gl-backend.js` was added to `game-html.mjs`, copied by `build-static.mjs`, and
+  missing from the allowlist — so it worked in `dist/` and 404'd under `serve-game.mjs`. The failure
+  is silent: the page simply never runs it.
+- **`cd <submodule> && git status` reports the PARENT repo when the submodule is uninitialised**
+  (`GT-02`).
   The directory exists and is empty, git finds no repo there, walks up, and answers about the tree
   above — so the engine-clean gate printed `clean` on a fresh clone with **no engine in it at all**.
   Found by actually cloning this repo into `/tmp` and running `ci.sh`, not by reading it. Gate on

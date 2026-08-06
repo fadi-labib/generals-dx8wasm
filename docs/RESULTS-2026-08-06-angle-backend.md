@@ -105,6 +105,13 @@ before three of the hypotheses above were tried.
 `ANGLE (NVIDIA …, OpenGL 4.5.0)` from the start. Read as "which card", it looks like confirmation the
 GPU is fine. Read fully, it says *which API ANGLE chose* — the actual variable.
 
+**BY-03 / BY-04, applied here.** The mount comparison above is only clean because both sides shared
+one origin. **OPFS is the store, MEMFS is the mount** (`BY-03`): BYO always imports into OPFS, and at
+each boot the engine either reads from it on demand or copies it into RAM — `?opfs=0` picks the copy,
+so "BYO vs MEMFS" is a query parameter, not a rebuild. And **OPFS is scoped per ORIGIN, port
+included** (`BY-04`): running the two configs on two ports would have given them two separate stores
+and two separate ~2 GB imports, confounding the very thing being compared.
+
 **AB-03. A comparison is only valid if both sides carry the same content.** The first "packed is
 fast" baseline (5.63 ms) was measured on a bundle built with `pack-assets.sh` defaults, which is
 **menu-only** — models, terrain and maps sit behind `IN_GAME=1`. It was fast because there was almost

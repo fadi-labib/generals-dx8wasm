@@ -124,6 +124,36 @@ six hours the one time nobody did, so close items in the same commit that fixes 
 
 ---
 
+## 0b. Frame cost: where the other 97% goes — open ⚠️ (2026-08-06)
+
+Chrome's ANGLE backend is worth **2.3×** on this port (30 → 71 FPS; `--use-angle=vulkan`), and the
+game now detects and warns about the slow one (`web/gl-backend.js`). Full measurement, and the eight
+hypotheses it eliminated: [RESULTS-2026-08-06-angle-backend.md](RESULTS-2026-08-06-angle-backend.md).
+
+**What is still open is where the frame actually goes.** Instrumenting the device layer
+(`dx8wasm` `c1611d6`) accounted for only ~1.0 ms of a 37 ms frame:
+
+| per frame | ANGLE=opengl | ANGLE=vulkan |
+|---|---|---|
+| `frame.client` | 37.41 ms | 13.54 ms |
+| `gl.draw_ms` | 0.79 | 0.75 |
+| `gl.draws` | 264 | 275 |
+| `gl.present_ms` | 0.21 (p50 0.01) | 0.16 (p50 0.01) |
+| `gl.state_calls` | 748 | 794 |
+| `frame.logic` | 0.56 | 0.60 |
+
+Draw calls, the swap and the call *counts* are near-identical between a 27 FPS run and a 74 FPS run,
+so the ~24 ms that is backend-sensitive is **cost per call in paths that are counted but not timed**:
+the ~750 state changes (`SetRenderState`/`SetTexture`/`SetTextureStageState`/`SetTransform`) plus
+texture and buffer uploads.
+
+- [ ] **Time the state-change and upload paths.** One more gauge pair in
+      `dx8wasm/runtime/d3d8webgl/device.cpp`, same shape as the existing four. Until this exists,
+      "the state calls are the cost" is a hypothesis, not a measurement.
+- [ ] **Do NOT start batching or a WebGPU backend before that.** Both were proposed this session and
+      both are already falsified for this workload: 264 draws costing 0.79 ms leaves nothing for
+      either to win (`AB-05`). `dx8wasm`'s ROADMAP Phase 5 carries the same precondition.
+
 ## 1. Untested — real code exists, never confirmed in a live tab ⚠️
 
 These are indistinguishable from "missing" until a human checks. Headless capture cannot verify

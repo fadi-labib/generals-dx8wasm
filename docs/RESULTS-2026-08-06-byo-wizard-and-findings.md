@@ -210,7 +210,7 @@ itself (*"engine never reached a running skirmish (0 logic.frame records)"*). Th
 `mp-2p`, `mp-lobby-n`, `mp-nav`, `replay-determinism-test`, `scratch-capture` and `video-test` still
 need the machine with the retail install. Six remain untested, not twelve.
 
-### 3e. Player-supplied filenames could inject script ❌ → fixed
+### 3e. Player-supplied filenames could inject script ❌ → fixed (`BY-01`)
 
 Found while restyling the wizard, not by a security pass — which is the uncomfortable part.
 
@@ -236,6 +236,41 @@ shown as text), and **verified by sabotage**: deleting the one `esc(name)` call 
 with `window.__pwned === 1` and a real `<img>` in the DOM.
 
 The general rule now written into that file: **source literal → raw, anything else → `esc()`.**
+
+### 3f. The import skipped loose content outside the archives ❌ → fixed (`BY-02`)
+
+Reported by a player, mid-game: *"the pointer shapes are not matching the original."*
+
+BYO copied the `.big` archives and loose `Data/Scripts`, and nothing else. A retail install also keeps
+content the archives do not contain:
+
+| `Data/` | contents | size | was imported? |
+|---|---|---|---|
+| Scripts | 3 files | 2.2 MB | yes |
+| **Cursors** | **52 `.ani`** animated cursors | 0.2 MB | **no** |
+| **WaterPlane** | **32 `.tga`** water textures | 0.5 MB | **no** |
+| Movies + English | 39 `.bik` | 281.7 MB | no, deliberate |
+
+Both missing directories are now imported. 700 KB, so there was no trade-off to weigh.
+
+**Why nothing caught it, which is the part worth keeping.** Engine `f0f249d7d` added a
+**system-cursor fallback**: with no cursor files the game does not fail, it draws plain arrows and
+carries on. Water without its textures likewise renders, just wrongly. Every gate stayed green
+because every gate asks *did it boot*, and it did. This is the project's characteristic failure in
+new clothes — the checks confirmed a state that was real and said nothing about the state that
+mattered. Only a human looking at the screen could see it.
+
+**The two asset paths had drifted and nothing compared them.** `scripts/pack-assets.sh` has always
+bundled `cursors.data` **separately** (236 KB) — the packed build was correct the whole time. BYO was
+written later and reimplemented the file list without one. A diff of "what does each path put in the
+filesystem" would have found it in a minute and nobody had reason to run one.
+
+`Data/Movies` and `Data/English` stay out on purpose: ~282 MB of Bink video feeding a path that does
+not reach the player at all yet (§2b). Revisit when cinematics work.
+
+Gated in `byo-ingest-test.mjs` — the fake folder now contains Cursors, WaterPlane and Movies, and the
+test asserts the first two arrive and the third does not. Sabotage-verified: dropping either
+directory from the import list fails the run.
 
 ### 3d. Eight defects in the plan itself, caught by implementers
 
