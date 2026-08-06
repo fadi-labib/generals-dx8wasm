@@ -67,47 +67,85 @@
     if (onProgress) onProgress(file.size);
   }
 
-  async function ingestFromFolder(dirHandle, status, progress) {
+  // ---- ingest (wizard step 6, and repair) ----
+  //
+  // Two callers, one function. A first run passes only:null and imports everything the selection
+  // names. A repair passes only:['SpeechZH.big', ...] and imports just those, merging the result
+  // into the manifest already on disk instead of replacing it -- which is what keeps a repair
+  // from silently forgetting the groups it was not asked about.
+  async function ingest(dirHandle, options) {
+    var opts = options || {};
+    var selection = opts.selection || { music: true, speech: true };
+    var status = opts.onStatus || function () {};
+    var progress = opts.onProgress || function () {};
     var assetDir = await getAssetDir(true);
-    var wanted = [];
-    ZH_BIGS.concat(BASE_BIGS).forEach(function (n) { if (wanted.indexOf(n) < 0) wanted.push(n); });
+    var G = window.GXByoGroups;
 
-    // Pre-pass: locate the archives and total their size for a real progress bar.
-    // getFile() is metadata-only (no bytes read), so this is fast.
-    var files = [], total = 0;
+    var wanted = G.archivesFor(selection);
+    if (opts.only) {
+      wanted = wanted.filter(function (a) { return opts.only.indexOf(a.name) >= 0; });
+    }
+
+    // Pre-pass: locate and total. getFile() is metadata-only, so this reads no bytes and gives
+    // the progress bar a real denominator instead of a file count.
+    var found = [], total = 0;
     for (var i = 0; i < wanted.length; i++) {
-      status('Scanning ' + wanted[i] + ' (' + (i + 1) + '/' + wanted.length + ')…');
-      var fh = await findFile(dirHandle, wanted[i]);
-      if (!fh) { console.warn('[byo] not found (skipping):', wanted[i]); continue; }
+      status('Checking ' + wanted[i].name + ' (' + (i + 1) + '/' + wanted.length + ')');
+      var fh = await findFile(dirHandle, wanted[i].name);
+      if (!fh) { console.warn('[byo] not found (skipping):', wanted[i].name); continue; }
       var file = await fh.getFile();
-      files.push({ name: wanted[i], file: file }); total += file.size;
-    }
-    if (files.length === 0) throw new Error('No .big archives found — pick your "Command & Conquer Generals Zero Hour" folder.');
-
-    // Write pass with cumulative byte progress.
-    var GB = 1073741824, written = 0;
-    for (var j = 0; j < files.length; j++) {
-      status('Importing ' + files[j].name + ' (' + (j + 1) + '/' + files.length + ')…');
-      await writeToOPFS(assetDir, files[j].name, files[j].file);
-      written += files[j].file.size;
-      if (progress) progress(written / total, (written / GB).toFixed(2) + ' / ' + (total / GB).toFixed(2) + ' GB');
+      found.push({ name: wanted[i].name, group: wanted[i].group, file: file });
+      total += file.size;
     }
 
-    // Loose Data\Scripts (skirmish AI scripts) — best-effort.
+    if (found.length === 0) {
+      throw new Error('No game files found here — pick the folder that contains INIZH.big.');
+    }
+
+    var GB = 1073741824, written = 0, entries = [];
+    for (var j = 0; j < found.length; j++) {
+      status('Copying ' + found[j].name + ' (' + (j + 1) + '/' + found.length + ')');
+      await writeToOPFS(assetDir, found[j].name, found[j].file);
+      written += found[j].file.size;
+      entries.push({ name: found[j].name, path: found[j].name,
+        size: found[j].file.size, group: found[j].group });
+      progress(total ? written / total : 1,
+        (written / GB).toFixed(2) + ' of ' + (total / GB).toFixed(2) + ' GB');
+    }
+
+    // Loose Data\Scripts (the skirmish AI needs these) — kilobytes, always taken, best-effort.
     try {
       var data = await dirHandle.getDirectoryHandle('Data', { create: false });
       var scripts = await data.getDirectoryHandle('Scripts', { create: false });
-      for await (var entry of scripts.values()) {
-        if (entry.kind === 'file') {
-          status('Reading Data/Scripts/' + entry.name + '…');
-          await writeToOPFS(assetDir, 'Data/Scripts/' + entry.name, await entry.getFile());
-        }
+      for await (var se of scripts.values()) {
+        if (se.kind !== 'file') continue;
+        status('Copying Data/Scripts/' + se.name);
+        var sf = await se.getFile();
+        await writeToOPFS(assetDir, 'Data/Scripts/' + se.name, sf);
+        entries.push({ name: se.name, path: 'Data/Scripts/' + se.name, size: sf.size, group: 'core' });
       }
     } catch (e) { /* optional */ }
 
-    // Completion marker.
-    var mfh = await assetDir.getFileHandle(MARKER, { create: true });
-    var mw = await mfh.createWritable(); await mw.write(new Blob([String(Date.now())])); await mw.close();
+    // Merge on repair, replace on a first run.
+    var prev = opts.only ? await window.GXByoManifest.read(assetDir) : null;
+    var files = entries;
+    if (prev) {
+      var byPath = {};
+      prev.files.forEach(function (f) { byPath[f.path] = f; });
+      entries.forEach(function (f) { byPath[f.path] = f; });
+      files = Object.keys(byPath).map(function (k) { return byPath[k]; });
+    }
+
+    var manifest = {
+      schema: 1,
+      createdAt: new Date().toISOString(),
+      selection: selection,
+      skirmishOnly: !!opts.skirmishOnly,
+      files: files
+    };
+    await window.GXByoManifest.write(assetDir, manifest);
+    progress(1, 'Done');
+    return manifest;
   }
 
   // ---- on-demand OPFS reads (?opfs=1) ----
@@ -372,6 +410,7 @@
     probeCapabilities: probeCapabilities,
     scanFolder: scanFolder,
     getAssetDir: getAssetDir,
+    ingest: ingest,
     OPFS_DIR: OPFS_DIR
   };
 })();
