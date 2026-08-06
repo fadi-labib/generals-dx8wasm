@@ -63,7 +63,26 @@ integration wiring + the game tree.
 
 ## Current state
 The full engine is wired and runs: boots to the shell menu, plays skirmish vs. AI, a
-2-player WebRTC **multiplayer** LAN match, audio, and **Bink video** cinematics. See
-[`docs/STATUS.md`](docs/STATUS.md). Remaining work is polish: the BYO-assets client
-loader (assets are a server bundle today), self-hosted TURN, and expanding dx8wasm
-coverage as new gaps surface.
+2-player WebRTC **multiplayer** LAN match, and audio. See [`docs/STATUS.md`](docs/STATUS.md).
+
+**Bring-your-own assets shipped** (2026-08-06) and is the interesting part of `web/`. Six classic
+scripts, loaded in this order and **never as `type="module"`** — module scripts are deferred and
+would run after `GeneralsXZH.js`, breaking the `Module.preRun` contract everything here depends on:
+
+| File | Responsibility |
+|---|---|
+| `byo-groups.js` | Which archive belongs to which group; the presets |
+| `byo-manifest.js` | Write/read/verify/adopt the install manifest in OPFS |
+| `byo-handle.js` | Persist the picked folder handle in IndexedDB, so a repair need not re-import |
+| `byo-wizard.js` | The step machine and its chrome |
+| `byo-wizard-steps.js` | The screens (first-run, repair, manage) |
+| `byo-assets.js` | Capability probe, folder scan, ingest, both mount paths, boot routing |
+
+Verification at boot compares **byte sizes only**; nothing in the UI may imply more. On-demand OPFS
+reads are the **default** (`?opfs=0` opts out). Full record:
+[`docs/RESULTS-2026-08-06-byo-wizard-and-findings.md`](docs/RESULTS-2026-08-06-byo-wizard-and-findings.md).
+
+**Corrected 2026-08-06: Bink cinematics do NOT reach the player.** This file previously listed them
+as working. The decode path passes its headless test, but the intro never appears in a live tab —
+see [`docs/VIDEO.md`](docs/VIDEO.md). Remaining work: self-hosted TURN, an in-game entry point for
+the Manage screen, offline engine precaching, and expanding dx8wasm coverage as gaps surface.
