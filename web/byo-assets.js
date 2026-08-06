@@ -145,6 +145,11 @@
     };
     await window.GXByoManifest.write(assetDir, manifest);
     progress(1, 'Done');
+
+    // Remember the folder so a later repair can re-copy only what is damaged. Best-effort: a
+    // failure here costs a repair path, not the import.
+    if (window.GXByoHandle) await window.GXByoHandle.save(dirHandle);
+
     return manifest;
   }
 
