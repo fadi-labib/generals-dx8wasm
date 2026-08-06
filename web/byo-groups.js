@@ -26,8 +26,16 @@
     },
     music: {
       id: 'music', label: 'Music and sound effects', required: false, bik: false,
+      // KNOWN LIMITATION -- `Music.big` deliberately appears ONCE, not in both lists. A real
+      // install has two distinct files by that name: one in the Zero Hour root and one in the
+      // base-Generals subfolder (~152 MB). Both findFile() and writeToOPFS() are keyed by BARE
+      // FILENAME, so the two cannot coexist in OPFS -- and listing the name twice made scanFolder
+      // resolve both entries to the SAME root file and count its bytes twice, showing the player a
+      // size larger than anything that would ever be written. One entry: counted once, imported
+      // once. The base-game copy is shadowed by the Zero Hour one, which matches the engine's own
+      // archive precedence (ZH wins), so what plays is what the engine would have used anyway.
       zh: ['AudioZH.big', 'AudioEnglishZH.big', 'MusicZH.big', 'Music.big'],
-      base: ['Audio.big', 'AudioEnglish.big', 'Music.big']
+      base: ['Audio.big', 'AudioEnglish.big']
     },
     speech: {
       id: 'speech', label: 'Voices and EVA announcer', required: false, bik: false,

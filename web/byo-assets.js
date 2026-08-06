@@ -82,7 +82,14 @@
       total += file.size;
     }
 
-    if (found.length === 0) {
+    // A first run that finds no archives has the wrong folder, and saying so before writing
+    // anything is the kindest failure available. A REPAIR is different: `wanted` holds archives
+    // only, so a repair whose damaged entries are all loose Data/Scripts files filters to an
+    // empty list against a folder that is perfectly fine. Throwing there would tell the player
+    // their install folder is wrong and leave a full re-import as the only way out, so the
+    // emptiness check moves past the Data/Scripts pass below and fires only if the run genuinely
+    // copies nothing.
+    if (found.length === 0 && !opts.only) {
       throw new Error('No game files found here — pick the folder that contains INIZH.big.');
     }
 
@@ -109,6 +116,13 @@
         entries.push({ name: se.name, path: 'Data/Scripts/' + se.name, size: sf.size, group: 'core' });
       }
     } catch (e) { /* optional */ }
+
+    // Nothing at all was copied -- no archive matched and no loose script file existed either.
+    // This is the only condition that genuinely means "there is no game data here", and it is
+    // checked after both passes so a scripts-only repair is not accused of it.
+    if (entries.length === 0) {
+      throw new Error('No game files found here — pick the folder that contains INIZH.big.');
+    }
 
     // Merge on repair, replace on a first run.
     var prev = opts.only ? await window.GXByoManifest.read(assetDir) : null;
@@ -162,27 +176,35 @@
     } catch (e) { return true; }
   }
 
+  // Every unhappy path here used to be a console.warn and nothing else, so a downgrade to the
+  // in-RAM mount was invisible: it boots identically, and the wizard had already promised the
+  // player their game data would stay on disk. Record the outcome on window.__gxOpfs -- the same
+  // place the success path publishes to -- so the state is inspectable (harness, DevTools, a
+  // later UI) instead of only logged. Spec D1: a silent downgrade would go unnoticed.
+  function opfsOff(reason) {
+    console.warn('[byo] on-demand OPFS reads unavailable: ' + reason);
+    window.__gxOpfs = { on: false, reason: reason };
+    return false;
+  }
+
   async function mountViaOpfs(Module, entries) {
     if (!self.crossOriginIsolated || typeof SharedArrayBuffer === 'undefined') {
-      console.warn('[byo] ?opfs=1 ignored: no cross-origin isolation, so no shared memory');
-      return false;
+      return opfsOff('no cross-origin isolation, so no shared memory');
     }
     if (!Module._dx8wasm_opfs_init || !Module._dx8wasm_opfs_control_addr) {
-      console.warn('[byo] ?opfs=1 ignored: engine lacks the OPFS exports (rebuild needed)');
-      return false;
+      return opfsOff('engine lacks the OPFS exports (rebuild needed)');
     }
     Module._dx8wasm_opfs_init();                     // 0 means "already allocated", not failure
     var addr = Module._dx8wasm_opfs_control_addr();
-    if (!addr) { console.warn('[byo] ?opfs=1 ignored: control block allocation failed'); return false; }
+    if (!addr) return opfsOff('control block allocation failed');
 
     // The worker needs the wasm memory object itself — it is the SharedArrayBuffer the control
     // block lives in. Both of these are Emscripten runtime exports (see emscripten.cmake); if
     // neither is present, say so instead of throwing inside the promise below.
     var mem = (Module.HEAPU8 && Module.HEAPU8.buffer) || (Module.wasmMemory && Module.wasmMemory.buffer);
-    if (!mem) { console.warn('[byo] ?opfs=1 ignored: no HEAPU8/wasmMemory export on Module'); return false; }
+    if (!mem) return opfsOff('no HEAPU8/wasmMemory export on Module');
     if (typeof SharedArrayBuffer !== 'undefined' && !(mem instanceof SharedArrayBuffer)) {
-      console.warn('[byo] ?opfs=1 ignored: wasm memory is not shared (build lacks -pthread?)');
-      return false;
+      return opfsOff('wasm memory is not shared (build lacks -pthread?)');
     }
 
     var worker = new Worker('opfs-io-worker.js');
@@ -193,9 +215,9 @@
       worker.postMessage({ type: 'init', memory: mem, addr: addr, files: entries });
     });
     if (!ready || ready.type !== 'ready') {
-      console.warn('[byo] OPFS I/O worker did not come up:', ready && ready.message || ready);
       worker.terminate();
-      return false;
+      return opfsOff('the I/O worker did not come up' +
+        (ready && ready.message ? ': ' + ready.message : ' within 15 s'));
     }
     // addr is published so a harness (or DevTools) can read the control header live — state,
     // epoch, current request — which is the only way to tell "the engine is blocked waiting on a
@@ -466,9 +488,19 @@
     opfsRequested: opfsRequested,
     OPFS_DIR: OPFS_DIR,
     // Re-entry point from the game's options (not the boot-time wizard): change what is
-    // installed, delete everything, or run the opt-in deep (hash/contents) check.
+    // installed, delete everything, or run the opt-in deep contents check (it re-reads every
+    // byte and compares the length -- it computes no hash).
+    //
+    // setFlow's return is checked here for the same reason every other call site checks it: a
+    // GXByoSteps without MANAGE (version skew between files that ship together) leaves the step
+    // list empty, and run() would then throw indexing steps[idx] with a half-built #gxw-root left
+    // covering the canvas. Resolve like a cancelled flow instead, so the caller gets a result
+    // rather than an exception or a hung promise.
     openManage: function () {
-      window.GXByoWizard.setFlow('manage');
+      if (!window.GXByoWizard.setFlow('manage')) {
+        console.error('[byo] openManage: setFlow(\'manage\') failed (GXByoSteps.MANAGE missing?)');
+        return Promise.resolve({ action: 'cancelled' });
+      }
       return window.GXByoWizard.run({ mode: 'manage' });
     }
   };

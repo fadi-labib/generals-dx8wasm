@@ -114,10 +114,17 @@ const r = await page.evaluate(async () => {
   out.adoptedGroups = adopted ? adopted.files.map(f => f.group) : [];
   out.adoptedVerifies = adopted ? (await M.verify(dir, adopted)).ok : false;
 
+  // The same two archives with NO .gx-complete: that is an INTERRUPTED import (the tab was
+  // closed after two archives were written), not a legacy install -- the pre-wizard build wrote
+  // the marker only after a successful import. Adopting it would synthesise a manifest from a
+  // half-copied tree, verify() would pass forever against those sizes, and the game would boot
+  // into missing assets with no repair ever offered.
+  await dir.removeEntry('.gx-complete');
+  out.adoptNoMarker = await M.adopt(dir);
+
   // An empty directory has nothing to adopt.
   await dir.removeEntry('INIZH.big');
   await dir.removeEntry('MapsZH.big');
-  await dir.removeEntry('.gx-complete');
   await dir.removeEntry(M.NAME).catch(() => {});
   out.adoptEmpty = await M.adopt(dir);
 
@@ -144,6 +151,8 @@ check(r.adoptedNoMarker, 'adopt() excludes the .gx-complete marker from files');
 check(r.adoptedGroups.indexOf('core') >= 0 && r.adoptedGroups.indexOf('ingame') >= 0,
   'adopt() assigns each archive its group');
 check(r.adoptedVerifies, 'an adopted manifest verifies clean against the same directory');
+check(r.adoptNoMarker === null,
+  'adopt() returns null for archives WITHOUT .gx-complete — an interrupted import is not a legacy install');
 check(r.adoptEmpty === null, 'adopt() returns null when there is nothing installed');
 
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: byo-manifest — ${failures.length} failing check(s)`);

@@ -80,10 +80,25 @@
 
   // A pre-wizard install has files and a .gx-complete marker but no manifest. Synthesise one
   // from what is actually on disk and mark it inferred: those sizes become the baseline from
-  // then on, and nobody is re-imported merely for upgrading. Dotfiles are skipped -- the marker
-  // is not an asset, and adopting it would make every later verify() fail once it is removed.
+  // then on, and nobody is re-imported merely for upgrading. Dotfiles are skipped from the file
+  // list -- the marker is not an asset, and adopting it would make every later verify() fail once
+  // it is removed.
+  //
+  // The .gx-complete marker is REQUIRED, and its absence returns null. That is the whole
+  // difference between the two states this function has to tell apart, because both look like
+  // "OPFS holds some .big files and no manifest":
+  //   * a pre-wizard install -- the old build wrote .gx-complete only after a successful import;
+  //   * an INTERRUPTED import -- the player closed the tab after two archives were written, and
+  //     neither the marker nor (in the wizard build) the manifest was ever written.
+  // Adopting the second would synthesise a manifest from a half-copied tree, verify() would then
+  // pass forever against those sizes, and the game would boot into missing assets with no repair
+  // ever offered -- exactly the oracle-that-passes-for-the-wrong-reason the manifest exists to
+  // kill. A marker-less, manifest-less tree is therefore treated as a fresh install.
   async function adopt(assetDir) {
     var G = window.GXByoGroups, files = [];
+
+    try { await assetDir.getFileHandle('.gx-complete', { create: false }); }
+    catch (e) { return null; }
 
     async function walk(dir, prefix) {
       for await (var entry of dir.values()) {

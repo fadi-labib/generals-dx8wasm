@@ -43,6 +43,12 @@ const r = await page.evaluate(async () => {
   for (const n of ['Textures.big', 'W3D.big', 'Terrain.big', 'maps.big'])
     await put(sub, n, 2000);
 
+  // Loose Data/Scripts: kilobytes, copied unconditionally, and NOT part of the archive list --
+  // which is what makes the scripts-only repair below a real case rather than a contrived one.
+  const scripts = await (await fake.getDirectoryHandle('Data', { create: true }))
+    .getDirectoryHandle('Scripts', { create: true });
+  await put(scripts, 'SkirmishScripts.scb', 500);
+
   const listStored = async () => {
     const dir = await window.GXByo.getAssetDir(true);
     const names = [];
@@ -73,7 +79,35 @@ const r = await page.evaluate(async () => {
   });
   const storedAfter = await listStored();
 
+  // Repair whose damaged entries are ONLY loose Data/Scripts files. `wanted` holds archives, so
+  // it filters to empty -- and ingest used to throw "No game files found here" against a folder
+  // that is perfectly fine, leaving a full re-import as the only way out. The scripts pass must
+  // still run and the manifest must still be written.
+  let scriptsOnlyError = null, scriptsOnlyMan = null;
+  try {
+    scriptsOnlyMan = await window.GXByo.ingest(fake, {
+      selection: { music: false, speech: false },
+      skirmishOnly: true,
+      only: ['SkirmishScripts.scb'],
+      onStatus: () => {}, onProgress: () => {}
+    });
+  } catch (e) { scriptsOnlyError = String(e.message || e); }
+
+  // ...but a genuinely wrong folder still fails loudly, on both paths.
+  const bare = await root.getDirectoryHandle('bare-folder', { create: true });
+  let wrongFolderError = null, wrongFolderRepairError = null;
+  try {
+    await window.GXByo.ingest(bare, { selection: {}, onStatus: () => {}, onProgress: () => {} });
+  } catch (e) { wrongFolderError = String(e.message || e); }
+  try {
+    await window.GXByo.ingest(bare, { selection: {}, only: ['INIZH.big'],
+      onStatus: () => {}, onProgress: () => {} });
+  } catch (e) { wrongFolderRepairError = String(e.message || e); }
+
   return {
+    scriptsOnlyError,
+    scriptsOnlyFiles: scriptsOnlyMan ? scriptsOnlyMan.files.map(f => f.path) : [],
+    wrongFolderError, wrongFolderRepairError,
     stored, manFiles: man.files.map(f => f.name), skirmishOnly: man.skirmishOnly,
     manifestOnDisk: !!reread, verdictOk: verdict.ok,
     progressMonotonic: progress.every((v, i) => i === 0 || v >= progress[i - 1]),
@@ -96,6 +130,16 @@ check(r.storedAfter.includes('SpeechZH.big'), 'repair imports the requested arch
 check(!r.storedAfter.includes('SpeechEnglishZH.big'), 'repair imports ONLY the requested archive');
 check(r.repairedFiles.includes('INIZH.big') && r.repairedFiles.includes('SpeechZH.big'),
   'repair merges into the existing manifest rather than replacing it');
+check(r.scriptsOnlyError === null,
+  'a repair of ONLY Data/Scripts files does not throw "no game files found" (I4)');
+check(r.scriptsOnlyFiles.includes('Data/Scripts/SkirmishScripts.scb'),
+  'the scripts-only repair still copies the loose scripts and writes the manifest (I4)');
+check(r.scriptsOnlyFiles.includes('INIZH.big'),
+  'the scripts-only repair merges into the manifest instead of dropping the archives');
+check(/No game files found/.test(r.wrongFolderError || ''),
+  'a genuinely wrong folder still fails on a first run');
+check(/No game files found/.test(r.wrongFolderRepairError || ''),
+  'a genuinely wrong folder still fails on a repair too — the error moved, it did not go away');
 
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: byo ingest — ${failures.length} failing check(s)`);
 await browser.close(); srv.close();
