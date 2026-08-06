@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Unit test for web/byo-manifest.js. Uses a real OPFS directory as the asset dir — no engine,
+// no game data. verify() is the load-bearing part: it must catch a missing file and a TRUNCATED
+// one, because those are the two failures OPFS actually produces (eviction, interrupted write).
+//
+// Usage: node web-runtime/byo-manifest-test.mjs
+import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
+const PORT = Number(process.env.PORT || 8172);
+const groups = readFileSync(join(repo, 'web', 'byo-groups.js'), 'utf8');
+const manifest = readFileSync(join(repo, 'web', 'byo-manifest.js'), 'utf8');
+
+const srv = createServer((q, s) => {
+  s.writeHead(200, { 'Content-Type': 'text/html' });
+  s.end(`<!doctype html><script>${groups}</script><script>${manifest}</script>`);
+});
+await new Promise(r => srv.listen(PORT, '127.0.0.1', r));
+
+const browser = await chromium.launch({ headless: true });
+const page = await browser.newPage();
+await page.goto(`http://127.0.0.1:${PORT}/`);
+
+const failures = [];
+const check = (ok, msg) => { console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${msg}`); if (!ok) failures.push(msg); };
+
+const r = await page.evaluate(async () => {
+  const M = window.GXByoManifest;
+  const root = await navigator.storage.getDirectory();
+  const dir = await root.getDirectoryHandle('gx-assets', { create: true });
+
+  async function put(name, bytes) {
+    const fh = await dir.getFileHandle(name, { create: true });
+    const w = await fh.createWritable();
+    await w.write(new Uint8Array(bytes));
+    await w.close();
+  }
+
+  await put('INIZH.big', 100);
+  await put('MapsZH.big', 200);
+  await put('SpeechEnglishZH.big', 300);
+
+  const man = {
+    schema: 1, createdAt: '2026-08-06T00:00:00Z',
+    selection: { music: false, speech: true },
+    skirmishOnly: false,
+    files: [
+      { name: 'INIZH.big', path: 'INIZH.big', size: 100, group: 'core' },
+      { name: 'MapsZH.big', path: 'MapsZH.big', size: 200, group: 'ingame' },
+      { name: 'SpeechEnglishZH.big', path: 'SpeechEnglishZH.big', size: 300, group: 'speech' },
+    ]
+  };
+
+  const out = {};
+  await M.write(dir, man);
+  out.roundTrip = JSON.stringify(await M.read(dir)) === JSON.stringify(man);
+  out.clean = await M.verify(dir, man);
+
+  // Truncate the speech archive: present, but short. This is the interrupted-write case.
+  await put('SpeechEnglishZH.big', 10);
+  out.truncated = await M.verify(dir, man);
+
+  // Remove it entirely: the eviction case, optional group only.
+  await dir.removeEntry('SpeechEnglishZH.big');
+  out.missingOptional = await M.verify(dir, man);
+
+  // Remove a required archive.
+  await dir.removeEntry('MapsZH.big');
+  out.missingRequired = await M.verify(dir, man);
+
+  // Absent manifest reads as null rather than throwing.
+  await dir.removeEntry(M.NAME);
+  out.readsNull = (await M.read(dir)) === null;
+
+  return out;
+});
+
+check(r.roundTrip, 'write then read returns the same manifest');
+check(r.clean.ok === true, 'a matching install verifies ok');
+check(r.clean.missing.length === 0 && r.clean.short.length === 0, 'a matching install reports nothing wrong');
+check(r.truncated.ok === false, 'a truncated file fails verification');
+check(r.truncated.short.length === 1 && r.truncated.short[0].name === 'SpeechEnglishZH.big',
+  'the truncated file is named, with want and got');
+check(r.truncated.requiredAffected === false, 'a truncated OPTIONAL group does not flag requiredAffected');
+check(r.missingOptional.missing.indexOf('SpeechEnglishZH.big') >= 0, 'a missing file is reported');
+check(r.missingOptional.groups.indexOf('speech') >= 0, 'the affected group is reported');
+check(r.missingRequired.requiredAffected === true, 'a missing REQUIRED archive flags requiredAffected');
+check(r.readsNull, 'read() returns null when there is no manifest');
+
+console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: byo-manifest — ${failures.length} failing check(s)`);
+await browser.close(); srv.close();
+process.exit(failures.length ? 1 : 0);
