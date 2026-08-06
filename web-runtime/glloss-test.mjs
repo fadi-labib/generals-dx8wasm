@@ -14,9 +14,12 @@
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ENG = '/home/fla/projects/personal/generals-dx8wasm';
+// Repo root, resolved from this file -- never a hardcoded absolute path.
+// See docs/RESULTS-2026-08-06-hardcoded-paths.md.
+const ENG = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 8160);
 const BOOT = Number(process.env.BOOT || 60000);   // must be rendering before we can lose it
 

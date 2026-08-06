@@ -78,12 +78,15 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { writeFileSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { withSession } from '../scripts/cdp-session.mjs';
 import { reduce } from '../../dx8wasm/web-runtime/otel/ndjson-to-otel.mjs';
 
-const ENG = '/home/fla/projects/personal/generals-dx8wasm';
+// Repo root, resolved from this file -- never a hardcoded absolute path.
+// See docs/RESULTS-2026-08-06-hardcoded-paths.md.
+const ENG = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BUILD_DIR = process.env.GX_BUILD_DIR || 'build/wasm-engine-release';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

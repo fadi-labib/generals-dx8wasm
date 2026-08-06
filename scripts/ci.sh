@@ -39,6 +39,41 @@ missing=$(git ls-files -- scripts web web-runtime web-mp | grep -E '\.(mjs|js)$'
 [ -z "$missing" ] || { echo "  FAIL: missing SPDX header:"; echo "$missing"; exit 1; }
 echo "  ok"
 
+echo "== no hardcoded absolute paths =="
+# Every harness must resolve paths from its own location. Fifteen of them once pinned an absolute
+# home-directory path -- six in the CI_HEAVY list below -- and none could start on any other
+# checkout: `cwd: ENG` spawned into a directory that existed on exactly one machine. Nothing else in
+# this file catches that. The SPDX, author and submodule gates all pass straight over a wrong
+# absolute path, and so does `node --check`; only EXECUTING the gate somewhere else reveals it, and
+# these are the gates that get executed least. See docs/RESULTS-2026-08-06-hardcoded-paths.md.
+#
+# The bracket in `[/]` is not decoration: it makes the pattern match a real home path while this
+# line itself does NOT contain that literal substring, so the check does not flag its own source.
+# Written the obvious way, it failed on first run pointing at itself. /Users is the macOS spelling.
+# Same `git ls-files` reasoning as the SPDX check above: tracked files, not a walk into build output.
+hardcoded=$(git ls-files -- scripts web web-runtime web-mp | grep -E '\.(mjs|js|sh)$' |
+  { xargs -r grep -nE '/home[/]|/Users[/]' || true; })
+[ -z "$hardcoded" ] || {
+  echo "  FAIL: hardcoded absolute path -- resolve it from the module instead:"
+  echo "        const ENG = join(dirname(fileURLToPath(import.meta.url)), '..')"
+  echo "$hardcoded"; exit 1; }
+echo "  ok"
+
+echo "== harness dependencies =="
+# web-runtime/node_modules/ is gitignored and this script has no install step, so on a fresh checkout
+# the first Playwright gate below dies with ERR_MODULE_NOT_FOUND naming an innocent test file --
+# three gates in, because cdp-input-test.mjs is the only fast gate on raw CDP rather than Playwright
+# and passes with nothing installed. Fail here, with the command, rather than there with a stack
+# trace. The browsers are a SECOND install: package.json's ^1.48.0 currently locks to 1.62.1, which
+# wants a Chromium build an older ~/.cache/ms-playwright will not have. Playwright's own launch error
+# is explicit about that half, so this only guards the package half.
+if [ ! -d web-runtime/node_modules/playwright ]; then
+  echo "  FAIL: harness dependencies not installed. Run:"
+  echo "    (cd web-runtime && npm ci && npx playwright install chromium)"
+  exit 1
+fi
+echo "  ok"
+
 echo "== unit suites (no browser, no engine) =="
 node web-runtime/cdp-input-test.mjs
 

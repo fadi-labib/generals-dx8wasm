@@ -32,10 +32,17 @@
 // Usage:                 node web-runtime/byo-mount-test.mjs
 import { createServer } from 'node:http';
 import { createReadStream, statSync, existsSync } from 'node:fs';
-import { join, extname } from 'node:path';
+import { join, extname, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
-const DIST = process.env.DIST || '/home/fla/projects/personal/generals-dx8wasm/dist/GeneralsMD';
+// Resolved from this file, not hardcoded: the default used to be an absolute path from the
+// machine this test was written on, so the gate could only ever find a dist there. ci.sh runs
+// it with no DIST set, so on every other checkout it exited 1 before launching a browser --
+// the same "an ungated test is a test that rots" failure the ci.sh comment above it describes.
+// byo-boot-test and byo-packaging-test already resolve it this way; match them.
+const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
+const DIST = process.env.DIST || join(repo, 'dist', 'GeneralsMD');
 const PORT = Number(process.env.PORT || 8137);
 const MARKER = '.gx-complete';
 

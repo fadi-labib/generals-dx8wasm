@@ -6,10 +6,16 @@
 // "Failed avformat_open_input" error.
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ENG = '/home/fla/projects/personal/generals-dx8wasm';
+// Repo root, resolved from this file -- never a hardcoded absolute path.
+// See docs/RESULTS-2026-08-06-hardcoded-paths.md.
+const ENG = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 8127;
-const OUT = process.env.OUT || '/home/fla/.claude-dev/jobs/1a75cd54/tmp/vid';
+// /tmp, matching mp-2p.mjs and scratch-capture.mjs. The old default pointed into an agent
+// scratch dir (~/.claude-dev/jobs/<id>/), which existed for one run on one machine.
+const OUT = process.env.OUT || '/tmp/vid';
 const START = Number(process.env.START || 56000);   // first shot after asset load
 const SHOTS = Number(process.env.SHOTS || 12);
 const STEP = Number(process.env.STEP || 2500);

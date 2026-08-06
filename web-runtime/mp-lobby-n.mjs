@@ -47,8 +47,12 @@ import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { clickAt } from '../scripts/cdp-input.mjs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ENG = '/home/fla/projects/personal/generals-dx8wasm';
+// Repo root, resolved from this file -- never a hardcoded absolute path.
+// See docs/RESULTS-2026-08-06-hardcoded-paths.md.
+const ENG = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 8136);
 const N = Number(process.env.N || 3);
 const BUILD = process.env.GX_BUILD_DIR || 'build/shrunk-audio-only';

@@ -3,11 +3,17 @@
 // CLICKS='823,221,4000;x,y,wait' — canvas-relative coords (auto-scaled to backing).
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ENG = '/home/fla/projects/personal/generals-dx8wasm';
+// Repo root, resolved from this file -- never a hardcoded absolute path.
+// See docs/RESULTS-2026-08-06-hardcoded-paths.md.
+const ENG = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 8124;
 const BOOT = Number(process.env.BOOT || 50000);
-const OUT = process.env.OUT || '/home/fla/.claude-dev/jobs/1a75cd54/tmp/mpnav';
+// /tmp, matching mp-2p.mjs and scratch-capture.mjs. The old default pointed into an agent
+// scratch dir (~/.claude-dev/jobs/<id>/), which existed for one run on one machine.
+const OUT = process.env.OUT || '/tmp/mpnav';
 const CLICKS = (process.env.CLICKS || '').split(';').filter(Boolean);
 
 const srv = spawn('node', ['scripts/serve-game.mjs'], { cwd: ENG, env: { ...process.env, PORT: String(PORT) }, stdio: 'ignore' });

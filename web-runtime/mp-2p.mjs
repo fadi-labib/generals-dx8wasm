@@ -4,8 +4,12 @@
 // (in-game LAN discovery over gxNet broadcast). Screenshots both.
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ENG = '/home/fla/projects/personal/generals-dx8wasm';
+// Repo root, resolved from this file -- never a hardcoded absolute path.
+// See docs/RESULTS-2026-08-06-hardcoded-paths.md.
+const ENG = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 8125;
 const BOOT = Number(process.env.BOOT || 52000);
 const OUT = process.env.OUT || '/tmp/mp2p';

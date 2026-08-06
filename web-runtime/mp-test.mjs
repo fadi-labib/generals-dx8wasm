@@ -7,9 +7,12 @@
 //     for the wasm heap, so this exercises the exact byte path the engine will use.
 import { createServer } from 'node:http';
 import { statSync, createReadStream } from 'node:fs';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-const WEBMP = '/home/fla/projects/personal/generals-dx8wasm/web-mp';
+// Resolved from this file -- never a hardcoded absolute path.
+// See docs/RESULTS-2026-08-06-hardcoded-paths.md.
+const WEBMP = join(dirname(fileURLToPath(import.meta.url)), '..', 'web-mp');
 const PAGE = `<!doctype html><meta charset=utf-8><title>mp-test</title>
 <script src="/mp/netbridge.js"></script><script src="/mp/signaling.js"></script><script src="/mp/lobby.js"></script>
 <script>

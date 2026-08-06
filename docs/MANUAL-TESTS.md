@@ -37,14 +37,24 @@ cloudflared tunnel --url http://127.0.0.1:8195     # prints an https://… URL
 
 **Either way, serve on all interfaces** (the default bind is loopback-only):
 ```bash
-cd ~/projects/personal/generals-dx8wasm
+cd ~/projects/personal/generals/generals-dx8wasm
 GX_BUILD_DIR=build/shrunk-audio-only PORT=8195 HOST=0.0.0.0 node scripts/serve-game.mjs
 ```
 
 Sanity check *before* blaming the game — on the phone's browser console:
 ```js
-crossOriginIsolated   // must be true. false => stop, fix the context, nothing else will work
+crossOriginIsolated            // must be true. false => stop, fix the context, nothing else works
+navigator.serviceWorker.controller   // must be non-null FIRST -- see below
 ```
+
+**Read `crossOriginIsolated` only once the service worker is in control.** On a header-less host the
+isolation comes *from* `coi-serviceworker.js`, which cannot apply to the load that registers it: the
+first visit is genuinely **not** isolated, the worker registers, calls `location.reload()`, and the
+*second* load is isolated. So `crossOriginIsolated === false` immediately after **Clear site data**
+— which unregisters the worker — is the expected transient, not a failure. Check
+`navigator.serviceWorker.controller !== null` first; if it is null, you are on the pre-reload load
+and the isolation flag means nothing yet. Only a `false` that persists *after* the worker is
+controlling is the "stop, nothing else will work" case.
 
 ---
 
@@ -56,7 +66,7 @@ them is how "mobile is blocked" became folklore. Closes the platform half of `OP
 
 Build a menu-only bundle (no in-game data, no speech — small download, tiny footprint):
 ```bash
-cd ~/projects/personal/generals-dx8wasm
+cd ~/projects/personal/generals/generals-dx8wasm
 D="$HOME/Desktop/Command and Conquer Generals Zero Hour/Command and Conquer Generals Zero Hour"
 GENERALS_DATA="$D" IN_GAME=0 SPEECH=0 GX_OUT_DIR=build/menu-only bash scripts/pack-assets.sh
 du -sh build/menu-only/GeneralsMD/assets.data      # note the size
@@ -204,7 +214,18 @@ right, which only eyes can judge.
 folder to a web page. No harness can judge that.
 
 Clear the site's storage first (DevTools → Application → Storage → Clear site data), then load the
-BYO build and go through it.
+BYO build and go through it. `cd dist && python3 -m http.server 8200` is enough — `localhost` is a
+secure context, so `coi-serviceworker.js` registers and supplies the isolation. **Expect the page to
+reload itself once on that first load** (that is the worker taking control) and expect
+`crossOriginIsolated` to read `false` until it does — see the secure-context trap above before
+concluding anything from it.
+
+Two console checks worth more than "it looked fine":
+```js
+crossOriginIsolated   // true, once navigator.serviceWorker.controller is non-null
+window.__gxOpfs       // {on:true, sync:N, …}  or  {on:false, reason:'…'} -- the downgrade is
+                      // a downgrade, not a failure: the in-RAM mount still boots the game
+```
 
 - [ ] does step 1 tell you anything useful if it fails, or just stop you?
 - [ ] are the sizes in step 3 believable against what you know your install to be?
@@ -222,7 +243,7 @@ BYO build and go through it.
 Not manual, but useful to have in one place. All are copy/paste:
 
 ```bash
-cd ~/projects/personal/generals-dx8wasm
+cd ~/projects/personal/generals/generals-dx8wasm
 # Full CI (must print ALL GREEN). Heavy: builds the engine and runs every gate.
 bash scripts/ci.sh
 

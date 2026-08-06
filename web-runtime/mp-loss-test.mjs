@@ -28,8 +28,14 @@
 // Usage: node web-runtime/mp-loss-test.mjs
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
+import { fileURLToPath } from 'node:url';
 
-const ENG = '/home/fla/projects/personal/generals-dx8wasm';
+// Repo root, resolved from this file -- never a hardcoded absolute path.
+// See docs/RESULTS-2026-08-06-hardcoded-paths.md.
+// Resolved via URL rather than path.join like its sibling harnesses, because `join` is already
+// taken in this file: line ~103 binds it to the JOINING PEER. Importing node:path's join here
+// is a redeclaration SyntaxError, not a shadow -- both are top-level consts.
+const ENG = fileURLToPath(new URL('..', import.meta.url));
 const PORT = Number(process.env.PORT || 8134);
 const PROBE_HANDLE = 777;
 const PROBE_PORT = 9999;

@@ -109,7 +109,7 @@ Note the three rows sharing 554,418 — a dialog's identity comes from what prec
 pixel. Layouts are retail data and are **not committed**; to recreate them:
 
 ```bash
-cd ~/projects/personal/generals-dx8wasm
+cd ~/projects/personal/generals/generals-dx8wasm
 D="$HOME/Desktop/Command and Conquer Generals Zero Hour/Command and Conquer Generals Zero Hour"
 python3 scripts/bigtool.py extract "$D/WindowZH.big" build/asset-work/wnd-all
 mkdir -p build/asset-work/wnd
@@ -203,7 +203,7 @@ But the flake was ~1-in-4, so a single pass is 75% likely even with the bug pres
 passes leave ~24%, and 10 would leave ~5.6%. For closure, run 10 — one failure means it survived:
 
 ```bash
-cd ~/projects/personal/generals-dx8wasm
+cd ~/projects/personal/generals/generals-dx8wasm
 GX_BUILD_DIR=build/shrunk-audio-only PORT=8192 node scripts/serve-game.mjs &
 sleep 5 && curl -sf -o /dev/null http://127.0.0.1:8192/ && echo server-up
 for i in $(seq 10); do CAPGPU=1 node web-runtime/options-roundtrip-test.mjs \

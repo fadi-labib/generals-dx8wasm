@@ -6,8 +6,12 @@
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
 import { writeFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ENG = process.env.ENG || '/home/fla/projects/personal/generals-dx8wasm';
+// Repo root, resolved from this file -- never a hardcoded absolute path.
+// See docs/RESULTS-2026-08-06-hardcoded-paths.md.
+const ENG = process.env.ENG || join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 8123;
 const WAIT = Number(process.env.WAIT || 45000);
 const OUT = process.env.OUT || '/tmp/gx-shot.png';

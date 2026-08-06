@@ -139,6 +139,11 @@ placeholder row). They cost nothing next to the ~4-minute boot they save.
   a second page behind the first reads and steps nothing — identical in the logs to a broken feature.
   Call `bringToFront()` on the page under test, and keep the other one open if it is holding
   something you need it to hold (e.g. an OPFS lock).
+- **`crossOriginIsolated` is false on the load that installs the COI service worker** (`HP-08`). The
+  isolation comes *from* `coi-serviceworker.js`, which cannot control its own registering navigation;
+  it reloads the page to take over. **Clear site data puts you back on exactly that load.** Gate the
+  check on `navigator.serviceWorker.controller !== null`; only a `false` that persists after the
+  worker controls the page is the real "stop, nothing works" signal.
 - **Two Playwright contexts are two storage partitions.** A "second tab" in a fresh context gets its
   own empty OPFS, acquires the sync handle happily, and proves nothing about locking. Two pages in
   **one** context; a persistent profile if the data must survive the run.
@@ -160,6 +165,24 @@ placeholder row). They cost nothing next to the ~4-minute boot they save.
   in a separate invocation.
 - **A long run launched in the background notifies the controller, not the agent that spawned it.**
   Foreground it, or poll with bounded waits.
+- **Never hardcode an absolute path in a harness.** Fifteen of them pinned
+  `/home/fla/projects/personal/generals-dx8wasm`, six in the `CI_HEAVY=1` list, and none could start
+  on any other checkout (`HP-05`). Resolve from the module:
+  `const ENG = join(dirname(fileURLToPath(import.meta.url)), '..')`. SPDX, author, submodule and
+  syntax checks all pass straight over a wrong absolute path — **only running it elsewhere finds it**,
+  and these are the gates that run least. Scratch defaults are the same trap one step worse: two
+  harnesses defaulted `OUT` into `~/.claude-dev/jobs/<id>/tmp/`, an agent scratch dir that was already
+  gone on the machine that wrote it (`HP-06`). Use `/tmp/<name>`, as `mp-2p` and `scratch-capture` do.
+- **The harness suite has an install step, and it is two installs.**
+  `cd web-runtime && npm ci && npx playwright install chromium chromium-headless-shell`.
+  `node_modules/` is gitignored, so without it the fast path dies *three gates in* with
+  `ERR_MODULE_NOT_FOUND` naming an innocent file — `cdp-input-test.mjs` passes first because it is the
+  only fast gate on raw CDP rather than Playwright (`HP-01`). The lockfile floated `^1.48.0` → 1.62.1,
+  which needs Chromium **1234**; an older cache produces a second, different failure after `npm ci`
+  succeeds (`HP-02`).
+- **`opfs-worker-test.mjs`'s launch loop swallows every error** (`try { … } catch {}` over several
+  option sets). It will find *a* working browser config and pass while every other Playwright gate
+  fails identically, so an environment fault looks like a per-test bug (`HP-03`).
 
 ---
 
@@ -185,6 +208,16 @@ placeholder row). They cost nothing next to the ~4-minute boot they save.
   search scope inside the claim.
 - **Close ledger items in the same commit that fixes them.** `OPEN-ITEMS.md` drifted from the tree
   inside six hours the one time that didn't happen.
+- **Adding a test to `ci.sh` is not the same as making it runnable** (`HP-04`). `byo-mount-test` was
+  added to the heavy list precisely *because* "an ungated test is a test that rots" — with a `DIST`
+  default that resolved on one machine, and `ci.sh` passes no `DIST`. The gate existed and still
+  exercised nothing anywhere else. **Watch a newly gated test run from a clean checkout**, not from
+  the tree you wrote it in.
+- **`node --check` every file in a mechanical multi-file sweep.** A replacement correct in fourteen
+  files was a hard `SyntaxError` in the fifteenth: `mp-loss-test.mjs` already binds `join` at top
+  level to the *joining peer*, so importing `node:path`'s `join` is a redeclaration, not a shadow
+  (`HP-07`). Use `fileURLToPath(new URL('..', import.meta.url))` when the name is taken. Uncaught, it
+  would have surfaced only inside a GPU-only gate.
 - **A `Get*` stub that returns a plausible `0` is worse than one that fails loudly** (`DG-07`) — a `0`
   gets *restored* into real state, which blanked the entire UI at Detail=High.
 - **`grep -rLl` combines two contradictory flags and silently inverts the result** (`TV-10`, a GNU
@@ -208,6 +241,7 @@ placeholder row). They cost nothing next to the ~4-minute boot they save.
 | [`SESSION-RECORD-2026-08.md`](SESSION-RECORD-2026-08.md) | August's narrative, the D2 build sheet, menu coordinates, parked root causes |
 | [`MANUAL-TESTS.md`](MANUAL-TESTS.md) | the tests that need a human — phone, eyes, ears, a second player |
 | [`RESULTS-2026-07-31-telemetry-verification-program.md`](RESULTS-2026-07-31-telemetry-verification-program.md) | the 84-lesson library with stable IDs |
+| [`RESULTS-2026-08-06-hardcoded-paths.md`](RESULTS-2026-08-06-hardcoded-paths.md) | why the harness suite only ran on one machine; the install step; `HP-01`–`HP-08` |
 | [`INPUT-WALL-wasm.md`](INPUT-WALL-wasm.md) | what CDP can and cannot drive; both input defects in full |
 | [`TELEMETRY.md`](TELEMETRY.md) | getting numbers out of a wasm build; the clock trap |
 | [`ASSET-SIZE.md`](ASSET-SIZE.md) | the asset-size problem, and the memory measurements |

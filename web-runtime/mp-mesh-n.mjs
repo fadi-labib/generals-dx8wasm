@@ -30,8 +30,12 @@
 //        N=3 node web-runtime/mp-mesh-n.mjs
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ENG = '/home/fla/projects/personal/generals-dx8wasm';
+// Repo root, resolved from this file -- never a hardcoded absolute path.
+// See docs/RESULTS-2026-08-06-hardcoded-paths.md.
+const ENG = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 8133);
 const N = Number(process.env.N || 4);
 const PROBE_HANDLE = 777;      // synthetic socket handle, well clear of the engine's

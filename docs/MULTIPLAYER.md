@@ -148,7 +148,7 @@ Both harnesses live in this repo's `web-runtime/` and drive real headless
 Chromium (SwiftShader), so they need no visible window:
 
 ```bash
-cd ~/projects/personal/generals-dx8wasm/web-runtime
+cd ~/projects/personal/generals/generals-dx8wasm/web-runtime
 
 # Broker unit test (fast, no engine boot): subscribe/publish fan-out + 4KB payload.
 node broker-test.mjs                       # -> BROKER TEST: PASS

@@ -98,7 +98,7 @@ entire time the movie decoded (no page-main-thread stall).
 ## How to test (headless)
 
 ```bash
-cd ~/projects/personal/generals-dx8wasm/web-runtime
+cd ~/projects/personal/generals/generals-dx8wasm/web-runtime
 node video-test.mjs
 # boots with no -file so the logos/sizzle play, captures a burst of screenshots
 # across the movie window + every video/FFmpeg console line.
