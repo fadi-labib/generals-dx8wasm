@@ -1,6 +1,6 @@
 # BYO first-run onboarding wizard — design
 
-> **Status: design settled, awaiting review.** Six decisions (D1–D6) are recorded in §4; every
+> **Status: design settled, awaiting review.** Seven decisions (D1–D7) are recorded in §4; every
 > question that was open has been closed. One prerequisite task (D6, verify cinematics live) must
 > complete before the feature ships.
 
@@ -17,7 +17,9 @@ A first-run screen that:
 2. asks what they want — skirmish only, videos, sounds, …,
 3. shows what each choice costs in size,
 4. says plainly that this installs on their PC and does not use the internet,
-5. then boots the game normally.
+5. then boots the game normally,
+6. and, on every later boot, checks the installed data is still what it should be — re-running the
+   wizard if it is not.
 
 ## 2. Where we are starting from
 
@@ -79,6 +81,7 @@ single screen carrying presets plus a customise disclosure was proposed and reje
 | 5 | Review | Total, estimated time, destination, what is uploaded (nothing) — the gate before the multi-GB action |
 | 6 | Installing | Per-archive progress, current file, do-not-close warning; requests storage persistence here |
 | 7 | Ready | What was installed and where; `Play →` boots the engine |
+| R | Repair | Not part of the first run. Entered from the boot-time verifier (D7) when installed data has drifted: lists what is missing and offers repair, re-install, or — for optional groups only — play without |
 
 Presets, from §3:
 
@@ -168,6 +171,56 @@ corrected to say so.
 This is deliberately a gate, not a caveat: the whole point of showing a size number is that the
 player can trust it, and "2.65 GB, but 589 MB of it might not do anything" spends that trust.
 
+### D7 — A manifest and a boot-time verifier; repair before re-import
+
+**The problem with today's check.** `hasAssets()` tests for the presence of a single marker file,
+`.gx-complete`. If OPFS evicted archives under storage pressure, or an import died mid-write, or
+the player cleared some site data, that marker survives and the game boots into a broken world with
+no explanation. It is the marker-file version of the mistake this project has already documented:
+an oracle that passes for the wrong reason.
+
+**The manifest.** Written at the end of a successful import as `gx-assets/.gx-manifest.json`, and
+replacing `.gx-complete` as the installed-ness oracle:
+
+```json
+{
+  "schema": 1,
+  "createdAt": "2026-08-06T13:22:00Z",
+  "selection": { "preset": "full", "speech": true, "music": true, "cinematics": false },
+  "skirmishOnly": false,
+  "files": [ { "name": "INIZH.big", "path": "INIZH.big", "size": 18874368 } ]
+}
+```
+
+**The verifier.** Runs at boot, before mount. For every manifest entry it takes `getFile().size`
+from OPFS and compares. Metadata only — no reads, no hashing — so ~22 entries resolve in
+milliseconds and it can run on every boot without being noticeable. It catches the three failures
+that actually occur: file missing (eviction), size short (interrupted write), manifest absent.
+
+| Verdict | Action |
+|---|---|
+| Every entry present and the right size | Mount and boot |
+| Entries missing or short, **required** groups affected | Repair screen — repair, or full re-install |
+| Entries missing or short, **optional** groups only (speech, music, cinematics) | Repair screen, plus "play without them", which rewrites the manifest to match reality |
+| No manifest, or unparseable | Full wizard from step 0 |
+
+**Repair.** The `FileSystemDirectoryHandle` from step 2 is persisted in IndexedDB at import time
+(handles are structured-cloneable in Chromium). On drift, `queryPermission({mode:'read'})` decides:
+`granted` proceeds; `prompt` needs one click, because browsers require a user gesture to re-grant;
+`denied`, a missing handle, or a moved folder falls through to the full wizard. Repair re-imports
+only the damaged entries — "3 files missing, 240 MB to repair" rather than 2 GB.
+
+**Deep verification is opt-in.** Hashing 2 GB on every boot would add seconds to an otherwise
+instant load, to catch corruption OPFS does not realistically produce. "Verify game data" is a
+button in the Manage screen instead: full read-and-hash, on demand, when someone suspects
+something.
+
+**Migration trap for the plan.** Installs made by the current build have `.gx-complete` and no
+manifest. Treating "no manifest" as "not installed" would force every existing player through a
+2 GB re-import on the day this ships. On first boot after the upgrade, synthesise a manifest by
+walking what is already in OPFS and mark it `"inferred": true` — the sizes become the baseline
+from then on, and nobody is re-imported for upgrading.
+
 ## 5. Tradeoffs worth stating plainly
 
 **"Skirmish only" saves no disk.** Campaign maps live *inside* `MapsZH.big` and a `.big` cannot be
@@ -198,6 +251,13 @@ taking a dependency on the SDK's web assets.
 **A partial import degrades honestly already.** `mountToFS` walks whatever OPFS holds, so importing
 a subset works today — the engine simply finds fewer archives. What does *not* exist today is the
 player later wanting more; D2's "Manage game data" re-entry adds it.
+
+**The verifier trusts sizes, not contents.** D7's boot check is deliberately metadata-only, so it
+cannot detect a file that is the right length but wrong inside. That is the correct trade for a
+per-boot check — the failure modes OPFS actually produces are eviction and truncation, both of
+which show up in the size — but it means "verified" in this design means "present and the expected
+length", and the UI should not say more than that. The Manage screen's hash-based check is where a
+stronger claim can be made.
 
 ## 6. What this does not change
 
