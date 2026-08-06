@@ -317,5 +317,87 @@
     }
   };
 
-  window.GXByoSteps = { FIRST_RUN: [welcome, compat, folder, content, mode, review, install, ready] };
+  // Entered from the boot-time verifier when the installed data no longer matches the manifest.
+  // Repair beats re-import: one evicted 6 MB archive should not cost two gigabytes. It needs the
+  // folder handle saved at import time, and the browser may have downgraded its permission to
+  // 'prompt' -- which needs a click, so the re-grant happens inside the button handler and never
+  // speculatively at boot.
+  var repair = {
+    id: 'repair', title: 'Some game files are missing', hideBack: true, nextLabel: 'Repair',
+    onEnter: function (ctx) {
+      // ingest() writes manifest.selection/skirmishOnly from the CALL's options, merging only the
+      // files array. Seed from the manifest already on disk so a repair does not silently flip a
+      // skirmish-only player back to the full game.
+      ctx.skirmishOnly = !!(ctx.manifest && ctx.manifest.skirmishOnly);
+      ctx.selection = (ctx.manifest && ctx.manifest.selection) || ctx.selection;
+
+      ctx.handle = null; ctx.handlePerm = 'gone';
+      window.GXByoHandle.load().then(function (hnd) {
+        ctx.handle = hnd;
+        return hnd ? window.GXByoHandle.permission(hnd) : 'gone';
+      }).then(function (p) { ctx.handlePerm = p; ctx.refresh(); });
+    },
+    render: function (host, ctx) {
+      var v = ctx.verdict || { missing: [], short: [], groups: [], requiredAffected: false };
+      var damaged = v.missing.concat(v.short.map(function (s) { return s.name; }));
+
+      host.appendChild(h('p', P, 'Your installed game data is no longer complete. This usually ' +
+        'means the browser reclaimed storage space.'));
+
+      var list = h('ul', 'margin:0 0 16px;padding-left:20px');
+      damaged.slice(0, 8).forEach(function (n) { list.appendChild(h('li', 'margin:0 0 4px', n)); });
+      if (damaged.length > 8) list.appendChild(h('li', 'opacity:.7', (damaged.length - 8) + ' more'));
+      host.appendChild(list);
+
+      var canRepair = ctx.handle && ctx.handlePerm !== 'gone' && ctx.handlePerm !== 'denied';
+      if (canRepair) {
+        var btn = h('button', 'padding:10px 18px;border-radius:8px;border:0;background:#22c55e;' +
+          'color:#052e16;font-weight:600;cursor:pointer;margin-right:8px',
+          'Repair (' + damaged.length + ' file(s))');
+        btn.id = 'gxw-repair';
+        btn.onclick = function () {
+          ctx.repairOnly = damaged;
+          // requestPermission needs the user gesture we are inside right now.
+          var ready = ctx.handlePerm === 'granted'
+            ? Promise.resolve(true)
+            : window.GXByoHandle.request(ctx.handle);
+          ready.then(function (ok) {
+            if (!ok) { ctx.handlePerm = 'denied'; ctx.refresh(); return; }
+            ctx.dirHandle = ctx.handle;
+            ctx.goTo('install');
+          });
+        };
+        host.appendChild(btn);
+      } else {
+        host.appendChild(h('p', MUTED, 'The folder you installed from can no longer be reached, ' +
+          'so choose it again to reinstall.'));
+      }
+
+      var re = h('button', 'padding:10px 18px;border-radius:8px;border:1px solid #374151;' +
+        'background:transparent;color:#dfe6f2;cursor:pointer;margin-right:8px', 'Choose folder again');
+      re.id = 'gxw-reinstall';
+      re.onclick = function () {
+        ctx.mode = 'first-run';
+        window.GXByoWizard.setFlow('first-run');
+        ctx.goTo('folder');
+      };
+      host.appendChild(re);
+
+      // Only when nothing required is damaged: the game runs, just quieter or without movies.
+      // Offering this for a missing MapsZH.big would boot into a black world.
+      if (!v.requiredAffected) {
+        var pw = h('button', 'padding:10px 18px;border-radius:8px;border:1px solid #374151;' +
+          'background:transparent;color:#dfe6f2;cursor:pointer', 'Play without them');
+        pw.id = 'gxw-play-without';
+        pw.onclick = function () { ctx.finish({ action: 'played-without', damaged: damaged }); };
+        host.appendChild(pw);
+      }
+    },
+    canAdvance: function () { return false; }
+  };
+
+  window.GXByoSteps = {
+    FIRST_RUN: [welcome, compat, folder, content, mode, review, install, ready],
+    REPAIR: [repair, install, ready]
+  };
 })();
