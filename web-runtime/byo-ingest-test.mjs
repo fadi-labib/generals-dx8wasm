@@ -43,11 +43,25 @@ const r = await page.evaluate(async () => {
   for (const n of ['Textures.big', 'W3D.big', 'Terrain.big', 'maps.big'])
     await put(sub, n, 2000);
 
-  // Loose Data/Scripts: kilobytes, copied unconditionally, and NOT part of the archive list --
+  // Loose Data/<dir>: kilobytes, copied unconditionally, and NOT part of the archive list --
   // which is what makes the scripts-only repair below a real case rather than a contrived one.
-  const scripts = await (await fake.getDirectoryHandle('Data', { create: true }))
-    .getDirectoryHandle('Scripts', { create: true });
+  //
+  // Cursors and WaterPlane are here because their ABSENCE is invisible to every other check: the
+  // engine falls back to system cursors and to untextured water rather than failing, so a BYO
+  // install missing them passed every gate and simply looked wrong to a human. Reported from a
+  // real playthrough ("the pointer shapes are not matching the original"), which is precisely the
+  // class of defect this project keeps re-learning that headless testing cannot see.
+  const dataDir = await fake.getDirectoryHandle('Data', { create: true });
+  const scripts = await dataDir.getDirectoryHandle('Scripts', { create: true });
   await put(scripts, 'SkirmishScripts.scb', 500);
+  const cursors = await dataDir.getDirectoryHandle('Cursors', { create: true });
+  await put(cursors, 'SCCAttack.ani', 300);
+  await put(cursors, 'SCCEnter.ani', 320);
+  const water = await dataDir.getDirectoryHandle('WaterPlane', { create: true });
+  await put(water, 'wave256.tga', 640);
+  // Deliberately NOT imported: ~282 MB of Bink video for a path that does not reach the player.
+  const movies = await dataDir.getDirectoryHandle('Movies', { create: true });
+  await put(movies, 'intro.bik', 4096);
 
   const listStored = async () => {
     const dir = await window.GXByo.getAssetDir(true);
@@ -108,7 +122,8 @@ const r = await page.evaluate(async () => {
     scriptsOnlyError,
     scriptsOnlyFiles: scriptsOnlyMan ? scriptsOnlyMan.files.map(f => f.path) : [],
     wrongFolderError, wrongFolderRepairError,
-    stored, manFiles: man.files.map(f => f.name), skirmishOnly: man.skirmishOnly,
+    stored, manFiles: man.files.map(f => f.name), manPaths: man.files.map(f => f.path),
+    skirmishOnly: man.skirmishOnly,
     manifestOnDisk: !!reread, verdictOk: verdict.ok,
     progressMonotonic: progress.every((v, i) => i === 0 || v >= progress[i - 1]),
     progressEnds: progress.length ? progress[progress.length - 1] : -1,
@@ -124,6 +139,17 @@ check(!r.manFiles.includes('SpeechEnglishZH.big'), 'the manifest lists only what
 check(r.skirmishOnly === true, 'the manifest records the skirmish-only choice');
 check(r.manifestOnDisk, 'the manifest is written to OPFS, not just returned');
 check(r.verdictOk, 'the freshly written install verifies clean');
+// Loose Data/<dir> content. These three assertions exist because a real playthrough found the
+// cursors wrong while every automated gate was green: the engine falls back to system cursors
+// rather than failing, so "it booted" proved nothing about them.
+check(r.manPaths.includes('Data/Scripts/SkirmishScripts.scb'), 'loose Data/Scripts is imported');
+check(r.manPaths.includes('Data/Cursors/SCCAttack.ani') &&
+      r.manPaths.includes('Data/Cursors/SCCEnter.ani'),
+  'loose Data/Cursors is imported — without it the game silently uses system pointers');
+check(r.manPaths.includes('Data/WaterPlane/wave256.tga'),
+  'loose Data/WaterPlane is imported');
+check(!r.manPaths.some(p => /Data\/Movies\//.test(p)),
+  'Data/Movies is deliberately NOT imported (~282 MB of Bink for a path that does not play)');
 check(r.progressMonotonic, 'progress never goes backwards');
 check(r.progressEnds === 1, 'progress ends at exactly 1');
 check(r.storedAfter.includes('SpeechZH.big'), 'repair imports the requested archive');

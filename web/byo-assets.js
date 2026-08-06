@@ -104,18 +104,39 @@
         (written / GB).toFixed(2) + ' of ' + (total / GB).toFixed(2) + ' GB');
     }
 
-    // Loose Data\Scripts (the skirmish AI needs these) — kilobytes, always taken, best-effort.
-    try {
-      var data = await dirHandle.getDirectoryHandle('Data', { create: false });
-      var scripts = await data.getDirectoryHandle('Scripts', { create: false });
-      for await (var se of scripts.values()) {
-        if (se.kind !== 'file') continue;
-        status('Copying Data/Scripts/' + se.name);
-        var sf = await se.getFile();
-        await writeToOPFS(assetDir, 'Data/Scripts/' + se.name, sf);
-        entries.push({ name: se.name, path: 'Data/Scripts/' + se.name, size: sf.size, group: 'core' });
-      }
-    } catch (e) { /* optional */ }
+    // Loose Data\<dir> content that lives OUTSIDE the .big archives. Under a megabyte in total,
+    // so all of it is always taken, best-effort, per directory.
+    //
+    // Scripts    - the skirmish AI reads these.
+    // Cursors    - 52 .ani animated cursors. WITHOUT THEM THE GAME STILL RUNS, which is exactly
+    //              why this was missed: the engine's .ico/.cur decoder (engine f0f249d7d) falls
+    //              back to plain system cursors when it finds nothing, so a BYO install looked
+    //              fine in every headless gate and simply had the wrong pointers on screen.
+    //              Reported from a real playthrough, not caught here -- see
+    //              docs/CURSORS-AND-FONTS-wasm.md §2 for why the pointer matters.
+    // WaterPlane - 32 .tga water textures, same story: absent means wrong-looking water, not a
+    //              crash, so nothing automated would ever have noticed.
+    //
+    // Data/Movies and Data/English are deliberately NOT here. They are ~282 MB of Bink video, and
+    // cinematics do not reach the player at all yet (RESULTS-2026-08-06-byo-wizard-and-findings.md
+    // §2b). Importing a quarter of a gigabyte to feed a path known to be broken would be a poor
+    // trade; revisit when that bug is fixed.
+    var LOOSE_DATA_DIRS = ['Scripts', 'Cursors', 'WaterPlane'];
+    for (var li = 0; li < LOOSE_DATA_DIRS.length; li++) {
+      var sub = LOOSE_DATA_DIRS[li];
+      try {
+        var data = await dirHandle.getDirectoryHandle('Data', { create: false });
+        var loose = await data.getDirectoryHandle(sub, { create: false });
+        for await (var se of loose.values()) {
+          if (se.kind !== 'file') continue;
+          var rel = 'Data/' + sub + '/' + se.name;
+          status('Copying ' + rel);
+          var sf = await se.getFile();
+          await writeToOPFS(assetDir, rel, sf);
+          entries.push({ name: se.name, path: rel, size: sf.size, group: 'core' });
+        }
+      } catch (e) { /* this directory is optional; the others still get their turn */ }
+    }
 
     // Nothing at all was copied -- no archive matched and no loose script file existed either.
     // This is the only condition that genuinely means "there is no game data here", and it is
