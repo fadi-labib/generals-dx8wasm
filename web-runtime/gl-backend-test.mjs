@@ -96,6 +96,29 @@ await page.evaluate(() => window.GXGLBackend.__banner({ backend: 'opengl', vendo
 check(await page.evaluate(() => document.querySelectorAll('#gx-gl-hint').length) === 1,
   'calling it twice does not stack a second banner');
 
+// --- the banner must not eat clicks meant for the game -------------------------------------
+// This sits over a full-window canvas and the ENGINE'S OWN UI is drawn inside it, so an overlay
+// that accepts pointer events swallows gameplay clicks. It did: the first CI_HEAVY run to reach
+// the capture gates failed options-roundtrip-test because the banner covered the Options screen's
+// ACCEPT button. Asserted via elementFromPoint (what the browser would actually hit) rather than
+// by reading the style string, so it tests the behaviour and not the spelling.
+const hit = await page.evaluate(() => {
+  const canvas = document.createElement('div');
+  canvas.id = 'fake-canvas';
+  canvas.style.cssText = 'position:fixed;inset:0;z-index:1';
+  document.body.appendChild(canvas);
+  const el = document.getElementById('gx-gl-hint');
+  const r = el.getBoundingClientRect();
+  const mid = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  const btn = el.querySelector('button').getBoundingClientRect();
+  const onBtn = document.elementFromPoint(btn.left + btn.width / 2, btn.top + btn.height / 2);
+  return { overBanner: mid && mid.id, overButton: onBtn && onBtn.tagName };
+});
+check(hit.overBanner === 'fake-canvas',
+  'a click over the banner body reaches the game underneath, not the banner', hit.overBanner);
+check(hit.overButton === 'BUTTON',
+  'but the Dismiss button itself is still clickable', hit.overButton);
+
 await page.evaluate(() => document.querySelector('#gx-gl-hint button').click());
 check(await page.evaluate(() => !document.getElementById('gx-gl-hint')), 'Dismiss removes it');
 check(await page.evaluate(() => localStorage.getItem('gx-gl-hint-dismissed')) === '1',

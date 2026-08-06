@@ -70,10 +70,16 @@
     if (document.getElementById('gx-gl-hint')) return;
     var box = document.createElement('div');
     box.id = 'gx-gl-hint';
+    // pointer-events:none is LOAD-BEARING, not styling. This sits over a full-window game canvas,
+    // and the engine's own UI is drawn inside it -- so an overlay that accepts pointer events eats
+    // clicks meant for the game. It did exactly that: the first CI_HEAVY run to ever reach the
+    // capture gates failed on options-roundtrip-test because this box covered the Options screen's
+    // ACCEPT button, and the harness's click landed on the banner instead. Only the Dismiss button
+    // re-enables pointer events, below.
     box.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:70;max-width:760px;' +
       'margin:0 auto;padding:13px 15px;border-radius:10px;background:#3a2a12;border:1px solid #7a5a1e;' +
       'color:#e7e2d6;font:14px/1.55 system-ui,sans-serif;display:flex;gap:12px;align-items:flex-start;' +
-      'box-shadow:0 10px 30px rgba(0,0,0,.5)';
+      'box-shadow:0 10px 30px rgba(0,0,0,.5);pointer-events:none';
     box.innerHTML =
       '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#f0a23c" stroke-width="2" ' +
       'stroke-linecap="round" stroke-linejoin="round" style="flex:none;margin-top:2px">' +
@@ -87,8 +93,9 @@
       '<span style="color:#cbbb93">&rarr; Choose ANGLE graphics backend &rarr; Vulkan</span></div>';
     var x = document.createElement('button');
     x.textContent = 'Dismiss';
+    // The one element that must still be clickable -- see the pointer-events note above.
     x.style.cssText = 'flex:none;align-self:center;padding:7px 13px;border-radius:7px;cursor:pointer;' +
-      'border:1px solid #7a5a1e;background:transparent;color:#cbbb93;font:inherit';
+      'border:1px solid #7a5a1e;background:transparent;color:#cbbb93;font:inherit;pointer-events:auto';
     x.onclick = function () {
       try { localStorage.setItem(DISMISS_KEY, '1'); } catch (e) {}
       if (box.parentNode) box.parentNode.removeChild(box);
