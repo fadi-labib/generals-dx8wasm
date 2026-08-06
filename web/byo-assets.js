@@ -357,7 +357,17 @@
     }
 
     if (!manifest) {
-      window.GXByoWizard.setFlow('first-run');
+      // setFlow's return is checked: if GXByoSteps exists but is missing FIRST_RUN (version
+      // skew between files that should ship together), setFlow returns false, the wizard's step
+      // list stays empty, and run() would throw indexing steps[idx] with a half-built #gxw-root
+      // left covering the canvas. Fall back the same way the missing-GXByoSteps guard below does
+      // rather than call run() on a flow that failed to arm.
+      if (!window.GXByoWizard.setFlow('first-run')) {
+        console.error('[byo] setFlow(\'first-run\') failed (GXByoSteps.FIRST_RUN missing?) -- ' +
+          'falling back to a direct mount without the wizard.');
+        await mountToFS(Module);
+        return true;
+      }
       await window.GXByoWizard.run({ mode: 'first-run' });
       location.reload();
       return false;                       // never returns; the reload restarts boot
@@ -366,16 +376,33 @@
     var verdict = await window.GXByoManifest.verify(assetDir, manifest);
     if (!verdict.ok) {
       console.warn('[byo] install verification failed:', verdict);
-      window.GXByoWizard.setFlow('repair');
+      if (!window.GXByoWizard.setFlow('repair')) {
+        console.error('[byo] setFlow(\'repair\') failed (GXByoSteps.REPAIR missing?) -- ' +
+          'falling back to a direct mount without the wizard.');
+        await mountToFS(Module);
+        return true;
+      }
       var out = await window.GXByoWizard.run({ mode: 'repair', verdict: verdict, manifest: manifest });
-      if (out.action !== 'played-without') { location.reload(); return false; }
-      // Played without: drop the damaged entries so the next boot verifies clean instead of
-      // asking the same question forever.
-      var gone = {};
-      verdict.missing.concat(verdict.short.map(function (s) { return s.name; }))
-        .forEach(function (n) { gone[n] = true; });
-      manifest.files = manifest.files.filter(function (f) { return !gone[f.name]; });
-      await window.GXByoManifest.write(assetDir, manifest);
+      if (out.action === 'played-without') {
+        // Played without: drop the damaged entries so the next boot verifies clean instead of
+        // asking the same question forever. Filter by PATH, not name -- verify() itself keys off
+        // path (two entries can share a name at different paths, e.g. an archive and a
+        // same-named Data/Scripts file), and matching by name could drop an undamaged entry.
+        var gone = {};
+        verdict.missingPaths.concat(verdict.short.map(function (s) { return s.path; }))
+          .forEach(function (p) { gone[p] = true; });
+        manifest.files = manifest.files.filter(function (f) { return !gone[f.path]; });
+        await window.GXByoManifest.write(assetDir, manifest);
+      } else if (out.action === 'cancelled') {
+        // The wizard could not navigate anywhere useful (e.g. setFlow/goTo both failed inside
+        // it) and gave up rather than leave run() unresolved. Reloading here would just re-enter
+        // the same failing repair prompt forever, so proceed with whatever is on disk instead --
+        // released below via `return true`, not left held behind a reload that never helps.
+        console.warn('[byo] repair cancelled — proceeding with the damaged install rather than reload-looping');
+      } else {
+        location.reload();
+        return false;
+      }
     }
 
     // Per-player skirmish choice (D5). Module already exists here -- game-html.mjs emits this

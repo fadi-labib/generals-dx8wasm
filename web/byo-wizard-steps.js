@@ -282,7 +282,16 @@
         host.appendChild(h('p', 'margin:0 0 12px;color:#f87171', ctx.installError));
         var again = h('button', 'padding:10px 16px;border-radius:8px;border:1px solid #374151;' +
           'background:transparent;color:#dfe6f2;cursor:pointer', 'Start over');
-        again.onclick = function () { ctx.goTo('folder'); };
+        // A repair's step list is [repair, install, ready] -- it has no 'folder' step, so a plain
+        // goTo('folder') here fails silently (returns false, nothing re-renders) and run()'s
+        // promise never resolves, leaking the boot-time run dependency forever. Switch to the
+        // first-run flow (which does have 'folder') before navigating, and only navigate if both
+        // calls actually succeed; if either cannot, finish() so the caller is not left hanging.
+        again.onclick = function () {
+          var ok = window.GXByoWizard.setFlow('first-run');
+          if (ok) { ctx.mode = 'first-run'; ok = ctx.goTo('folder'); }
+          if (!ok) ctx.finish({ action: 'cancelled' });
+        };
         host.appendChild(again);
         return;
       }

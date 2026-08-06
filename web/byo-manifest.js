@@ -43,7 +43,13 @@
   }
 
   async function verify(assetDir, manifest) {
-    var missing = [], short = [], groups = {}, requiredAffected = false;
+    // missing/short are keyed by NAME for display (a repair screen lists file names), but a
+    // caller that needs to drop entries afterwards (played-without) must not match by name --
+    // two entries can share a name at different paths (an archive vs. a same-named
+    // Data/Scripts file), and sizeOf() above already keys off path, not name. missingPaths and
+    // short[].path carry the same information keyed correctly, additively, so nothing that
+    // already reads .missing or .short.name/.want/.got breaks.
+    var missing = [], missingPaths = [], short = [], groups = {}, requiredAffected = false;
     var G = window.GXByoGroups;
 
     for (var i = 0; i < manifest.files.length; i++) {
@@ -51,8 +57,8 @@
       try { got = await sizeOf(assetDir, f.path); }
       catch (e) { got = null; }
 
-      if (got === null) missing.push(f.name);
-      else if (got !== f.size) short.push({ name: f.name, want: f.size, got: got });
+      if (got === null) { missing.push(f.name); missingPaths.push(f.path); }
+      else if (got !== f.size) short.push({ name: f.name, path: f.path, want: f.size, got: got });
       else continue;
 
       var gid = f.group || G.groupOf(f.name);
@@ -64,7 +70,7 @@
 
     return {
       ok: missing.length === 0 && short.length === 0,
-      missing: missing, short: short,
+      missing: missing, missingPaths: missingPaths, short: short,
       groups: Object.keys(groups),
       requiredAffected: requiredAffected
     };
