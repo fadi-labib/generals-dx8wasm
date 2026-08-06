@@ -1,0 +1,217 @@
+# Harness traps — read this before writing another test
+
+Every entry here cost time in this repo. This is the guidance layer, extracted from four dated
+handovers so it stops being archaeology: the narrative of *when* each was learned is in
+[`SESSION-RECORD-2026-08.md`](SESSION-RECORD-2026-08.md) and the RESULTS files, and the full
+84-lesson library with stable IDs is
+[`RESULTS-2026-07-31-telemetry-verification-program.md`](RESULTS-2026-07-31-telemetry-verification-program.md).
+
+**The one-line version:** this project's characteristic failure is not a test that breaks, it is a
+test that **passes without touching the thing it names**. That has happened at least six times, three
+of them by passing. Assume your harness is one of them until an oracle says otherwise.
+
+---
+
+## 1. Oracle discipline
+
+**Prefer an oracle that IS the event over one that is a consequence of it.** Five oracles were tried
+for "a saved game was restored":
+
+| # | oracle | outcome |
+|---|---|---|
+| 1 | one `frame.logic` span > 400 ms | **wrong shape.** A restore is a *blocking load with no logic frames*, not one slow frame. 7199 spans, none over 51 ms. |
+| 2 | "the game must be paused" | **refuted by counters.** Source-backed and plausible (`QuitMenu.cpp` really calls `setGamePaused(TRUE)`); logic never stopped. |
+| 3 | a gap in span *arrival* | **defeated by batching.** Telemetry reaches the harness in batches via CDP console events. **It passed one run and failed the two before it** — as a gate it would have gone green and flaked later, which is worse than an honest failure. |
+| 4 | `Save/<map>.map` appears on disk | **works, but under-claims.** The engine writes that file for a plain map load too, so it cannot tell a restore from a reload into a fresh game. |
+| 5 | the `logic.frame` gauge steps **backwards** | **works and claims more.** Only a new/restored `TheGameLogic` resets it. Needed one engine field. |
+
+Three corollaries, each earned separately:
+
+- **It is not telemetry that lies, it is *timing* read out of telemetry.** #1–#3 all asked "when did a
+  record arrive" through a channel that batches. #5 asks "what does the record say", over the same
+  channel, and is trustworthy — batching delays arrival, it cannot alter contents. So **assert on
+  values, not on schedules**, and poll to a deadline because the value is late, not wrong.
+- **A working oracle can still be the wrong one.** #4 passes, is deterministic, and was correct about
+  everything it claimed — it just claimed less than the test's name implied. Ask what a passing
+  assertion would *fail* to catch.
+- **"Something changed" is not an oracle when the system writes to the same tree for other reasons.**
+  A match continuously records `/gxuser/Replays/00000000.rep`, so any change-detector in `/gxuser`
+  fires on the replay first. Name the artifact you expect.
+
+### Oracles that were measuring nothing
+
+- `lifecycle-test.mjs` v1 withheld the **page's** `requestAnimationFrame` and asserted "no catch-up
+  burst". The engine's loop runs on a **worker** and never uses the page's rAF, so the stall never
+  happened and the assertion passed across nothing.
+- `mp-lobby-n.mjs` v1 asserted "advanced > 150 logic frames after launch" as proof of being in a
+  match. **The shell runs a game world too** (ShellMapMD), so all three instances passed while every
+  one was still sitting in the ONLINE/NETWORK submenu. A screenshot caught it; the test could not.
+- The OPFS gate cannot assert on the game booting: **every failure path falls back to the in-RAM
+  mount, which boots identically**. It asserts `opfs.read.count > 0` and archives being zero bytes in
+  MEMFS instead.
+- D2 must not be gated on frame counts: `ReplaySimulation.cpp` calls `playbackFile()` then
+  `execute()` **without checking the return value**, so a *rejected* replay still ticks thousands of
+  logic frames with zero mismatches — a full green run with nothing replayed. Use
+  `replay.crc_compared`, which only the playback path can increment.
+
+**Check that a new gate can fail.** Both OPFS gates were verified by sabotage — corrupt the offset in
+the C++ test responder and the smoke fails; corrupt it in the worker and three worker assertions
+fail. A gate nobody has watched fail is not evidence. (This program found four separate assertions or
+guardrails that *could not* fail.)
+
+**A false negative is the expensive kind of test bug.** A false positive is self-limiting — someone
+eventually notices the claim is hollow. A false negative sends you to debug a healthy subsystem with
+your own broken instrument as the evidence. So **encode a harness's known failure modes into its
+error message**: D1's FAIL text says outright "if shot 6 shows a fresh game, the load worked and this
+oracle is what is broken."
+
+**A step screenshot is worth more than a better assertion.** Five PNGs, one per click, resolved in one
+look what three rounds of oracle-tuning could not (a still-open `QuitMenu`, a greyed-out LOAD GAME, a
+placeholder row). They cost nothing next to the ~4-minute boot they save.
+
+---
+
+## 2. Driving the UI
+
+- **Clicking the same pixel twice does not work, and the Generals shell does it constantly** —
+  submenus replace the list in place, so MULTIPLAYER and NETWORK are one pixel. The second click
+  highlights the button and never fires it. `clickAt` takes `approachFrom: [x, y]`, and the dwell
+  there is **wall clock and not small**. Measured with two instances at ~41 logic frames/s each:
+
+  | approach | result |
+  |---|---|
+  | one stray motion event, 1-frame settle | fails |
+  | full `moveTo` + 2-frame dwell (~33 ms) | fails |
+  | full `moveTo` + 12-frame dwell (~200 ms) | works with ONE instance, fails with two |
+  | full `moveTo` + 600 ms | fails |
+  | **full `moveTo` + 1200 ms** | **works** |
+
+  Both instances ran at full speed, so this is not frame starvation and frame counting cannot see it.
+  It is the one deliberate millisecond wait in `cdp-input.mjs`.
+- **SDL3's Emscripten backend binds pointer events only.** A hand-constructed `MouseEvent` is
+  invisible to the engine (`EW-18`); CDP's native dispatch produces both families, which is why the
+  mouse gate worked where the touch layer could not.
+- **The shell boots its menu hidden and reveals it after ~20 px of pointer *movement*.** A teleporting
+  synthetic pointer never wakes it, so the first click lands on a still-hidden button. `PRIME_VIA=motion`
+  is the default for this reason. A real user on a phone has no incidental motion either — that is a
+  UX defect, not just a harness one.
+- **Message-box coordinates are NOT `.wnd`-derivable.** `ExtendedMessageBox.cpp:77-159` resizes the
+  parent to fit the text, then `winSetPosition`s the parent *and each button* to runtime-computed
+  values, so `wnd-coords.mjs` numbers for `ButtonOk`/`ButtonYes` are wrong by construction. Avoid the
+  branches that need them, or derive geometry from that arithmetic.
+- Everything else is derivable: gadget coordinates come from the game's own `.wnd` layouts via
+  `scripts/wnd-coords.mjs`, not from screenshots, so a layout or canvas change fails calibration
+  loudly. Table in [`SESSION-RECORD-2026-08.md`](SESSION-RECORD-2026-08.md) §3.
+
+---
+
+## 3. Observability
+
+- **Engine `fprintf(stderr)` reaches nobody.** The main loop runs on a pthread (a Web Worker under
+  `PROXY_TO_PTHREAD`), and a page-attached CDP harness never sees it. Use
+  `dx8wasm_tel_log`/`_counter`/`_span`/`_gauge`, not another hand-rolled `MAIN_THREAD_EM_ASM`. This
+  cost three instrumentation passes that appeared to show "no code executing at all".
+- **A blocked engine thread stops flushing telemetry**, so a page can go completely silent —
+  indistinguishable from a deadlock — while working fine. **When the thing you are debugging can
+  block the reporter, put a reporter outside it.** `window.__gxOpfs.addr` exists for exactly this: it
+  publishes the OPFS control-block address so the live header can be read from a harness or DevTools,
+  which is what separated "waiting on a reply" from "never asked".
+- **A flooded telemetry ring invalidates every counter in its window**, not just the noisy one. The
+  ring is 1024 records; one record per OPFS read under-reported 2201 reads as 845 and 208.8 MiB as
+  50.5 MiB. Batch high-frequency counters, and **assert `tel.dropped` is absent** in any gate that
+  concludes something from an absence.
+- **The Release engine emits ~4 log lines.** When observability is the bottleneck, fix it first:
+  hardlink the bundle next to the **Debug** engine (`build/wasm-engine`), which logs asserts verbatim.
+  Reasoning from source instead produced a confident, testable, wrong root cause.
+- **`DEBUG_CRASH` compiles out of Release** (`EI-03`), so a silent black world with a live HUD and an
+  advancing clock means "the map did not load", with no error to find.
+
+---
+
+## 4. Environment and plumbing
+
+- **Headless Chrome cannot hide a tab.** `bringToFront()` on a second page leaves the first at
+  `visibilityState: 'visible'` with rAF firing ~60/s, and `Page.setWebLifecycleState {state:'frozen'}`
+  returns OK while changing nothing (121 rAF callbacks in the 2 s after "freezing"). Test
+  backgrounding by starving the loop (CDP CPU throttling), or hand it to a human
+  ([`MANUAL-TESTS.md`](MANUAL-TESTS.md) T4).
+- **But a background tab *does* throttle the engine.** The frame loop runs on the **worker's** rAF, so
+  a second page behind the first reads and steps nothing — identical in the logs to a broken feature.
+  Call `bringToFront()` on the page under test, and keep the other one open if it is holding
+  something you need it to hold (e.g. an OPFS lock).
+- **Two Playwright contexts are two storage partitions.** A "second tab" in a fresh context gets its
+  own empty OPFS, acquires the sync handle happily, and proves nothing about locking. Two pages in
+  **one** context; a persistent profile if the data must survive the run.
+- **A CDP-injected `Module.preRun` hook is silently orphaned** if the page later does
+  `var Module = {…}` — the object is replaced wholesale, no error, just an absent side effect
+  (`TV-19`). Wait for the real `Module`, identified by its `arguments` array.
+- **Never benchmark download memory over localhost.** Delivery outruns the JS reader, Chrome buffers
+  ~1.25 GiB in the network service, and the effect disappears into it. Throttle, and add a
+  keeps-nothing control run ([`ASSET-SIZE.md`](ASSET-SIZE.md)).
+- **A bare `curl -sf` readiness poll trusts any listener**, including a stale one from a previous run
+  on the same port. Check the PID you spawned *first* — a squatter answers instantly, before your own
+  child has finished failing to bind. (This is why the heavy CI path had never truly run end to end.)
+- **Harness children outlive their parent.** Node's `spawn` sets no `PR_SET_PDEATHSIG`, so a killed
+  harness leaves `serve-game.mjs` and headless Chrome reparented to init and still listening; ~7 GB of
+  `/tmp/cdpsess-*` profiles was reclaimed in one day. PPID 1 means orphan; a live parent chain means
+  someone is using it.
+- **`pkill -f <pattern>` matches the shell running it** and has killed the session three times
+  (exit 144). Kill by port (`ss -ltnp | grep :8192`) or resolve PIDs, print them, then kill by number
+  in a separate invocation.
+- **A long run launched in the background notifies the controller, not the agent that spawned it.**
+  Foreground it, or poll with bounded waits.
+
+---
+
+## 5. Repo and process
+
+- **`GH_TOKEN` overrides the keyring** and points at a work account, so personal pushes fail as
+  `Permission denied` or — worse, because it reads as a missing repo — `Repository not found`. Prefix
+  remote operations with `env -u GH_TOKEN`. Everything here is the **`fadi-labib`** account.
+- **Push the submodule before its parent**, or the parent's pointer names a commit nobody can fetch.
+  Order: engine → game → SDK. `ci.sh` guards a *dirty* submodule, not a *forgotten push*.
+- **"It compiled" is not evidence it shipped.** Assert the change reached the artifact:
+  `grep gxTelemetry build/wasm-engine-release/GeneralsMD/*.js`, `strings -a … | grep opfs.read.count`.
+  And after any engine rebuild, re-`ln -f` the `.js`/`.wasm` into `build/shrunk-audio-only` or the
+  harnesses keep testing the old binary.
+- **The platform seam is generated.** `engine/GeneralsX/cmake/dx8.cmake` emits
+  `dx8wasm_platform_seam.cpp`; `dx8wasm/runtime/platform/platform_sdl3.cpp` is **not** compiled. Patch
+  the generator.
+- **An A/B across two build directories varies more than you think.** "Shrunk vs original" initially
+  compared a Release engine with new assets against a **Debug** engine with old ones. Hardlink the
+  reference bundle beside the *same* engine and diff the engine hashes first.
+- **A negative result is only as broad as the search that produced it.** "A filesystem-wide search
+  finds no `*.big`" parked a whole tier; the archives were on the Desktop the whole time. Record the
+  search scope inside the claim.
+- **Close ledger items in the same commit that fixes them.** `OPEN-ITEMS.md` drifted from the tree
+  inside six hours the one time that didn't happen.
+- **A `Get*` stub that returns a plausible `0` is worse than one that fails loudly** (`DG-07`) — a `0`
+  gets *restored* into real state, which blanked the entire UI at Detail=High.
+- **`grep -rLl` combines two contradictory flags and silently inverts the result** (`TV-10`, a GNU
+  grep hazard). Use a bare `-rL`. Relatedly, prefer `git ls-files` over a recursive walk when the rule
+  is about *tracked* files — a walk descends into gitignored build output.
+- **`ffmpeg` consumes stdin** and swallows the file list inside a `while read` loop; always
+  `ffmpeg -nostdin`. **Backticks inside `web/game-html.mjs`** terminate the page template literal.
+- **HARD RULE:** the retail install at `~/Desktop/Command and Conquer Generals Zero Hour/` is
+  **read-only source data**. Tools read from it and write to `build/asset-work/` (gitignored);
+  `bigtool.py pack` refuses to write into any tree containing `Generals.exe`, `__Installer` or
+  `ZH_Generals`.
+
+---
+
+## 6. Where truth lives
+
+| Doc | Covers |
+|---|---|
+| [`OPEN-ITEMS.md`](OPEN-ITEMS.md) | **the backlog** — everything not done, not tested, or parked |
+| [`STATUS.md`](STATUS.md) | what works today, in one page |
+| [`SESSION-RECORD-2026-08.md`](SESSION-RECORD-2026-08.md) | August's narrative, the D2 build sheet, menu coordinates, parked root causes |
+| [`MANUAL-TESTS.md`](MANUAL-TESTS.md) | the tests that need a human — phone, eyes, ears, a second player |
+| [`RESULTS-2026-07-31-telemetry-verification-program.md`](RESULTS-2026-07-31-telemetry-verification-program.md) | the 84-lesson library with stable IDs |
+| [`INPUT-WALL-wasm.md`](INPUT-WALL-wasm.md) | what CDP can and cannot drive; both input defects in full |
+| [`TELEMETRY.md`](TELEMETRY.md) | getting numbers out of a wasm build; the clock trap |
+| [`ASSET-SIZE.md`](ASSET-SIZE.md) | the asset-size problem, and the memory measurements |
+| [`../AGENTS.md`](../AGENTS.md) | repo rules, build/verify commands, commit conventions |
+
+**Commit convention:** author every commit `Fadi Labib <github@fadilabib.com>`; never add an AI
+co-author line. `ci.sh` enforces both over the last 20 commits.

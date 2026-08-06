@@ -129,7 +129,7 @@ corruption.
 ## 5. Verification
 
 The oracle must be the event, not a side effect — this project has now had six oracles lie, three of
-them by *passing* (`HANDOVER-2026-08-05.md` §1).
+them by *passing* (`HARNESS-TRAPS.md` §1).
 
 `web-runtime/opfs-archive-test.mjs` (heavy list):
 

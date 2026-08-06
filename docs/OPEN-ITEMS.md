@@ -7,29 +7,28 @@ which carries the evidence and the next experiment for each item added below), t
 **Tiers A and B** of [`close-the-backlog`](superpowers/plans/2026-07-31-close-the-backlog.md) —
 see [`RESULTS-2026-08-01-close-the-backlog.md`](RESULTS-2026-08-01-close-the-backlog.md) for that
 session's narrative — which closed §4d entirely, the §4c heavy-path gap, and both §1d input
-defects. Then **Tiers C and D1** on 2026-08-04 ([`HANDOVER-2026-08-04.md`](HANDOVER-2026-08-04.md)):
+defects. Then **Tiers C and D1** on 2026-08-04 ([`SESSION-RECORD-2026-08.md`](SESSION-RECORD-2026-08.md)):
 §4b shrunk and signed off (2.10 → 1.27 GiB), §1d's remaining flake fixed, and the save/load UI
 driven end to end. Ordered by tier (unknown → missing → loose ends
 → known-rough). Each item lists where it lives and how to verify. Update this file as items
 close; it is the single source of truth for "what's left" — and it drifted from the tree inside
 six hours the one time nobody did, so close items in the same commit that fixes them.
 
-> **Latest handover: [`HANDOVER-2026-08-05.md`](HANDOVER-2026-08-05.md)** — an autonomous session
-> that closed §3 entirely (3- and 4-player matches driven through the lobby GUI, plus a real
-> lossy-link defect fixed), §4c (CI does run on hosted runners, and the gate was proved to fire
-> there), §6 (the "don't tell the user" text traced to the harness's own file-changed reminder), and
-> the §1b lifecycle claims (timestep clamp proven; the premise named the wrong rAF). Its §1 is the
-> trap list — **two harnesses that session passed while asserting a state the code was never in**.
+> **August's narrative is [`SESSION-RECORD-2026-08.md`](SESSION-RECORD-2026-08.md)** (one record,
+> replacing four dated handovers): Tier C closed and accepted (2.10 → 1.27 GiB), the `clickAt` frame
+> flake fixed (5/5 under GPU contention), gadget coordinates derived from the game's own `.wnd`
+> layouts, **D1 passing** (the save/load UI driven end to end, proving the *restore* and not just
+> that a load ran), the mobile **heap blocker disproved** (§1c — a 256 MiB heap runs the 1.27 GiB
+> bundle), §3 closed (3- and 4-player matches through the lobby GUI, plus a real lossy-link defect
+> fixed), §4c (CI does run on hosted runners), §6 (the "don't tell the user" text traced to the
+> CLI's own file-changed reminder), the §1b lifecycle claims settled — and then **on-demand OPFS
+> archive reads built and measured**
+> ([`RESULTS-2026-08-05-opfs-ondemand-reads.md`](RESULTS-2026-08-05-opfs-ondemand-reads.md)).
+> It also carries the **still-unbuilt D2 build sheet** (§4) and the parked texture root cause (§5).
 >
-> Previous handover: [`HANDOVER-2026-08-04.md`](HANDOVER-2026-08-04.md) — Tier C closed and
-> accepted (2.10 -> 1.27 GiB), the `clickAt` frame flake fixed (5/5 under GPU contention), gadget
-> coordinates derived from the game's own `.wnd` layouts, **Tier D task D1 passing** (the save/load
-> UI driven end to end, now proving the *restore* and not just that a load ran), and **the mobile
-> heap blocker disproved** — see §1c, a 256 MiB heap runs the 1.27 GiB bundle. **Its §7 is the
-> ordered plan for the next session**, now led by a page-side fix that halves the mobile memory peak.
-> **If you are writing another capture harness, read its §2.0 first:** four oracles were tried for
-> one event and three of them lied, one by passing a run it should have failed. It also lists the
-> traps that cost time, and what is deliberately unverified.
+> **If you are writing a harness, read [`HARNESS-TRAPS.md`](HARNESS-TRAPS.md) first.** Six oracles
+> here have lied, three of them *by passing* — including two harnesses that asserted a state the
+> code was never in. That file is every instance, plus the rules they produced.
 >
 > **Tests that need a human live in [`MANUAL-TESTS.md`](MANUAL-TESTS.md)** — nothing in it has been
 > run yet. Start with the secure-context trap: a phone on `http://<LAN-IP>` can never work.
@@ -139,8 +138,8 @@ have been wired up yet.
 | ⏸️ **Bink/FFmpeg cinematics** | `FFmpegVideoPlayer.cpp` (real); decode+render **verified headless** via `web-runtime/video-test.mjs` | Confirm in a live tab (headless already passed) | Parked — **user: "videos not important for now"** |
 | ✅ **Options menu** | engine shell menus; `Options.ini` persists via `/gxuser` | `web-runtime/options-lod-test.mjs` (persistence), `web-runtime/options-roundtrip-test.mjs` (the menu click path itself, end to end) | Resolved — persistence verified; found and fixed the Detail=High blanking bug; the click path is now driven, not just seeded |
 | ✅ **Campaign / single-player missions** | `-campaign` flag; USA01 verified end-to-end | see the note below | Resolved — was a doubled map path, not campaign |
-| ✅ **Save / load UI** | storage fixed (`/gxuser` IDBFS, flush on save); the **UI** is now driven end to end in a real match by `web-runtime/save-load-test.mjs` | `MAP='Maps\Alpine Assault.map' GX_BUILD_DIR=build/shrunk-audio-only PORT=8195 node scripts/serve-game.mjs` then `CAPGPU=1 node web-runtime/save-load-test.mjs http://127.0.0.1:8195/ 480000` | Resolved (task D1) — save half asserted by a real `.sav` appearing (~1.34 MB, 5 consecutive runs); load half by **two** oracles: `Save/<map>.map` appearing *and* the `logic.frame` gauge stepping backwards (522 → 287) then resuming near the saved frame (~321), which the engine field added since now makes provable. Still does **not** diff the restored **world** (unit positions, resources) — no engine signal exposes that; `HANDOVER-2026-08-04.md` §2.2 |
-| ⚠️🔧 **Replay menu UI** | recording + persistence verified; `ReplayMenu.cpp` never driven on wasm. Coordinates already derived (`HANDOVER-2026-08-04.md` §2.3) and a replay is a by-product of any D1 run | **Not built, but fully specified: `HANDOVER-2026-08-04.md` §2.5** — control flow read out of `ReplayMenu.cpp`, the oracle (`replay.crc_compared`), coordinates, and the four dialog dead-ends. Read §2.5 and §2.0 before writing a line | Low — the expensive analysis is done and two earlier guesses about this menu were found wrong on paper rather than in a run |
+| ✅ **Save / load UI** | storage fixed (`/gxuser` IDBFS, flush on save); the **UI** is now driven end to end in a real match by `web-runtime/save-load-test.mjs` | `MAP='Maps\Alpine Assault.map' GX_BUILD_DIR=build/shrunk-audio-only PORT=8195 node scripts/serve-game.mjs` then `CAPGPU=1 node web-runtime/save-load-test.mjs http://127.0.0.1:8195/ 480000` | Resolved (task D1) — save half asserted by a real `.sav` appearing (~1.34 MB, 5 consecutive runs); load half by **two** oracles: `Save/<map>.map` appearing *and* the `logic.frame` gauge stepping backwards (522 → 287) then resuming near the saved frame (~321), which the engine field added since now makes provable. Still does **not** diff the restored **world** (unit positions, resources) — no engine signal exposes that; `SESSION-RECORD-2026-08.md` §2 |
+| ⚠️🔧 **Replay menu UI** | recording + persistence verified; `ReplayMenu.cpp` never driven on wasm. Coordinates already derived (`SESSION-RECORD-2026-08.md` §3) and a replay is a by-product of any D1 run | **Not built, but fully specified: `SESSION-RECORD-2026-08.md` §4** — control flow read out of `ReplayMenu.cpp`, the oracle (`replay.crc_compared`), coordinates, and the four dialog dead-ends. Read it and `HARNESS-TRAPS.md` §1 before writing a line | Low — the expensive analysis is done and two earlier guesses about this menu were found wrong on paper rather than in a run |
 
 ### Campaign: ✅ works (task #27)
 
@@ -432,7 +431,7 @@ neither turned out to be what it first looked like.
   toggling (`UseAlternateMouse no->yes`), every run under GPU contention from a second capture,
   plus six clicks per `save-load-test.mjs` run through menus, listbox rows and modal confirms.
   Read as good confidence rather than proof: at a ~1-in-4 flake rate, 5 consecutive passes leave
-  ~24% residual, 10 would leave ~5.6% (`HANDOVER-2026-08-04.md` §3.1 has the loop).
+  ~24% residual, 10 would leave ~5.6% (`SESSION-RECORD-2026-08.md` §6 has the loop).
 
 | Item | Where | How to verify | Risk |
 |---|---|---|---|
@@ -648,7 +647,7 @@ scripts/shrink-assets.sh` took the bundle 2.10 GB → 1.27 GiB (−666 MiB); the
 game on it and accepted the audio and visuals, and **explicitly declined the remaining size
 levers**. Do not re-open this as an optimisation task without being asked. The one lever still
 untried and untested is *downscaling* the 418 MB that is already `.dds` (~310 MiB at half size) —
-recompressing them to DXT aborts in `WW3D::Init`, root cause in `HANDOVER-2026-08-04.md` §4.
+recompressing them to DXT aborts in `WW3D::Init`, root cause in `SESSION-RECORD-2026-08.md` §5.
 
 The numbers below describe the **original** 2.0 GB bundle and are kept because the analysis of
 where the bytes are is still what matters: **it is not made of features — it is made of
@@ -928,8 +927,10 @@ already been bitten by once. **All three are now closed**; the descriptions are 
 - **`MANUAL-TESTS.md` — the tests only a human can run** (real phone, eyes, ears, a second
   player), each stating which item it decides. Start with the secure-context trap: a phone on
   `http://<LAN-IP>` can never work, because the COI service worker needs HTTPS or localhost
-- `HANDOVER-2026-08-01.md` — read-cold handover: state, build/verify commands, what's left
-  (this file remains the authority on *what*), and the environment traps
+- `HARNESS-TRAPS.md` — **read before writing a test**: the oracle rules, the UI-driving traps, and
+  every environment/process trap this project has already sprung
+- `SESSION-RECORD-2026-08.md` — August's narrative, plus the unbuilt D2 build sheet, the derived menu
+  coordinates, and the parked texture root cause
 - `RESULTS-2026-07-31-telemetry-verification-program.md` — the lessons library (citable IDs)
   plus what the telemetry/verification program measured; carries the evidence behind §1d and §4c
 - `TELEMETRY.md` — getting numbers out of a wasm build; the clock trap behind the dead spine

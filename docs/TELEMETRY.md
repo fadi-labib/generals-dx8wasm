@@ -177,7 +177,7 @@ reason: batching distorts arrival times but cannot alter a record's **value**.
 
 So when writing a gate: assert on what a record *says*, not on when it showed up, and poll
 to a deadline rather than sampling once — the value is trustworthy, its arrival is up to a
-flush interval late. The full narrative is in `docs/HANDOVER-2026-08-04.md` §2.0.
+flush interval late. The full narrative is in `docs/HARNESS-TRAPS.md` §1.
 
 ## Known gaps
 

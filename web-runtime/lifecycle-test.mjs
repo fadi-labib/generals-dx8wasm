@@ -35,7 +35,7 @@
 // workers. It slows the loop instead of stopping it — which is what a hidden tab does anyway.
 //
 // Oracle: the `logic.frame` gauge's VALUES, never record arrival times (the telemetry channel is
-// batched; three timing oracles have already lied here — HANDOVER-2026-08-04 §2.0).
+// batched; three timing oracles have already lied here — docs/HARNESS-TRAPS.md §1).
 //
 // Usage: node web-runtime/lifecycle-test.mjs
 import { spawn } from 'node:child_process';

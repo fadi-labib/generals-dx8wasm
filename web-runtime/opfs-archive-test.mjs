@@ -4,7 +4,7 @@
 // The load-bearing assertion is opfs.read.count > 0 with opfs.read.bytes in the hundreds of
 // MiB. Booting proves nothing here: every failure path in this feature falls back to copying
 // the archives into MEMFS, and that path boots too — identically, just fat. Six oracles in this
-// project have lied so far, three of them by passing (docs/HANDOVER-2026-08-05.md §1).
+// project have lied so far, three of them by passing (docs/HARNESS-TRAPS.md §1).
 //
 // What is asserted, per the design doc §5:
 //   1. reads really went through OPFS         — opfs.read.count > 0, bytes > 20 MiB

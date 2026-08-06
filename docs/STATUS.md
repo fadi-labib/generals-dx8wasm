@@ -54,14 +54,14 @@ backend and runs a real, playable build.
   and asserts the *restore* (the simulation clock rewinds to the saved frame), not merely that a
   load ran. The old "headless cannot activate SDL buttons" caveat that used to sit here is
   **dead** — three input defects were found and fixed (`INPUT-WALL-wasm.md`). D2 (the replay menu)
-  is specified but unbuilt: `HANDOVER-2026-08-04.md` §2.5.
+  is specified but unbuilt: `SESSION-RECORD-2026-08.md` §4.
 - **A live 3–4 player match** — the transport is proven; four instances through the lobby
   GUI into a real match is not.
 - **Touch controls** — built and gesture-verified (tap / hold=right-click / pinch / two-finger
   scroll), but never used on an actual phone, so the tuning is unvalidated.
   ([`MANUAL-TESTS.md`](MANUAL-TESTS.md) T1/T3.)
 
-**Since 2026-07-26, in brief** (full narrative: [`HANDOVER-2026-08-04.md`](HANDOVER-2026-08-04.md)):
+**Since 2026-07-26, in brief** (full narrative: [`SESSION-RECORD-2026-08.md`](SESSION-RECORD-2026-08.md)):
 - **Asset bundle 2.10 GB → 1.27 GiB** and signed off after a full play-through; the remaining size
   levers were explicitly declined ([`ASSET-SIZE.md`](ASSET-SIZE.md)).
 - **Telemetry gained a `gauge` record kind**, and the engine emits `logic.frame` — which is what

@@ -12,12 +12,14 @@ Integration project: **C&C Generals: Zero Hour in the browser via the clean-room
 - **Layout**: `engine/GeneralsX/` (the GeneralsX engine submodule, `wasm-build` branch — the actual
   game tree), `web-mp/` (multiplayer JS bridge + signaling broker), `bringup/` (the standalone SDK
   harness), `cmake/`, `docs/`, `scripts/`, `PLAN.md`.
-- **Picking this up cold**: [`docs/HANDOVER-2026-08-05.md`](docs/HANDOVER-2026-08-05.md) — the latest
-  state, what is actually left (§5), and §1, the traps. Its predecessor
-  [`docs/HANDOVER-2026-08-04.md`](docs/HANDOVER-2026-08-04.md) still carries the build/verify
-  commands and the D2 build sheet. Then [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md), which is the
-  authority on *what is left* (close items in the same commit that fixes them — it has drifted
-  otherwise).
+- **Picking this up cold**: [`docs/STATUS.md`](docs/STATUS.md) for what works, then
+  [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md), which is the authority on *what is left* (close items in
+  the same commit that fixes them — it has drifted otherwise).
+- **Before writing a test or a harness**: [`docs/HARNESS-TRAPS.md`](docs/HARNESS-TRAPS.md). This
+  project's characteristic failure is a test that passes without touching the thing it names; that
+  file is every instance so far, with the oracle rules they produced.
+  [`docs/SESSION-RECORD-2026-08.md`](docs/SESSION-RECORD-2026-08.md) is the narrative behind it, and
+  holds the still-unbuilt D2 build sheet and the derived menu coordinates.
 - **Writing a capture harness?** Read §2.0 of the 08-04 handover and §1 of the 08-05 one. Between
   them, six oracles have now lied here, and **three lied by passing** — including two that asserted
   a state the code was never in (a stall that never happened; "in a match" while sitting in a menu).
