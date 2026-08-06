@@ -25,6 +25,12 @@ case "$BUILD_TYPE" in
 esac
 
 if [ ! -f "$BD/CMakeCache.txt" ]; then
+  # Materialise the Emscripten ports BEFORE configuring. Emscripten builds ports lazily, so on a
+  # fresh SDK the sysroot holds no zlib.h/libz.a at configure time and the engine's
+  # Core/Libraries/Source/Compression/CMakeLists.txt takes its find_package(ZLIB) else-branch,
+  # fetching a second zlib from GitHub. -sUSE_ZLIB=1 (cmake/emscripten.cmake) then links the port
+  # too, and wasm-ld dies on "duplicate symbol: inflate_copyright". A no-op once cached.
+  embuilder build zlib freetype
   emcmake cmake -G Ninja -S engine/GeneralsX -B "$BD" \
     -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
     -DDX8WASM_DIR="$PWD/../dx8wasm" \
