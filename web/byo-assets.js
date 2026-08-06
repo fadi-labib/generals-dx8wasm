@@ -10,22 +10,14 @@
 // user's machine or touches our server.
 //
 // Wiring (see web/game-html.mjs byoAssets option): include this BEFORE GeneralsXZH.js, do NOT
-// include assets.js (the preload bundle). It defines Module.preRun to mount from OPFS, and if
-// no assets are stored yet it shows the picker and holds boot until ingest completes.
+// include assets.js (the preload bundle). It defines Module.preRun to verify the install against
+// its manifest and mount from OPFS, and if nothing is installed (or verification fails) it holds
+// boot for the first-run/repair wizard (web/byo-wizard.js) to run instead.
 (function () {
   'use strict';
   var OPFS_DIR = 'gx-assets';
   var MARKER = '.gx-complete';
 
-  // Archives to ingest, mirroring pack-assets.sh IN_GAME=1. Each is searched in the folder
-  // root first, then the base-Generals subdir; the first hit wins (root = Zero Hour). Both
-  // maps.big and MapsZH.big are distinct names, so both are stored and the engine's ZH-over-
-  // base archive precedence (StdBIGFileSystem) still decides files shared *inside* them.
-  var ZH_BIGS = ['INIZH.big','EnglishZH.big','W3DEnglishZH.big','WindowZH.big','TexturesZH.big',
-    'TerrainZH.big','AudioZH.big','AudioEnglishZH.big','MusicZH.big','SpeechZH.big',
-    'SpeechEnglishZH.big','W3DZH.big','MapsZH.big','Music.big'];
-  var BASE_BIGS = ['Textures.big','W3D.big','Terrain.big','maps.big','Audio.big',
-    'AudioEnglish.big','Speech.big','SpeechEnglish.big'];
   var BASE_SUBDIRS = ['ZH_Generals','Generals']; // Steam layout / sibling install
 
   function opfsRoot() { return navigator.storage.getDirectory(); }
@@ -33,14 +25,6 @@
   async function getAssetDir(create) {
     var root = await opfsRoot();
     return root.getDirectoryHandle(OPFS_DIR, { create: !!create });
-  }
-
-  async function hasAssets() {
-    try {
-      var dir = await getAssetDir(false);
-      await dir.getFileHandle(MARKER, { create: false });
-      return true;
-    } catch (e) { return false; }
   }
 
   // Find a named file in the picked directory (root first, then base subdirs).
@@ -350,70 +334,92 @@
       totalRequiredBytes: totalRequired };
   }
 
-  // ---- first-run picker UI ----
-  function showPicker(onPick) {
-    var ov = document.createElement('div');
-    ov.style.cssText = 'position:fixed;inset:0;z-index:50;background:#0b0f17;color:#dfe6f2;' +
-      'display:flex;flex-direction:column;align-items:center;justify-content:center;' +
-      'font:15px/1.5 system-ui,sans-serif;text-align:center;padding:24px';
-    ov.innerHTML =
-      '<h1 style="font-weight:700;margin:0 0 8px">Command &amp; Conquer Generals: Zero Hour</h1>' +
-      '<p style="max-width:520px;opacity:.85">This runs your own installed game data — nothing is uploaded. ' +
-      'Select your <b>Zero Hour</b> install folder (the one containing <code>INIZH.big</code>, ' +
-      '<code>MapsZH.big</code>, …). It is stored privately in your browser and reused next time.</p>' +
-      '<button id="gxpick" style="margin-top:14px;padding:10px 18px;font:15px system-ui;cursor:pointer;' +
-      'border-radius:8px;border:1px solid #3a6;background:#1c6;color:#032">Select game folder</button>' +
-      '<div id="gxbar" style="width:340px;max-width:80vw;height:8px;background:#1a2233;border-radius:4px;' +
-      'margin-top:16px;overflow:hidden;display:none"><div id="gxfill" style="height:100%;width:0;' +
-      'background:#1c6;transition:width .2s"></div></div>' +
-      '<p id="gxstat" style="margin-top:10px;min-height:1.4em;opacity:.9"></p>';
-    document.body.appendChild(ov);
-    var stat = ov.querySelector('#gxstat'), bar = ov.querySelector('#gxbar'), fill = ov.querySelector('#gxfill');
-    var setStat = function (t) { stat.textContent = t; };
-    var setProgress = function (frac, text) {
-      bar.style.display = 'block';
-      fill.style.width = Math.max(0, Math.min(100, frac * 100)) + '%';
-      if (text) stat.textContent = 'Importing ' + text + ' — do not close this tab';
-    };
-    ov.querySelector('#gxpick').onclick = async function () {
-      if (!window.showDirectoryPicker) { setStat('This browser lacks the File System Access API — use desktop Chrome/Edge.'); return; }
-      try {
-        var dir = await window.showDirectoryPicker({ id: 'gx-zh', mode: 'read' });
-        setStat('Importing… (first time only; this can take a minute)');
-        await ingest(dir, {
-          selection: window.GXByoGroups.PRESETS.full,
-          skirmishOnly: false,
-          only: null,
-          onStatus: setStat,
-          onProgress: setProgress
-        });
-        fill.style.width = '100%'; setStat('Done — starting…');
-        onPick();
-      } catch (e) { setStat('' + (e && e.message ? e.message : e)); }
-    };
+  // ---- boot integration ----
+  //
+  // Order matters. The old check was "does .gx-complete exist" -- a marker that survives
+  // eviction, a half-written import and partial site-data clearing, so the game booted into a
+  // broken world with nothing to explain it. Now the manifest is read, the install is verified
+  // against it by size, and the outcome decides which of three paths runs. An install made by
+  // the pre-wizard build has no manifest and is ADOPTED, not re-imported: shipping this must not
+  // cost existing players two gigabytes.
+  async function decideAndPrepare(Module) {
+    var assetDir = null;
+    try { assetDir = await getAssetDir(false); } catch (e) { assetDir = null; }
+
+    var manifest = assetDir ? await window.GXByoManifest.read(assetDir) : null;
+
+    if (assetDir && !manifest) {
+      manifest = await window.GXByoManifest.adopt(assetDir);
+      if (manifest) {
+        await window.GXByoManifest.write(assetDir, manifest);
+        console.log('[byo] adopted a pre-wizard install: ' + manifest.files.length + ' file(s)');
+      }
+    }
+
+    if (!manifest) {
+      window.GXByoWizard.setFlow('first-run');
+      await window.GXByoWizard.run({ mode: 'first-run' });
+      location.reload();
+      return false;                       // never returns; the reload restarts boot
+    }
+
+    var verdict = await window.GXByoManifest.verify(assetDir, manifest);
+    if (!verdict.ok) {
+      console.warn('[byo] install verification failed:', verdict);
+      window.GXByoWizard.setFlow('repair');
+      var out = await window.GXByoWizard.run({ mode: 'repair', verdict: verdict, manifest: manifest });
+      if (out.action !== 'played-without') { location.reload(); return false; }
+      // Played without: drop the damaged entries so the next boot verifies clean instead of
+      // asking the same question forever.
+      var gone = {};
+      verdict.missing.concat(verdict.short.map(function (s) { return s.name; }))
+        .forEach(function (n) { gone[n] = true; });
+      manifest.files = manifest.files.filter(function (f) { return !gone[f.name]; });
+      await window.GXByoManifest.write(assetDir, manifest);
+    }
+
+    // Per-player skirmish choice (D5). Module already exists here -- game-html.mjs emits this
+    // script after the inline `var Module={...}` block, and that bare `var` would clobber
+    // anything set earlier.
+    if (manifest.skirmishOnly && Module.arguments &&
+        Module.arguments.indexOf('-skirmishonly') < 0) {
+      Module.arguments.push('-skirmishonly');
+    }
+
+    await mountToFS(Module);
+    return true;
   }
 
-  // ---- boot integration ----
   window.Module = window.Module || {};
   var Module = window.Module;
   Module.preRun = Module.preRun || [];
   Module.preRun.push(function () {
     Module.addRunDependency('gx-byo-assets');
-    (async function () {
-      try {
-        if (!(await hasAssets())) {
-          // Hold here until the user picks a folder and ingest completes, then reload so the
-          // engine starts cleanly with assets present.
-          await new Promise(function (resolve) { showPicker(resolve); });
-          location.reload();
-          return; // never removes the dependency; the reload restarts boot with assets ready
-        }
-        await mountToFS(Module);
-      } catch (e) {
-        console.error('[byo] mount failed:', e);
-      }
+
+    // Guard against script-order accidents: if GXByoSteps (and therefore setFlow) is not
+    // present yet, the wizard's step list stays empty and the shell throws indexing steps[idx].
+    // Script order guarantees byo-wizard-steps.js loads before this file, but a wizard that
+    // throws inside preRun would hang the engine behind an unresolved run dependency with no
+    // visible cause, so fall back to the old in-memory mount instead of calling run() blind.
+    if (!window.GXByoWizard || !window.GXByoSteps) {
+      console.error('[byo] GXByoWizard/GXByoSteps missing at boot (script load order?) -- ' +
+        'falling back to a direct mount without the wizard.');
+      mountToFS(Module).catch(function (e) {
+        console.error('[byo] fallback mount failed:', e);
+      }).then(function () {
+        Module.removeRunDependency('gx-byo-assets');
+      });
+      return;
+    }
+
+    decideAndPrepare(Module).then(function (proceed) {
+      if (proceed) Module.removeRunDependency('gx-byo-assets');
+      // When proceed is false a reload is already in flight: leaving the dependency in place
+      // keeps the engine parked instead of starting against assets that are not there.
+    }).catch(function (e) {
+      console.error('[byo] boot preparation failed:', e);
       Module.removeRunDependency('gx-byo-assets');
-    })();
+    });
   });
 
   // Surface for the wizard (web/byo-wizard.js). Everything above stays private.
