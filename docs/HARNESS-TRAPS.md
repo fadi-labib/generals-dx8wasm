@@ -150,6 +150,20 @@ placeholder row). They cost nothing next to the ~4-minute boot they save.
 - **A CDP-injected `Module.preRun` hook is silently orphaned** if the page later does
   `var Module = {…}` — the object is replaced wholesale, no error, just an absent side effect
   (`TV-19`). Wait for the real `Module`, identified by its `arguments` array.
+- **Frame rate on Linux depends on Chrome's ANGLE backend more than on the GPU** (`AB-01`..`AB-04`).
+  Chrome defaults to translating WebGL onto the platform's desktop GL driver; NVIDIA's is expensive
+  per draw call, Mesa's is not. Measured 2.3× (30 → 71 FPS) from `--use-angle=vulkan` alone, same
+  hardware — and an integrated AMD GPU beat an RTX 4080 until the flag was set. **Record the backend
+  with any frame-rate number**, because `ANGLE (…, OpenGL 4.5.0)` in the renderer string names the
+  API, not just the card. The tell is the GPU sitting at **idle clocks during gameplay** (P8 /
+  210 MHz / 10 W): that means it is not being *asked* to work, which indicts the submission path and
+  clears storage, vsync, scheduling and the simulation at a stroke.
+  [`RESULTS-2026-08-06-angle-backend.md`](RESULTS-2026-08-06-angle-backend.md).
+- **A performance A/B is only valid if both sides carry the same content** (`AB-03`).
+  `scripts/pack-assets.sh` defaults to a **menu-only** bundle — models, terrain and maps are behind
+  `IN_GAME=1`. A baseline packed with the defaults measured 5.63 ms, "proved" the BYO path was at
+  fault, and was wrong: there was almost nothing to draw. Re-packed with `IN_GAME=1` both sides
+  matched.
 - **Never benchmark download memory over localhost.** Delivery outruns the JS reader, Chrome buffers
   ~1.25 GiB in the network service, and the effect disappears into it. Throttle, and add a
   keeps-nothing control run ([`ASSET-SIZE.md`](ASSET-SIZE.md)).
@@ -271,6 +285,7 @@ placeholder row). They cost nothing next to the ~4-minute boot they save.
 | [`MANUAL-TESTS.md`](MANUAL-TESTS.md) | the tests that need a human — phone, eyes, ears, a second player |
 | [`RESULTS-2026-07-31-telemetry-verification-program.md`](RESULTS-2026-07-31-telemetry-verification-program.md) | the 84-lesson library with stable IDs |
 | [`RESULTS-2026-08-06-hardcoded-paths.md`](RESULTS-2026-08-06-hardcoded-paths.md) | why the harness suite only ran on one machine; the install step; `HP-01`–`HP-08` |
+| [`RESULTS-2026-08-06-angle-backend.md`](RESULTS-2026-08-06-angle-backend.md) | 2.3× from Chrome's ANGLE backend; why an iGPU beat a 4080; `AB-01`–`AB-04` |
 | [`INPUT-WALL-wasm.md`](INPUT-WALL-wasm.md) | what CDP can and cannot drive; both input defects in full |
 | [`TELEMETRY.md`](TELEMETRY.md) | getting numbers out of a wasm build; the clock trap |
 | [`ASSET-SIZE.md`](ASSET-SIZE.md) | the asset-size problem, and the memory measurements |

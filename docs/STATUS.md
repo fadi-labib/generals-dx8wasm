@@ -31,8 +31,21 @@ backend and runs a real, playable build.
 - **Authentic cursors** (`.ico`/`.cur` decoder) and **smooth fonts** (bilinear).
 - Render fixes: transparency/16-bit, infantry lighting, widescreen, camera-on-start,
   HUD/terrain seam, texture filtering/mipmaps, radar recenter, particle/smoke.
-- **Release engine** — 8.6 MB wasm / **3.1 MB gzipped** at 60 FPS (`BUILD_TYPE=Release`).
-  The Debug default is 74.6 MB / 23.5 MB gzipped at 24–35 FPS; ship Release.
+- **Release engine** — 8.6 MB wasm / **3.1 MB gzipped** (`BUILD_TYPE=Release`).
+  The Debug default is 74.6 MB / 23.5 MB gzipped and much slower; ship Release.
+- **Frame rate depends on Chrome's ANGLE backend, not on the GPU** ⚠️ — measured 2026-08-06 on an
+  RTX 4080 SUPER + i9-14900K, live skirmish, full 22-archive bundle:
+
+  | ANGLE backend | `frame.client` mean | fps | GPU state |
+  |---|---|---|---|
+  | OpenGL (Chrome's Linux default) | 32.8 ms | **30** | P8, 210 MHz, 10 W — *idle* |
+  | **Vulkan** (`--use-angle=vulkan`) | 14.0 ms | **71** | P0, 2715 MHz, 55 W |
+
+  **2.3×, same hardware.** The port is CPU-bound in per-draw-call driver overhead, so a machine
+  with an integrated AMD GPU on Mesa beats a 4080 on NVIDIA's GL driver. The earlier flat "60 FPS"
+  claim here was true only on a cheap backend and made 30 FPS look like a regression it was not.
+  Full measurement and everything it rules out:
+  **[RESULTS-2026-08-06-angle-backend.md](RESULTS-2026-08-06-angle-backend.md)**.
 - **Distribution** — static-host build (COI service worker supplies COOP/COEP) and
   **BYO-assets** (import your own install into OPFS; ships no game data). See **[DISTRIBUTION.md](DISTRIBUTION.md)**.
 - **On-demand OPFS reads** (`?opfs=1`, BYO path) — archives are read from storage instead of held in
