@@ -47,6 +47,21 @@ node web-runtime/cdp-input-test.mjs
 # exclusive-lock fallback, which the asset-dependent gate below cannot run on a hosted runner.
 node web-runtime/opfs-worker-test.mjs
 
+# The wizard's data model and its screens: a browser but no engine and no game data, so these
+# belong in the fast list. They are what stops a copy change from quietly claiming offline play
+# or a size saving that does not exist.
+node web-runtime/byo-groups-test.mjs
+node web-runtime/byo-manifest-test.mjs
+node web-runtime/byo-probe-test.mjs
+node web-runtime/byo-scan-test.mjs
+node web-runtime/byo-ingest-test.mjs
+node web-runtime/byo-handle-test.mjs
+node web-runtime/byo-wizard-nav-test.mjs
+node web-runtime/byo-wizard-steps-test.mjs
+node web-runtime/byo-repair-test.mjs
+node web-runtime/byo-manage-test.mjs
+node web-runtime/byo-opfs-default-test.mjs
+
 # web-mp/broker-test.mjs is a plain WebSocket/MQTT client against the standalone
 # broker (web-mp/broker-server.mjs) -- no browser, no engine boot. Spawn the broker,
 # run the round-trip, and make sure it's dead either way.
@@ -170,4 +185,16 @@ else
   echo "  SKIP: opfs-archive-test (no game folder at ${GX_ASSET_SRC:-build/asset-work/shadow-sfxonly};" \
        "set GX_ASSET_SRC to run it)"
 fi
+
+# The onboarding wizard's packaging (script load order, byo-assets.js shipped) and its boot-time
+# verify/repair path against a real BYO dist/. Needs the engine built above and a BYO static
+# export, so it belongs here rather than the fast list.
+BYO=1 node scripts/build-static.mjs
+node web-runtime/byo-packaging-test.mjs
+node web-runtime/byo-boot-test.mjs
+# Same prerequisites, and it was NOT in this list until 2026-08-06 -- which is how it sat red,
+# unnoticed, from the moment on-demand OPFS reads became the default (2fbbfb0) until the
+# whole-branch review. It covers the OPFS -> MEMFS copy that every non-isolated browser gets,
+# plus the placeholder shape of the default path. An ungated test is a test that rots.
+node web-runtime/byo-mount-test.mjs
 echo "ALL GREEN"

@@ -10,22 +10,14 @@
 // user's machine or touches our server.
 //
 // Wiring (see web/game-html.mjs byoAssets option): include this BEFORE GeneralsXZH.js, do NOT
-// include assets.js (the preload bundle). It defines Module.preRun to mount from OPFS, and if
-// no assets are stored yet it shows the picker and holds boot until ingest completes.
+// include assets.js (the preload bundle). It defines Module.preRun to verify the install against
+// its manifest and mount from OPFS, and if nothing is installed (or verification fails) it holds
+// boot for the first-run/repair wizard (web/byo-wizard.js) to run instead.
 (function () {
   'use strict';
   var OPFS_DIR = 'gx-assets';
   var MARKER = '.gx-complete';
 
-  // Archives to ingest, mirroring pack-assets.sh IN_GAME=1. Each is searched in the folder
-  // root first, then the base-Generals subdir; the first hit wins (root = Zero Hour). Both
-  // maps.big and MapsZH.big are distinct names, so both are stored and the engine's ZH-over-
-  // base archive precedence (StdBIGFileSystem) still decides files shared *inside* them.
-  var ZH_BIGS = ['INIZH.big','EnglishZH.big','W3DEnglishZH.big','WindowZH.big','TexturesZH.big',
-    'TerrainZH.big','AudioZH.big','AudioEnglishZH.big','MusicZH.big','SpeechZH.big',
-    'SpeechEnglishZH.big','W3DZH.big','MapsZH.big','Music.big'];
-  var BASE_BIGS = ['Textures.big','W3D.big','Terrain.big','maps.big','Audio.big',
-    'AudioEnglish.big','Speech.big','SpeechEnglish.big'];
   var BASE_SUBDIRS = ['ZH_Generals','Generals']; // Steam layout / sibling install
 
   function opfsRoot() { return navigator.storage.getDirectory(); }
@@ -33,14 +25,6 @@
   async function getAssetDir(create) {
     var root = await opfsRoot();
     return root.getDirectoryHandle(OPFS_DIR, { create: !!create });
-  }
-
-  async function hasAssets() {
-    try {
-      var dir = await getAssetDir(false);
-      await dir.getFileHandle(MARKER, { create: false });
-      return true;
-    } catch (e) { return false; }
   }
 
   // Find a named file in the picked directory (root first, then base subdirs).
@@ -67,87 +51,160 @@
     if (onProgress) onProgress(file.size);
   }
 
-  async function ingestFromFolder(dirHandle, status, progress) {
+  // ---- ingest (wizard step 6, and repair) ----
+  //
+  // Two callers, one function. A first run passes only:null and imports everything the selection
+  // names. A repair passes only:['SpeechZH.big', ...] and imports just those, merging the result
+  // into the manifest already on disk instead of replacing it -- which is what keeps a repair
+  // from silently forgetting the groups it was not asked about.
+  async function ingest(dirHandle, options) {
+    var opts = options || {};
+    var selection = opts.selection || { music: true, speech: true };
+    var status = opts.onStatus || function () {};
+    var progress = opts.onProgress || function () {};
     var assetDir = await getAssetDir(true);
-    var wanted = [];
-    ZH_BIGS.concat(BASE_BIGS).forEach(function (n) { if (wanted.indexOf(n) < 0) wanted.push(n); });
+    var G = window.GXByoGroups;
 
-    // Pre-pass: locate the archives and total their size for a real progress bar.
-    // getFile() is metadata-only (no bytes read), so this is fast.
-    var files = [], total = 0;
+    var wanted = G.archivesFor(selection);
+    if (opts.only) {
+      wanted = wanted.filter(function (a) { return opts.only.indexOf(a.name) >= 0; });
+    }
+
+    // Pre-pass: locate and total. getFile() is metadata-only, so this reads no bytes and gives
+    // the progress bar a real denominator instead of a file count.
+    var found = [], total = 0;
     for (var i = 0; i < wanted.length; i++) {
-      status('Scanning ' + wanted[i] + ' (' + (i + 1) + '/' + wanted.length + ')…');
-      var fh = await findFile(dirHandle, wanted[i]);
-      if (!fh) { console.warn('[byo] not found (skipping):', wanted[i]); continue; }
+      status('Checking ' + wanted[i].name + ' (' + (i + 1) + '/' + wanted.length + ')');
+      var fh = await findFile(dirHandle, wanted[i].name);
+      if (!fh) { console.warn('[byo] not found (skipping):', wanted[i].name); continue; }
       var file = await fh.getFile();
-      files.push({ name: wanted[i], file: file }); total += file.size;
-    }
-    if (files.length === 0) throw new Error('No .big archives found — pick your "Command & Conquer Generals Zero Hour" folder.');
-
-    // Write pass with cumulative byte progress.
-    var GB = 1073741824, written = 0;
-    for (var j = 0; j < files.length; j++) {
-      status('Importing ' + files[j].name + ' (' + (j + 1) + '/' + files.length + ')…');
-      await writeToOPFS(assetDir, files[j].name, files[j].file);
-      written += files[j].file.size;
-      if (progress) progress(written / total, (written / GB).toFixed(2) + ' / ' + (total / GB).toFixed(2) + ' GB');
+      found.push({ name: wanted[i].name, group: wanted[i].group, file: file });
+      total += file.size;
     }
 
-    // Loose Data\Scripts (skirmish AI scripts) — best-effort.
+    // A first run that finds no archives has the wrong folder, and saying so before writing
+    // anything is the kindest failure available. A REPAIR is different: `wanted` holds archives
+    // only, so a repair whose damaged entries are all loose Data/Scripts files filters to an
+    // empty list against a folder that is perfectly fine. Throwing there would tell the player
+    // their install folder is wrong and leave a full re-import as the only way out, so the
+    // emptiness check moves past the Data/Scripts pass below and fires only if the run genuinely
+    // copies nothing.
+    if (found.length === 0 && !opts.only) {
+      throw new Error('No game files found here — pick the folder that contains INIZH.big.');
+    }
+
+    var GB = 1073741824, written = 0, entries = [];
+    for (var j = 0; j < found.length; j++) {
+      status('Copying ' + found[j].name + ' (' + (j + 1) + '/' + found.length + ')');
+      await writeToOPFS(assetDir, found[j].name, found[j].file);
+      written += found[j].file.size;
+      entries.push({ name: found[j].name, path: found[j].name,
+        size: found[j].file.size, group: found[j].group });
+      progress(total ? written / total : 1,
+        (written / GB).toFixed(2) + ' of ' + (total / GB).toFixed(2) + ' GB');
+    }
+
+    // Loose Data\Scripts (the skirmish AI needs these) — kilobytes, always taken, best-effort.
     try {
       var data = await dirHandle.getDirectoryHandle('Data', { create: false });
       var scripts = await data.getDirectoryHandle('Scripts', { create: false });
-      for await (var entry of scripts.values()) {
-        if (entry.kind === 'file') {
-          status('Reading Data/Scripts/' + entry.name + '…');
-          await writeToOPFS(assetDir, 'Data/Scripts/' + entry.name, await entry.getFile());
-        }
+      for await (var se of scripts.values()) {
+        if (se.kind !== 'file') continue;
+        status('Copying Data/Scripts/' + se.name);
+        var sf = await se.getFile();
+        await writeToOPFS(assetDir, 'Data/Scripts/' + se.name, sf);
+        entries.push({ name: se.name, path: 'Data/Scripts/' + se.name, size: sf.size, group: 'core' });
       }
     } catch (e) { /* optional */ }
 
-    // Completion marker.
-    var mfh = await assetDir.getFileHandle(MARKER, { create: true });
-    var mw = await mfh.createWritable(); await mw.write(new Blob([String(Date.now())])); await mw.close();
+    // Nothing at all was copied -- no archive matched and no loose script file existed either.
+    // This is the only condition that genuinely means "there is no game data here", and it is
+    // checked after both passes so a scripts-only repair is not accused of it.
+    if (entries.length === 0) {
+      throw new Error('No game files found here — pick the folder that contains INIZH.big.');
+    }
+
+    // Merge on repair, replace on a first run.
+    var prev = opts.only ? await window.GXByoManifest.read(assetDir) : null;
+    var files = entries;
+    if (prev) {
+      var byPath = {};
+      prev.files.forEach(function (f) { byPath[f.path] = f; });
+      entries.forEach(function (f) { byPath[f.path] = f; });
+      files = Object.keys(byPath).map(function (k) { return byPath[k]; });
+    }
+
+    var manifest = {
+      schema: 1,
+      createdAt: new Date().toISOString(),
+      selection: selection,
+      skirmishOnly: !!opts.skirmishOnly,
+      files: files
+    };
+    await window.GXByoManifest.write(assetDir, manifest);
+    progress(1, 'Done');
+
+    // Remember the folder so a later repair can re-copy only what is damaged. Best-effort: a
+    // failure here costs a repair path, not the import.
+    if (window.GXByoHandle) await window.GXByoHandle.save(dirHandle);
+
+    return manifest;
   }
 
-  // ---- on-demand OPFS reads (?opfs=1) ----
+  // ---- on-demand OPFS reads (default; ?opfs=0 to opt out) ----
   //
   // Without this, every archive is copied OPFS -> MEMFS at boot: ~1.3 GiB of the player's own
   // data, held in the wasm heap for the whole session, when it is already sitting in storage.
-  // With ?opfs=1 the archive list goes to an I/O worker instead and the engine reads ranges
-  // through it on demand (dx8wasm_opfs_read). Loose Data/Scripts files are kilobytes and are
-  // still written to MEMFS, so only the archives change.
+  // On the default path the archive list goes to an I/O worker instead and the engine reads
+  // ranges through it on demand (dx8wasm_opfs_read). Loose Data/Scripts files are kilobytes and
+  // are still written to MEMFS, so only the archives change.
   //
-  // Every failure path here returns false, and the caller then does the full in-RAM mount — the
-  // previous behaviour, exactly. That is deliberate: this can ship enabled without the risk
-  // landing on the player. It is also why a harness must assert on opfs.read.count and not on
-  // the game booting, since the fallback boots too.
+  // Default ON as of the wizard (spec D1). The wizard tells the player their game data lives on
+  // their disk and is read as needed; that is only true on this path, so shipping it opt-in
+  // would make the copy a lie. ?opfs=0 remains as an escape hatch, and every internal failure
+  // still falls back to the in-RAM mount by itself -- see mountViaOpfs, which returns false for
+  // every unhappy case (no cross-origin isolation, missing engine exports, control-block
+  // allocation failure, non-shared memory, a worker that never comes up) rather than throwing.
+  // That is deliberate: this can ship enabled without the risk landing on the player. It is also
+  // why a harness must assert on opfs.read.count and not on the game booting, since the fallback
+  // boots too.
   function opfsRequested() {
-    try { return /(^|[?&])opfs=1(&|$)/.test(location.search) || window.GX_OPFS === true; }
-    catch (e) { return false; }
+    try {
+      if (/(^|[?&])opfs=0(&|$)/.test(location.search)) return false;
+      if (window.GX_OPFS === false) return false;
+      return true;
+    } catch (e) { return true; }
+  }
+
+  // Every unhappy path here used to be a console.warn and nothing else, so a downgrade to the
+  // in-RAM mount was invisible: it boots identically, and the wizard had already promised the
+  // player their game data would stay on disk. Record the outcome on window.__gxOpfs -- the same
+  // place the success path publishes to -- so the state is inspectable (harness, DevTools, a
+  // later UI) instead of only logged. Spec D1: a silent downgrade would go unnoticed.
+  function opfsOff(reason) {
+    console.warn('[byo] on-demand OPFS reads unavailable: ' + reason);
+    window.__gxOpfs = { on: false, reason: reason };
+    return false;
   }
 
   async function mountViaOpfs(Module, entries) {
     if (!self.crossOriginIsolated || typeof SharedArrayBuffer === 'undefined') {
-      console.warn('[byo] ?opfs=1 ignored: no cross-origin isolation, so no shared memory');
-      return false;
+      return opfsOff('no cross-origin isolation, so no shared memory');
     }
     if (!Module._dx8wasm_opfs_init || !Module._dx8wasm_opfs_control_addr) {
-      console.warn('[byo] ?opfs=1 ignored: engine lacks the OPFS exports (rebuild needed)');
-      return false;
+      return opfsOff('engine lacks the OPFS exports (rebuild needed)');
     }
     Module._dx8wasm_opfs_init();                     // 0 means "already allocated", not failure
     var addr = Module._dx8wasm_opfs_control_addr();
-    if (!addr) { console.warn('[byo] ?opfs=1 ignored: control block allocation failed'); return false; }
+    if (!addr) return opfsOff('control block allocation failed');
 
     // The worker needs the wasm memory object itself — it is the SharedArrayBuffer the control
     // block lives in. Both of these are Emscripten runtime exports (see emscripten.cmake); if
     // neither is present, say so instead of throwing inside the promise below.
     var mem = (Module.HEAPU8 && Module.HEAPU8.buffer) || (Module.wasmMemory && Module.wasmMemory.buffer);
-    if (!mem) { console.warn('[byo] ?opfs=1 ignored: no HEAPU8/wasmMemory export on Module'); return false; }
+    if (!mem) return opfsOff('no HEAPU8/wasmMemory export on Module');
     if (typeof SharedArrayBuffer !== 'undefined' && !(mem instanceof SharedArrayBuffer)) {
-      console.warn('[byo] ?opfs=1 ignored: wasm memory is not shared (build lacks -pthread?)');
-      return false;
+      return opfsOff('wasm memory is not shared (build lacks -pthread?)');
     }
 
     var worker = new Worker('opfs-io-worker.js');
@@ -158,9 +215,9 @@
       worker.postMessage({ type: 'init', memory: mem, addr: addr, files: entries });
     });
     if (!ready || ready.type !== 'ready') {
-      console.warn('[byo] OPFS I/O worker did not come up:', ready && ready.message || ready);
       worker.terminate();
-      return false;
+      return opfsOff('the I/O worker did not come up' +
+        (ready && ready.message ? ': ' + ready.message : ' within 15 s'));
     }
     // addr is published so a harness (or DevTools) can read the control header live — state,
     // epoch, current request — which is the only way to tell "the engine is blocked waiting on a
@@ -222,63 +279,229 @@
     await walk(assetDir, '');
   }
 
-  // ---- first-run picker UI ----
-  function showPicker(onPick) {
-    var ov = document.createElement('div');
-    ov.style.cssText = 'position:fixed;inset:0;z-index:50;background:#0b0f17;color:#dfe6f2;' +
-      'display:flex;flex-direction:column;align-items:center;justify-content:center;' +
-      'font:15px/1.5 system-ui,sans-serif;text-align:center;padding:24px';
-    ov.innerHTML =
-      '<h1 style="font-weight:700;margin:0 0 8px">Command &amp; Conquer Generals: Zero Hour</h1>' +
-      '<p style="max-width:520px;opacity:.85">This runs your own installed game data — nothing is uploaded. ' +
-      'Select your <b>Zero Hour</b> install folder (the one containing <code>INIZH.big</code>, ' +
-      '<code>MapsZH.big</code>, …). It is stored privately in your browser and reused next time.</p>' +
-      '<button id="gxpick" style="margin-top:14px;padding:10px 18px;font:15px system-ui;cursor:pointer;' +
-      'border-radius:8px;border:1px solid #3a6;background:#1c6;color:#032">Select game folder</button>' +
-      '<div id="gxbar" style="width:340px;max-width:80vw;height:8px;background:#1a2233;border-radius:4px;' +
-      'margin-top:16px;overflow:hidden;display:none"><div id="gxfill" style="height:100%;width:0;' +
-      'background:#1c6;transition:width .2s"></div></div>' +
-      '<p id="gxstat" style="margin-top:10px;min-height:1.4em;opacity:.9"></p>';
-    document.body.appendChild(ov);
-    var stat = ov.querySelector('#gxstat'), bar = ov.querySelector('#gxbar'), fill = ov.querySelector('#gxfill');
-    var setStat = function (t) { stat.textContent = t; };
-    var setProgress = function (frac, text) {
-      bar.style.display = 'block';
-      fill.style.width = Math.max(0, Math.min(100, frac * 100)) + '%';
-      if (text) stat.textContent = 'Importing ' + text + ' — do not close this tab';
-    };
-    ov.querySelector('#gxpick').onclick = async function () {
-      if (!window.showDirectoryPicker) { setStat('This browser lacks the File System Access API — use desktop Chrome/Edge.'); return; }
-      try {
-        var dir = await window.showDirectoryPicker({ id: 'gx-zh', mode: 'read' });
-        setStat('Importing… (first time only; this can take a minute)');
-        await ingestFromFolder(dir, setStat, setProgress);
-        fill.style.width = '100%'; setStat('Done — starting…');
-        onPick();
-      } catch (e) { setStat('' + (e && e.message ? e.message : e)); }
+  // ---- capability probe (wizard step 1) ----
+  //
+  // Every dead-end this feature has is detectable before the player invests any effort: no
+  // picker (Firefox/Safari), no secure context (an http:// LAN address on a phone), no
+  // cross-origin isolation (so no SharedArrayBuffer, so no on-demand reads), or not enough
+  // storage. Today they surface at the picker or, worse, as a silent fallback to the in-RAM
+  // mount that boots identically. Step 1 asks all of them up front.
+  async function probeCapabilities() {
+    var picker = typeof window.showDirectoryPicker === 'function';
+    var secure = !!window.isSecureContext;
+    var isolated = !!self.crossOriginIsolated;
+    var shared = typeof SharedArrayBuffer !== 'undefined';
+
+    var quota = 0, usage = 0;
+    try {
+      var est = await navigator.storage.estimate();
+      quota = est.quota || 0; usage = est.usage || 0;
+    } catch (e) {}
+
+    var blocking = null;
+    if (!secure) blocking = 'This page is not a secure context. Use https:// or localhost.';
+    else if (!picker) blocking = 'This browser cannot open a folder picker. Use Chrome or Edge on a computer.';
+    else if (quota && quota < 1200 * 1048576) blocking = 'Not enough browser storage available.';
+
+    return {
+      picker: picker, secure: secure, isolated: isolated, sharedMemory: shared,
+      quotaBytes: quota, usageBytes: usage, freeBytes: Math.max(0, quota - usage),
+      // On-demand reads need shared memory, which needs cross-origin isolation. Without them
+      // the archives are copied into the wasm heap instead -- it still works, it is just fat,
+      // and the wizard has to say so rather than promise a disk-resident install.
+      opfsReads: isolated && shared,
+      blocking: blocking
     };
   }
 
+  // ---- folder scan (wizard step 2 -> step 3) ----
+  //
+  // Sizes shown to the player must come from THEIR copy, not from a table baked in here:
+  // installs differ (no base-game subfolder, a language pack missing, movies deleted), and a
+  // number that does not match what gets written is the fastest way for this screen to lose
+  // trust. getFile() is metadata-only, so scanning ~22 archives reads no bytes.
+  async function scanFolder(dirHandle) {
+    var G = window.GXByoGroups, groups = {}, hasBase = false;
+
+    // Base-game archives live in a subfolder on a Zero-Hour-over-Generals install.
+    for (var s = 0; s < BASE_SUBDIRS.length; s++) {
+      try { await dirHandle.getDirectoryHandle(BASE_SUBDIRS[s], { create: false }); hasBase = true; break; }
+      catch (e) {}
+    }
+
+    // Cinematics never reach the player in a browser tab, so they no longer feed a group — but
+    // the .bik count/size is still reported so a later step can tell the player what was found.
+    var bikCount = 0, bikBytes = 0;
+    try {
+      for await (var entry of dirHandle.values()) {
+        if (entry.kind === 'file' && /\.bik$/i.test(entry.name)) {
+          bikCount++; bikBytes += (await entry.getFile()).size;
+        }
+      }
+    } catch (e) {}
+
+    var ids = Object.keys(G.GROUPS);
+    for (var i = 0; i < ids.length; i++) {
+      var def = G.GROUPS[ids[i]];
+      var found = [], missing = [], bytes = 0;
+
+      var wanted = def.zh.concat(def.base);
+      for (var j = 0; j < wanted.length; j++) {
+        var fh = await findFile(dirHandle, wanted[j]);
+        if (!fh) { missing.push(wanted[j]); continue; }
+        found.push(wanted[j]);
+        bytes += (await fh.getFile()).size;
+      }
+
+      groups[def.id] = { id: def.id, label: def.label, required: def.required,
+        found: found, missing: missing, bytes: bytes };
+    }
+
+    var totalRequired = 0;
+    ids.forEach(function (id) { if (G.GROUPS[id].required) totalRequired += groups[id].bytes; });
+
+    return { groups: groups, hasBase: hasBase, bikCount: bikCount, bikBytes: bikBytes,
+      totalRequiredBytes: totalRequired };
+  }
+
   // ---- boot integration ----
+  //
+  // Order matters. The old check was "does .gx-complete exist" -- a marker that survives
+  // eviction, a half-written import and partial site-data clearing, so the game booted into a
+  // broken world with nothing to explain it. Now the manifest is read, the install is verified
+  // against it by size, and the outcome decides which of three paths runs. An install made by
+  // the pre-wizard build has no manifest and is ADOPTED, not re-imported: shipping this must not
+  // cost existing players two gigabytes.
+  async function decideAndPrepare(Module) {
+    var assetDir = null;
+    try { assetDir = await getAssetDir(false); } catch (e) { assetDir = null; }
+
+    var manifest = assetDir ? await window.GXByoManifest.read(assetDir) : null;
+
+    if (assetDir && !manifest) {
+      manifest = await window.GXByoManifest.adopt(assetDir);
+      if (manifest) {
+        await window.GXByoManifest.write(assetDir, manifest);
+        console.log('[byo] adopted a pre-wizard install: ' + manifest.files.length + ' file(s)');
+      }
+    }
+
+    if (!manifest) {
+      // setFlow's return is checked: if GXByoSteps exists but is missing FIRST_RUN (version
+      // skew between files that should ship together), setFlow returns false, the wizard's step
+      // list stays empty, and run() would throw indexing steps[idx] with a half-built #gxw-root
+      // left covering the canvas. Fall back the same way the missing-GXByoSteps guard below does
+      // rather than call run() on a flow that failed to arm.
+      if (!window.GXByoWizard.setFlow('first-run')) {
+        console.error('[byo] setFlow(\'first-run\') failed (GXByoSteps.FIRST_RUN missing?) -- ' +
+          'falling back to a direct mount without the wizard.');
+        await mountToFS(Module);
+        return true;
+      }
+      await window.GXByoWizard.run({ mode: 'first-run' });
+      location.reload();
+      return false;                       // never returns; the reload restarts boot
+    }
+
+    var verdict = await window.GXByoManifest.verify(assetDir, manifest);
+    if (!verdict.ok) {
+      console.warn('[byo] install verification failed:', verdict);
+      if (!window.GXByoWizard.setFlow('repair')) {
+        console.error('[byo] setFlow(\'repair\') failed (GXByoSteps.REPAIR missing?) -- ' +
+          'falling back to a direct mount without the wizard.');
+        await mountToFS(Module);
+        return true;
+      }
+      var out = await window.GXByoWizard.run({ mode: 'repair', verdict: verdict, manifest: manifest });
+      if (out.action === 'played-without') {
+        // Played without: drop the damaged entries so the next boot verifies clean instead of
+        // asking the same question forever. Filter by PATH, not name -- verify() itself keys off
+        // path (two entries can share a name at different paths, e.g. an archive and a
+        // same-named Data/Scripts file), and matching by name could drop an undamaged entry.
+        var gone = {};
+        verdict.missingPaths.concat(verdict.short.map(function (s) { return s.path; }))
+          .forEach(function (p) { gone[p] = true; });
+        manifest.files = manifest.files.filter(function (f) { return !gone[f.path]; });
+        await window.GXByoManifest.write(assetDir, manifest);
+      } else if (out.action === 'cancelled') {
+        // The wizard could not navigate anywhere useful (e.g. setFlow/goTo both failed inside
+        // it) and gave up rather than leave run() unresolved. Reloading here would just re-enter
+        // the same failing repair prompt forever, so proceed with whatever is on disk instead --
+        // released below via `return true`, not left held behind a reload that never helps.
+        console.warn('[byo] repair cancelled — proceeding with the damaged install rather than reload-looping');
+      } else {
+        location.reload();
+        return false;
+      }
+    }
+
+    // Per-player skirmish choice (D5). Module already exists here -- game-html.mjs emits this
+    // script after the inline `var Module={...}` block, and that bare `var` would clobber
+    // anything set earlier.
+    if (manifest.skirmishOnly && Module.arguments &&
+        Module.arguments.indexOf('-skirmishonly') < 0) {
+      Module.arguments.push('-skirmishonly');
+    }
+
+    await mountToFS(Module);
+    return true;
+  }
+
   window.Module = window.Module || {};
   var Module = window.Module;
   Module.preRun = Module.preRun || [];
   Module.preRun.push(function () {
     Module.addRunDependency('gx-byo-assets');
-    (async function () {
-      try {
-        if (!(await hasAssets())) {
-          // Hold here until the user picks a folder and ingest completes, then reload so the
-          // engine starts cleanly with assets present.
-          await new Promise(function (resolve) { showPicker(resolve); });
-          location.reload();
-          return; // never removes the dependency; the reload restarts boot with assets ready
-        }
-        await mountToFS(Module);
-      } catch (e) {
-        console.error('[byo] mount failed:', e);
-      }
+
+    // Guard against script-order accidents: if GXByoSteps (and therefore setFlow) is not
+    // present yet, the wizard's step list stays empty and the shell throws indexing steps[idx].
+    // Script order guarantees byo-wizard-steps.js loads before this file, but a wizard that
+    // throws inside preRun would hang the engine behind an unresolved run dependency with no
+    // visible cause, so fall back to the old in-memory mount instead of calling run() blind.
+    if (!window.GXByoWizard || !window.GXByoSteps) {
+      console.error('[byo] GXByoWizard/GXByoSteps missing at boot (script load order?) -- ' +
+        'falling back to a direct mount without the wizard.');
+      mountToFS(Module).catch(function (e) {
+        console.error('[byo] fallback mount failed:', e);
+      }).then(function () {
+        Module.removeRunDependency('gx-byo-assets');
+      });
+      return;
+    }
+
+    decideAndPrepare(Module).then(function (proceed) {
+      if (proceed) Module.removeRunDependency('gx-byo-assets');
+      // When proceed is false a reload is already in flight: leaving the dependency in place
+      // keeps the engine parked instead of starting against assets that are not there.
+    }).catch(function (e) {
+      console.error('[byo] boot preparation failed:', e);
       Module.removeRunDependency('gx-byo-assets');
-    })();
+    });
   });
+
+  // Surface for the wizard (web/byo-wizard.js). Everything above stays private.
+  window.GXByo = {
+    probeCapabilities: probeCapabilities,
+    scanFolder: scanFolder,
+    getAssetDir: getAssetDir,
+    ingest: ingest,
+    opfsRequested: opfsRequested,
+    OPFS_DIR: OPFS_DIR,
+    // Re-entry point from the game's options (not the boot-time wizard): change what is
+    // installed, delete everything, or run the opt-in deep contents check (it re-reads every
+    // byte and compares the length -- it computes no hash).
+    //
+    // setFlow's return is checked here for the same reason every other call site checks it: a
+    // GXByoSteps without MANAGE (version skew between files that ship together) leaves the step
+    // list empty, and run() would then throw indexing steps[idx] with a half-built #gxw-root left
+    // covering the canvas. Resolve like a cancelled flow instead, so the caller gets a result
+    // rather than an exception or a hung promise.
+    openManage: function () {
+      if (!window.GXByoWizard.setFlow('manage')) {
+        console.error('[byo] openManage: setFlow(\'manage\') failed (GXByoSteps.MANAGE missing?)');
+        return Promise.resolve({ action: 'cancelled' });
+      }
+      return window.GXByoWizard.run({ mode: 'manage' });
+    }
+  };
 })();

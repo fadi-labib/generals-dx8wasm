@@ -139,8 +139,11 @@ export function gameHtml(opts = {}) {
   // would find the function missing and fall back to stdout (unreadable by the headless
   // capture harness, which only sees the console).
   const userDataTag = '<script src="telemetry.js"></script>\n<script src="user-data.js"></script>\n<script src="touch-controls.js"></script>\n';
+  const byoTags = ['byo-groups.js', 'byo-manifest.js', 'byo-handle.js', 'byo-wizard.js',
+    'byo-wizard-steps.js', 'byo-assets.js']
+    .map(f => `<script src="${f}"></script>`).join('\n');
   const engineTags = byoAssets
-    ? userDataTag + '<script src="byo-assets.js"></script>\n<script src="GeneralsXZH.js"></script>'
+    ? userDataTag + byoTags + '\n<script src="GeneralsXZH.js"></script>'
     : userDataTag + assetPrefetchScript;
   // Broker selection, in precedence order. brokerOnly REPLACES the public list (nothing you do
   // not control is contacted, at the cost of no fallback if your broker is down); otherwise the

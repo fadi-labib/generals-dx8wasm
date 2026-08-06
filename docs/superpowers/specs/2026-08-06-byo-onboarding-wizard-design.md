@@ -168,6 +168,18 @@ GPU. If they play, the "Everything" preset offers the full 589 MB with confidenc
 the cinematics option is cut and the presets collapse to Skirmish / Full game, with `docs/VIDEO.md`
 corrected to say so.
 
+> **OUTCOME, 2026-08-06 — they do not play. Cinematics are cut.** Real-GPU captures at 7 s, 9 s,
+> 11 s, 12 s, 16 s, 20 s and 30 s against a bundle holding `EA_LOGO.BIK` and `sizzle_review.bik`
+> at the engine's own paths, with empty `Module.arguments`, all show the shell menu — at 7 s with
+> 68 telemetry spans, so no movie ever occupied the screen. The cause is unexamined (see
+> `docs/VIDEO.md`); it does not change this decision. **The `cinematics` group and the
+> "Everything" preset are removed from the design**: presets are Skirmish (1.56 GB) and Full game
+> (2.07 GB), and the only optional groups are speech and music.
+>
+> Found on the way, unrelated to the wizard but recorded because it blocked this measurement: a
+> bundle over ~2 GB is split by `file_packager` into two chunks and `web/game-html.mjs` loads only
+> the first, so the engine boots into missing data and dies — `OPEN-ITEMS.md` §2.
+
 This is deliberately a gate, not a caveat: the whole point of showing a size number is that the
 player can trust it, and "2.65 GB, but 589 MB of it might not do anything" spends that trust.
 
@@ -210,10 +222,12 @@ that actually occur: file missing (eviction), size short (interrupted write), ma
 `denied`, a missing handle, or a moved folder falls through to the full wizard. Repair re-imports
 only the damaged entries — "3 files missing, 240 MB to repair" rather than 2 GB.
 
-**Deep verification is opt-in.** Hashing 2 GB on every boot would add seconds to an otherwise
+**Deep verification is opt-in.** Reading 2 GB on every boot would add seconds to an otherwise
 instant load, to catch corruption OPFS does not realistically produce. "Verify game data" is a
-button in the Manage screen instead: full read-and-hash, on demand, when someone suspects
-something.
+button in the Manage screen instead: it reads every byte of every file, on demand, when someone
+suspects something. That still computes no hash and cannot detect a file of the right length with
+wrong contents — it catches a read that errors or truncates mid-stream, which the byte-count check
+below cannot.
 
 **Migration trap for the plan.** Installs made by the current build have `.gx-complete` and no
 manifest. Treating "no manifest" as "not installed" would force every existing player through a
@@ -256,8 +270,9 @@ player later wanting more; D2's "Manage game data" re-entry adds it.
 cannot detect a file that is the right length but wrong inside. That is the correct trade for a
 per-boot check — the failure modes OPFS actually produces are eviction and truncation, both of
 which show up in the size — but it means "verified" in this design means "present and the expected
-length", and the UI should not say more than that. The Manage screen's hash-based check is where a
-stronger claim can be made.
+length", and the UI should not say more than that. The Manage screen's deep check reads every byte
+instead of just the length, so it catches a read that errors or truncates mid-stream too — but it
+still computes no hash and cannot detect a file of the right length with the wrong contents.
 
 ## 6. What this does not change
 

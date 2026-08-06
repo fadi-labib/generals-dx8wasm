@@ -504,6 +504,32 @@ same-frame pair; a check box appears not to.
 
 ## 2. Genuinely missing — not built ❌
 
+### A bundle over ~2 GB silently loses half its data ❌ **found 2026-08-06**
+`file_packager` splits a large bundle into `assets.data` + `assets_1.data` (+ `assets_1.js`), and
+it warns while doing it: *"file packager is splitting bundle into 2 chunks"*. But
+[`web/game-html.mjs:98`](../web/game-html.mjs) injects **only `assets.js`**. The second chunk is
+never loaded, so the data it holds is simply absent and the engine dies during init.
+
+Measured: a 2031 MB `IN_GAME=1 MOVIES=1` bundle reported `[gx] assets 100%`, logged
+`WW3D::Init() returned: 0`, and then produced **zero telemetry spans** at 20 s, 55 s and 120 s —
+never reaching the simulation. A 1467 MB single-chunk bundle on the *same engine* reached the shell
+menu at 60 FPS in 7 s. Evidence:
+[`img/2026-08-06-split-bundle-dead.png`](img/2026-08-06-split-bundle-dead.png).
+
+Why it has not bitten before: the shipped bundle is 1.27 GiB, under the threshold. It bites the
+moment anyone adds the full movie set, or full art plus speech.
+
+**Fix:** have `game-html.mjs` inject every `assets_N.js` the build produced (or make
+`pack-assets.sh` fail loudly on a split rather than emitting a bundle that cannot load). Either
+way, a silent 100% progress bar in front of missing data is the part to remove.
+
+### Cinematics do not reach the player ❌ **found 2026-08-06**
+The intro never plays in a live tab even with the movies correctly packed — see
+[`VIDEO.md`](VIDEO.md) for the measurement and the two unexamined candidate causes. The decode
+path passes its headless test, so this is a "works in isolation, absent in the product" gap rather
+than a broken decoder. Consequence for distribution: the BYO onboarding wizard does **not** offer
+cinematics ([`superpowers/specs/2026-08-06-byo-onboarding-wizard-design.md`](superpowers/specs/2026-08-06-byo-onboarding-wizard-design.md) D6).
+
 ### Mobile / touch controls (part of task #26)
 - ✅ **Built** — `web/touch-controls.js`, a port of the device-tuned iOS/Android translator
   (`Generals-Android` fork: `SDL3GameEngine.cpp` + `docs/port/TOUCH_CONTROLS.md`). The engine
@@ -634,9 +660,28 @@ same-frame pair; a check box appears not to.
 - ✅ **BYO OPFS → engine-FS mount verified** (`web-runtime/byo-mount-test.mjs`) — the half that
   runs on *every* launch, including nested paths. It could **never have worked** before this
   session: it is built entirely on `Module.FS`, which was not exported (see §0).
+- ✅ **First-run onboarding wizard, done 2026-08-06** — replaces the old one-button picker with a
+  browser-capability check, folder selection, a content step (Skirmish / Full game, sizes measured
+  from the player's own copy — no "Everything" preset; cinematics were cut, see below), a review
+  step, the import, and a boot-time verifier (`.gx-manifest.json`, byte-size check) that repairs
+  rather than re-imports on drift. Installs made before the wizard shipped are adopted, not
+  re-imported. Design: [`superpowers/specs/2026-08-06-byo-onboarding-wizard-design.md`](superpowers/specs/2026-08-06-byo-onboarding-wizard-design.md).
+  Gated in CI (fast path: `byo-groups-test.mjs`, `byo-manifest-test.mjs`, `byo-probe-test.mjs`,
+  `byo-scan-test.mjs`, `byo-ingest-test.mjs`, `byo-handle-test.mjs`, `byo-wizard-nav-test.mjs`,
+  `byo-wizard-steps-test.mjs`, `byo-repair-test.mjs`, `byo-manage-test.mjs`,
+  `byo-opfs-default-test.mjs`; heavy path: `byo-packaging-test.mjs`, `byo-boot-test.mjs`,
+  `byo-mount-test.mjs`).
+- ❌ **The Manage screen has no in-game entry point.** `GXByo.openManage()` is implemented,
+  tested (`web-runtime/byo-manage-test.mjs`) and shipped in the BYO dist — change what is
+  installed, run the opt-in deep contents check, delete everything — but **nothing calls it**.
+  Reaching it today means typing `GXByo.openManage()` in the console. The missing half is an
+  options-menu item inside the engine (a `.wnd` layout entry plus its callback), which is
+  engine-side C++ work and was deliberately left outside the wizard branch. Until it exists, the
+  re-entry half of spec D2 ("Manage game data" reopens the wizard) is API-only.
 - ⚠️ **The folder picker itself is still manual** — it needs a real user gesture and a real
-  install, so it cannot be automated. Verify: `BYO=1 node scripts/build-static.mjs`, serve,
-  import your Zero Hour folder, confirm it boots.
+  install, so it cannot be automated. Verify: `BYO=1 node scripts/build-static.mjs`, serve, run the
+  wizard, import your Zero Hour folder, confirm it boots. A human should also walk the full flow
+  cold — see [`MANUAL-TESTS.md`](MANUAL-TESTS.md) T7.
 
 ---
 

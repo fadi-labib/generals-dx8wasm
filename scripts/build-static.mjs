@@ -117,7 +117,13 @@ for (const f of ['GeneralsXZH.js', 'GeneralsXZH.wasm'])
 }
 
 if (byo) {
-  copyFileSync(join(repo, 'web', 'byo-assets.js'), join(out, 'byo-assets.js'));
+  // The BYO loader is five files now: the wizard and its data model load before it, because it
+  // calls into them from Module.preRun. A missing one is a 404 that presents as "the wizard
+  // never appeared".
+  for (const f of ['byo-groups.js', 'byo-manifest.js', 'byo-handle.js', 'byo-wizard.js',
+                   'byo-wizard-steps.js', 'byo-assets.js']) {
+    copyFileSync(join(repo, 'web', f), join(out, f));
+  }
   console.log('BYO build — no game data shipped; players import their own Zero Hour folder on first run.');
 } else {
   copyFileSync(asset('assets.js'), join(out, 'assets.js'));

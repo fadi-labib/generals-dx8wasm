@@ -69,7 +69,9 @@ const server = createServer((q, s) => {
   // user-data.js must be reachable here or the IDBFS mount never happens and saves/replays
   // silently fall back to RAM-only MEMFS.
   if (p === '/user-data.js' || p === '/touch-controls.js' || p === '/telemetry.js' ||
-      p === '/opfs-io-worker.js') {
+      p === '/opfs-io-worker.js' || p === '/byo-assets.js' || p === '/byo-groups.js' ||
+      p === '/byo-manifest.js' || p === '/byo-handle.js' || p === '/byo-wizard.js' ||
+      p === '/byo-wizard-steps.js') {
     const uf = join(repo, 'web', p.slice(1));
     let ust; try { ust = statSync(uf); } catch { s.writeHead(404).end(); return; }
     s.setHeader('Cache-Control', 'no-store');
