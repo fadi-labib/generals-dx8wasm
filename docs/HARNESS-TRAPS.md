@@ -186,6 +186,29 @@ placeholder row). They cost nothing next to the ~4-minute boot they save.
 
 ---
 
+## 4b. Three traps the BYO wizard added (2026-08-06)
+
+- **A test that is red and unreferenced by `ci.sh` is indistinguishable from one that passes.**
+  `byo-mount-test.mjs` went red the moment on-demand OPFS reads became the default — archives are
+  now deliberately zero-byte MEMFS placeholders, so its contents assertion could never match — and
+  it stayed red across four commits because nothing ran it. Two task-level regression lists named
+  it and passed *before* the flip; the flip came later. **If a suite is worth writing, wire it into
+  `ci.sh` in the same commit.** Nobody has swept the rest of `web-runtime/` for the same shape.
+- **Asserting the absence of something proves nothing about the thing you wanted.** The boot-routing
+  gate originally checked "no wizard appeared" for the routes that are supposed to boot. Sabotaging
+  the run-dependency release so the engine hung *forever* still produced `PASS: 0 failing checks`,
+  and so did making the mount copy nothing. Absence of a wizard is not evidence of a boot. The gate
+  now asserts positively that the engine started **and** a file is mounted — and note the oracle is
+  a `[INI]` console line plus `FS.stat`, not `Module.calledRun`, because `calledRun` is not an
+  exported runtime method in this build and exporting it would cost an engine relink. A dual-signal
+  proxy that was sabotage-verified in both directions beats a single clean-looking one you cannot
+  have.
+- **The OPFS I/O worker holds an exclusive sync access handle for the life of a loaded page**, so a
+  harness that writes into OPFS directly while a page is still open will race it — and this only
+  started biting when on-demand reads became the default. The fix is choreography, not
+  synchronisation: navigate the page away (or close it) before seeding, and re-open afterwards. A
+  test that starts failing the week a default flips is usually being told something true.
+
 ## 5. Repo and process
 
 - **`GH_TOKEN` overrides the keyring** and points at a work account, so personal pushes fail as

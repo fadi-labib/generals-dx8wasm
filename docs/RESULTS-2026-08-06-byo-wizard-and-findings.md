@@ -290,3 +290,24 @@ window.__gxOpfs         // {on:true, sync:N, ...} or {on:false, reason:'...'}
 | **No phone has run any of this** | `MANUAL-TESTS.md` T1/T2b remain the highest-value human tests |
 | **The rest of `web-runtime/` unswept** | §3c — other tests may be red and unreferenced |
 | **`opfs-archive-test`'s Pss check** | Fails at noise level (45 vs 47 MiB) on both paths; the MEMFS 1133→0 assertion above it carries the real proof |
+
+### Known limitations accepted during the build
+
+These were reviewed, judged non-blocking, and are recorded here because the execution ledger that
+held them does not survive the branch.
+
+- **Two fixes have no dedicated covering test.** The `setFlow` return-value check and the
+  played-without `path`-vs-`name` filter were verified by inspection and are exercised indirectly
+  (the former by the boot test's fallback paths, the latter only reachable through
+  "play without them"). Worth a test; not worth blocking on.
+- **The boot-completion oracle is a proxy.** It waits on an engine `[INI]` console line plus an
+  `FS.stat`, because `Module.calledRun` is not an exported runtime method in this build and
+  exporting it would need an engine relink. Both signals were sabotage-verified in both directions.
+- **`ctx.repairOnly` is cleared at three call sites** rather than derived from `ctx.mode` where
+  `install` builds its ingest options. A fourth flow switch added later would have to remember to
+  clear it — the failure mode is C2 in §3a, which is not a cheap one to rediscover.
+- **The plan document still names an "Everything" preset** in one place, a planning artifact
+  predating the cinematics cut. The shipped docs and code do not.
+- **The heavy CI gates need a real GPU and a Release engine**, so `byo-packaging`, `byo-boot` and
+  `byo-mount` only run on a local `CI_HEAVY=1` pass. `byo-packaging-test.mjs` needs no GPU and
+  could move to the fast list if a BYO `dist/` were built there.
