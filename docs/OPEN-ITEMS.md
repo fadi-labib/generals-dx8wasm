@@ -892,6 +892,57 @@ already been bitten by once. **All three are now closed**; the descriptions are 
 
 ---
 
+## 4e. Build guards that lied — fixed 2026-08-06 ✅
+
+`scripts/build-engine.sh` only. Found while re-verifying `8178e4b` (the ports-cache fix for
+`duplicate symbol: inflate_copyright`) on the machine that first hit it. All three are closed in
+`fe4037b`; full record with the evidence in
+[`RESULTS-2026-08-06-build-guards-and-races.md`](RESULTS-2026-08-06-build-guards-and-races.md).
+Every one is the same mistake at a different scale: **a decision made from state that something
+else was still in the middle of creating.**
+
+- ✅ **Unsourced emsdk failed with zero output** — `command -v emcc || source
+  "$HOME/emsdk/emsdk_env.sh" >/dev/null 2>&1`. The SDK here is the sibling `../emsdk`, so the
+  source failed; `2>&1` ate the message; `set -e` then aborted on the failed `||` list. Exit 1,
+  no output, indistinguishable from a build that did nothing. Now probes `$EMSDK`, `../emsdk` and
+  `~/emsdk`, then names the missing tool.
+
+  *The trap:* an interactive login shell already exports `EMSDK`, so `command -v emcc`
+  short-circuits and the broken half never runs. It only bites where nothing sourced the SDK
+  first — CI, `sh -c`, an agent shell. The fix's own probes must sit inside `if ...; then`, the
+  form `set -e` exempts; written as `[ -f "$x" ] && source "$x"` it reintroduces the same bug.
+
+- ✅ **A failed configure counted as a configured tree** — the guard was
+  `[ ! -f "$BD/CMakeCache.txt" ]`. Observed live: a configure that died at
+  `cmake/emscripten.cmake:21` still left a `CMakeCache.txt` containing no `ZLIB_*` entries at all,
+  so the next run skipped `emcmake` and ran `cmake --build` against a never-generated tree. Keyed
+  on `build.ninja` instead.
+
+  *The trap:* `CMakeCache.txt` is written early in a configure and survives its failure. It marks
+  "a configure started here", never "a configure succeeded here". ⚠️ The recovery itself is
+  untested end to end — the behaviour it fixes was observed, the fix is by construction.
+
+- ✅ **The port priming skipped every existing tree** — `8178e4b` put `embuilder` *inside* that
+  guard, so it never reached the trees that had already hit the bug (they needed an `rm -rf` first),
+  and never covered ninja's implicit reconfigure when a `CMakeLists.txt` changes. It is 0.01s warm,
+  so it now runs unconditionally.
+
+- ⚠️ **Still open — a libc++ signature mismatch survives the link.** Not a regression from the
+  above; present in the green build. `_ZNSt3__223__libcpp_atomic_monitorEPVKv` is `(i32) -> i32` in
+  `libz_gameengine.a(FileSystem.cpp.o)` and `(i32) -> i64` in `libc++-mt-legacyexcept.a`. `wasm-ld`
+  only warns, so it links and rides into `std::atomic` wait/notify. The two obvious explanations
+  are both ruled out: that file has no atomics, and it *is* compiled with `-pthread`. Nothing yet
+  shows it misbehaving at runtime.
+
+- **Never run two builds against one `$BD`.** Two concurrent configures produced three identical
+  `fatal: could not open '.../glm-src/.git/objects/pack/tmp_pack_*' for reading` failures, because
+  CMake's generated clone step `rm -rf`s `glm-src` before every attempt and each build deleted the
+  other's half-written clone. Disk, inodes, `git` and the network were all clean; the same full
+  clone into the same path succeeded once only one build was running. The error names `git` and a
+  missing pack file, so it sends you everywhere except the actual cause.
+
+---
+
 ## 5. Known-rough — works, but not polished
 
 - **Late-game slowdown** — per-frame logic scales with unit count (~2 ms → ~6 ms in the `-stress`

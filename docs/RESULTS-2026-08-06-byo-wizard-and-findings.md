@@ -220,6 +220,12 @@ by accident and never sees it again.
 `embuilder build zlib freetype` before configuring. A no-op once the cache is warm. A stale
 `build/` dir must still be deleted, because `ZLIB_LIBRARY_RELEASE-NOTFOUND` is cached.
 
+Re-verifying this fix on the machine that first hit the bug turned up three more defects in the
+same script, plus the half of the zlib collision the error message hid — a `inflate_fast` ABI
+mis-bind that a *clean* link would have carried into the binary silently:
+[`RESULTS-2026-08-06-build-guards-and-races.md`](RESULTS-2026-08-06-build-guards-and-races.md)
+(`fe4037b`).
+
 ---
 
 ## 5. How to test this
