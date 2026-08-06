@@ -404,6 +404,7 @@ File System Access API, which neither has.
 | | |
 |---|---|
 | [`docs/STATUS.md`](docs/STATUS.md) | What works right now |
+| [`docs/RESULTS-2026-08-06-byo-wizard-and-findings.md`](docs/RESULTS-2026-08-06-byo-wizard-and-findings.md) | The onboarding wizard, and every finding from building it — including two open bugs unrelated to it |
 | [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md) | Everything not done, not tested, or parked |
 | [`docs/ASSET-SIZE.md`](docs/ASSET-SIZE.md) | Where the bundle's bytes go, and how it got to 1.27 GiB |
 | [`docs/MANUAL-TESTS.md`](docs/MANUAL-TESTS.md) | The tests that need a human — phone, eyes, ears, a second player |
