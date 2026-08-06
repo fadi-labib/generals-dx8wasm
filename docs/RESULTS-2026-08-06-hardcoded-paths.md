@@ -192,12 +192,17 @@ now resolves — and passed once `GX_BUILD_DIR` was supplied.
 
 ### What was NOT verified
 
-**These were checked for syntax and path resolution only, not executed:** `glloss-test`,
-`lifecycle-test`, `mp-2p`, `mp-lobby-n`, `mp-loss-test`, `mp-mesh-n`, `mp-nav`,
-`replay-determinism-test`, `scratch-capture`, `touch-test`, `user-data-test`, `video-test`. They need
-a real GPU, a Release engine and in most cases packed retail assets. The path fix is uniform and two
-representatives of it now pass, but **the full `CI_HEAVY=1` path has still never been observed
-completing end to end** — it should be run before the next claim that it is green.
+Twelve were originally checked for syntax and path resolution only. A later pass the same day
+executed as many as this machine allows, which cut that list in half:
+
+| Harness | Outcome |
+|---|---|
+| `glloss-test`, `touch-test`, `mp-loss-test`, `mp-mesh-n` (`N=2`) | **PASS** — Release engine, no game data needed |
+| `user-data-test`, `lifecycle-test` | tried; genuinely need retail assets (`lifecycle-test`: *"engine never reached a running skirmish (0 logic.frame records)"*) |
+| `mp-2p`, `mp-lobby-n`, `mp-nav`, `replay-determinism-test`, `scratch-capture`, `video-test` | **still unexecuted** — each drives the shell menu or loads a map, so each needs the retail install |
+
+So six remain unproven rather than twelve, and **the full `CI_HEAVY=1` path has still never been
+observed completing end to end** — it should be run before the next claim that it is green.
 
 ---
 

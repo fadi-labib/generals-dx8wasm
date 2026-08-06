@@ -175,8 +175,40 @@ was written for, carries a header explaining why the flag must not be deleted, g
 asserting the placeholder design under the default, and **is wired into CI**.
 
 That is the lesson worth keeping: a correct-looking test that is red and unreferenced is
-indistinguishable from one that passes. Nobody has swept the rest of `web-runtime/` for the same
-shape.
+indistinguishable from one that passes.
+
+**The sweep is now done.** Seven harnesses were never named by `scripts/ci.sh`:
+
+| Harness | State when found | Now |
+|---|---|---|
+| `mp-test.mjs` | green, ungated | **fast list** — browser, no engine, no game data |
+| `touch-test.mjs` | green, ungated | heavy list — engine, no game data |
+| `broker-test.mjs` (web-runtime) | green, ungated | heavy list — engine, no game data |
+| `glloss-test.mjs` | **RED**, ungated | heavy list, after fixing it |
+| `audio-decode-test.mjs` | needs game data, and starts no server | heavy list behind a loud SKIP, with `serve_on 8153` |
+| `options-lod-test.mjs` | takes `<url> <LOD>` args | left out on purpose, reason recorded in `ci.sh` |
+| `save-load-test.mjs` | ~8 min, GPU + assets | left out on purpose, reason recorded in `ci.sh` |
+
+`glloss-test` is the one that mattered, and it had **the same shape as `byo-mount-test`**: red for a
+config reason nobody could see. It read the context-lost glue from a hardcoded `build/wasm-engine`
+while the server it spawned honoured `GX_BUILD_DIR`, so pointing the run at a Release tree made it
+read one build and drive another — and with only a Release tree on disk it died on `ENOENT` before
+its first assertion. One line. It passes now.
+
+A note on the two left ungated: writing *why* into `ci.sh` is the point. An undocumented omission
+is indistinguishable from an oversight, and the next sweep pays to rediscover it.
+
+### What the sweep also settled about the 12 path-fixed harnesses
+
+[`RESULTS-2026-08-06-hardcoded-paths.md`](RESULTS-2026-08-06-hardcoded-paths.md) had to record 12
+harnesses as syntax- and path-checked but never executed. Running them moved four into "proven":
+`glloss-test`, `touch-test`, `mp-loss-test` and `mp-mesh-n` (at `N=2`) all pass with a Release
+engine and **no game data at all** — the MP ones are transport-only by design.
+
+`user-data-test` and `lifecycle-test` were tried and genuinely need assets; `lifecycle-test` says so
+itself (*"engine never reached a running skirmish (0 logic.frame records)"*). Those two plus
+`mp-2p`, `mp-lobby-n`, `mp-nav`, `replay-determinism-test`, `scratch-capture` and `video-test` still
+need the machine with the retail install. Six remain untested, not twelve.
 
 ### 3e. Player-supplied filenames could inject script ❌ → fixed
 

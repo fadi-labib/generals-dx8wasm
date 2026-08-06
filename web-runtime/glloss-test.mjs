@@ -22,9 +22,15 @@ import { fileURLToPath } from 'node:url';
 const ENG = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 8160);
 const BOOT = Number(process.env.BOOT || 60000);   // must be rendering before we can lose it
+// Honour GX_BUILD_DIR like lifecycle-test and replay-determinism-test do. This was pinned to the
+// default 'build/wasm-engine' in the glue-reading line below while the SERVER was left on
+// whatever the environment said, so pointing the run at a Release tree made the test read one
+// build's glue and drive another -- and with only a Release tree present it died on ENOENT before
+// reaching a single assertion. Ungated, so nobody saw it.
+const BUILD = process.env.GX_BUILD_DIR || 'build/wasm-engine';
 
 const srv = spawn('node', ['scripts/serve-game.mjs'], {
-  cwd: ENG, env: { ...process.env, PORT: String(PORT) }, stdio: 'ignore',
+  cwd: ENG, env: { ...process.env, PORT: String(PORT), GX_BUILD_DIR: BUILD }, stdio: 'ignore',
 });
 process.on('exit', () => { try { srv.kill('SIGKILL'); } catch {} });
 await new Promise(r => setTimeout(r, 1500));
@@ -64,7 +70,7 @@ console.log('\n2. the SDK half is compiled in');
 {
   // The detection lives in platform::present(); its MAIN_THREAD_EM_ASM string is a literal in
   // the JS glue, so its presence proves the path is built rather than compiled out.
-  const glue = readFileSync(join(ENG, 'build/wasm-engine/GeneralsMD/GeneralsXZH.js'), 'utf8');
+  const glue = readFileSync(join(ENG, BUILD, 'GeneralsMD', 'GeneralsXZH.js'), 'utf8');
   check(/WebGL context lost/.test(glue), 'present() carries the context-lost check');
   check(/gxContextLost/.test(glue), 'and calls gxContextLost on the page');
 }

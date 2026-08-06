@@ -97,6 +97,13 @@ node web-runtime/byo-repair-test.mjs
 node web-runtime/byo-manage-test.mjs
 node web-runtime/byo-opfs-default-test.mjs
 
+# The MP signaling/datagram transport end to end (WebRTC peer link + WebUDP Bind/Write/Read)
+# against a page it serves itself out of web-mp/. Browser, but NO engine and NO game data, so it
+# belongs in the fast list. It was ungated until 2026-08-06 and passing the whole time -- found by
+# sweeping web-runtime/ for harnesses ci.sh never names, which docs/RESULTS-2026-08-06-byo-wizard
+# -and-findings.md §3c had listed as still-not-done.
+node web-runtime/mp-test.mjs
+
 # web-mp/broker-test.mjs is a plain WebSocket/MQTT client against the standalone
 # broker (web-mp/broker-server.mjs) -- no browser, no engine boot. Spawn the broker,
 # run the round-trip, and make sure it's dead either way.
@@ -209,6 +216,24 @@ node web-runtime/lifecycle-test.mjs
 # including tel.dropped. Without it in this list the drop-count gate -- the thing that lets a
 # "zero records of X" claim be honest -- was only ever run by hand.
 node web-runtime/replay-determinism-test.mjs
+# --- three harnesses that were ungated until 2026-08-06 -------------------------------------
+# All found by sweeping web-runtime/ for files ci.sh never names -- the sweep that
+# docs/RESULTS-2026-08-06-byo-wizard-and-findings.md §3c recorded as still not done. Each needs
+# the engine built above but NO game data, so this is the cheapest place they can live.
+#
+# glloss-test was RED when found, and only because it read the context-lost glue from a hardcoded
+# 'build/wasm-engine' while its server honoured GX_BUILD_DIR: pointed at a Release tree it read one
+# build and drove another, and with only a Release tree present it died on ENOENT before its first
+# assertion. Ungated, so nobody saw it. Exactly the shape byo-mount-test had.
+node web-runtime/glloss-test.mjs
+# The touch gesture layer: real multi-touch in over CDP, spies on what reaches the canvas. Passing
+# the whole time it was ungated. The engine consumes only mouse events, so this is the only cover
+# for the translation every phone player depends on.
+node web-runtime/touch-test.mjs
+# WebRTC signaling over the LOCAL broker attached to serve-game (not the standalone one the fast
+# list uses, and not the public brokers) -- the path a self-hosted deployment actually takes.
+node web-runtime/broker-test.mjs
+
 # On-demand OPFS archive reads. Needs the player's OWN game folder, which no CI runner has and
 # which cannot be shipped, so this SKIPS loudly rather than failing when the assets are absent --
 # a silent skip would let the gate rot unnoticed. Everything it covers that does NOT need assets
@@ -220,6 +245,30 @@ else
   echo "  SKIP: opfs-archive-test (no game folder at ${GX_ASSET_SRC:-build/asset-work/shadow-sfxonly};" \
        "set GX_ASSET_SRC to run it)"
 fi
+
+# Audio decode, also ungated until 2026-08-06. Same deal as opfs-archive-test: it needs REAL game
+# data, because the oracle is an AudioContext the engine only creates once it has booted far enough
+# to play something. Without assets it fails as "no AudioContext in 120 s", which is a true
+# statement about a game that never started rather than anything about audio -- so guard it and
+# SKIP loudly. Unlike the others it also does NOT start its own server (it asserts one is already
+# on :8153 and says so), which is the same defect options-roundtrip and touch-gadget have; serve_on
+# is right here, so use it.
+if [ -f build/wasm-engine/GeneralsMD/assets.js ]; then
+  serve_on 8153
+  node web-runtime/audio-decode-test.mjs
+else
+  echo "  SKIP: audio-decode-test (no packed assets at build/wasm-engine/GeneralsMD/assets.js;" \
+       "run scripts/pack-assets.sh to enable it)"
+fi
+
+# NOT gated, deliberately -- both are named here so the next sweep does not rediscover them as gaps
+# and so the reason survives outside somebody's memory:
+#   * web-runtime/options-lod-test.mjs takes `<url> <LOD> [bootMs]` and drives a server someone else
+#     is running. A parameterised investigation tool, not a self-contained gate; wiring it in would
+#     mean inventing a scenario it was never written to defend.
+#   * web-runtime/save-load-test.mjs is the D1 save/load UI round-trip: a real GPU, real assets, a
+#     real match and ~8 minutes. Its cost is the whole reason it is a MANUAL-TESTS.md entry rather
+#     than a gate. Both live in docs/MANUAL-TESTS.md under "Machine tests you can just run".
 
 # The onboarding wizard's packaging (script load order, byo-assets.js shipped) and its boot-time
 # verify/repair path against a real BYO dist/. Needs the engine built above and a BYO static
