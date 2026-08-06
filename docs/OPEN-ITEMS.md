@@ -669,7 +669,8 @@ cinematics ([`superpowers/specs/2026-08-06-byo-onboarding-wizard-design.md`](sup
   Gated in CI (fast path: `byo-groups-test.mjs`, `byo-manifest-test.mjs`, `byo-probe-test.mjs`,
   `byo-scan-test.mjs`, `byo-ingest-test.mjs`, `byo-handle-test.mjs`, `byo-wizard-nav-test.mjs`,
   `byo-wizard-steps-test.mjs`, `byo-repair-test.mjs`, `byo-manage-test.mjs`,
-  `byo-opfs-default-test.mjs`; heavy path: `byo-packaging-test.mjs`, `byo-boot-test.mjs`).
+  `byo-opfs-default-test.mjs`; heavy path: `byo-packaging-test.mjs`, `byo-boot-test.mjs`,
+  `byo-mount-test.mjs`).
 - ❌ **The Manage screen has no in-game entry point.** `GXByo.openManage()` is implemented,
   tested (`web-runtime/byo-manage-test.mjs`) and shipped in the BYO dist — change what is
   installed, run the opt-in deep contents check, delete everything — but **nothing calls it**.
