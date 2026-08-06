@@ -1369,8 +1369,9 @@ git commit -m "feat(byo): persist the picked folder handle so repairs need not r
 
 **Interfaces:**
 - Consumes: nothing yet (steps are wired in Tasks 9-11).
-- Produces: `window.GXByoWizard.run(options)` → `Promise<{ action, selection, skirmishOnly }>` where `action` is `'installed' | 'repaired' | 'played-without' | 'cancelled'`; `options = { mode: 'first-run'|'repair'|'manage', verdict?, manifest? }`.
+- Produces: `window.GXByoWizard.run(options)` → `Promise<{ action, selection, skirmishOnly }>` where `action` is `'installed' | 'repaired' | 'played-without' | 'deleted' | 'closed' | 'cancelled'`; `options = { mode: 'first-run'|'repair'|'manage', verdict?, manifest? }`.
   Internal contract every step object satisfies: `{ id, title, render(host, ctx), canAdvance(ctx), onEnter?(ctx), nextLabel?, hideBack? }`.
+- Also produces `GXByoWizard.setFlow(name)` where name is `'first-run' | 'repair' | 'manage'` — the **public** way to choose a step list, resolving to `GXByoSteps.FIRST_RUN` / `.REPAIR` / `.MANAGE`. `run(options)` calls it from `options.mode` when no flow has been set explicitly. `__setSteps` stays, but is test-only: production code must never call it.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -1565,10 +1566,23 @@ Create `web/byo-wizard.js`:
     return new Promise(function (r) { resolve = r; });
   }
 
+  // Public: choose which flow's screens to show. Production code calls THIS, never __setSteps --
+  // reaching into a test seam to switch flows is how a seam quietly becomes load-bearing API.
+  function setFlow(name) {
+    var s = window.GXByoSteps;
+    if (!s) return false;
+    var list = name === 'repair' ? s.REPAIR : (name === 'manage' ? s.MANAGE : s.FIRST_RUN);
+    if (!list) return false;
+    steps = list;
+    return true;
+  }
+
   window.GXByoWizard = {
     run: run,
-    // Test seams. __setSteps replaces the step list so navigation can be exercised without any
-    // OPFS or picker involvement; the rest let a test drive the machine directly.
+    setFlow: setFlow,
+    // Test seams. __setSteps injects an arbitrary step list so navigation can be exercised
+    // without any OPFS or picker involvement; the rest let a test drive the machine directly.
+    // None of these may be called from production code.
     __setSteps: function (s) { steps = s; },
     __ctx: function () { return ctx; },
     __refresh: refresh,
@@ -1866,7 +1880,7 @@ Create `web/byo-wizard-steps.js` with the first three steps (Tasks 10-11 append 
 In `web/byo-wizard.js`, make `run` default to the real steps — replace `idx = 0;` in `run` with:
 
 ```js
-    if (!steps.length && window.GXByoSteps) steps = window.GXByoSteps.FIRST_RUN;
+    if (!steps.length) setFlow(ctx.mode);
     idx = 0;
 ```
 
@@ -2455,7 +2469,7 @@ In `web/byo-wizard-steps.js`, add before the export:
       re.id = 'gxw-reinstall';
       re.onclick = function () {
         ctx.mode = 'first-run';
-        window.GXByoWizard.__setSteps(window.GXByoSteps.FIRST_RUN);
+        window.GXByoWizard.setFlow('first-run');
         ctx.goTo('folder');
       };
       host.appendChild(re);
@@ -2655,7 +2669,7 @@ In `web/byo-assets.js`, delete `hasAssets` (lines 38-45) and the whole `// ---- 
     }
 
     if (!manifest) {
-      window.GXByoWizard.__setSteps(window.GXByoSteps.FIRST_RUN);
+      window.GXByoWizard.setFlow('first-run');
       await window.GXByoWizard.run({ mode: 'first-run' });
       location.reload();
       return false;                       // never returns; the reload restarts boot
@@ -2664,7 +2678,7 @@ In `web/byo-assets.js`, delete `hasAssets` (lines 38-45) and the whole `// ---- 
     var verdict = await window.GXByoManifest.verify(assetDir, manifest);
     if (!verdict.ok) {
       console.warn('[byo] install verification failed:', verdict);
-      window.GXByoWizard.__setSteps(window.GXByoSteps.REPAIR);
+      window.GXByoWizard.setFlow('repair');
       var out = await window.GXByoWizard.run({ mode: 'repair', verdict: verdict, manifest: manifest });
       if (out.action !== 'played-without') { location.reload(); return false; }
       // Played without: drop the damaged entries so the next boot verifies clean instead of
@@ -3211,7 +3225,7 @@ In `web/byo-wizard-steps.js`, add before the export:
           cinematics: !!m.selection.cinematics };
         ctx.preset = 'custom';
         // Changing the selection means importing again, which needs the folder back.
-        window.GXByoWizard.__setSteps(window.GXByoSteps.FIRST_RUN);
+        window.GXByoWizard.setFlow('first-run');
         ctx.goTo('folder');
       };
       host.appendChild(change);
@@ -3288,7 +3302,7 @@ In `web/byo-assets.js`, add to the `window.GXByo` export:
 
 ```js
     openManage: function () {
-      window.GXByoWizard.__setSteps(window.GXByoSteps.MANAGE);
+      window.GXByoWizard.setFlow('manage');
       return window.GXByoWizard.run({ mode: 'manage' });
     },
 ```
