@@ -147,12 +147,38 @@ so the ~24 ms that is backend-sensitive is **cost per call in paths that are cou
 the ~750 state changes (`SetRenderState`/`SetTexture`/`SetTextureStageState`/`SetTransform`) plus
 texture and buffer uploads.
 
-- [ ] **Time the state-change and upload paths.** One more gauge pair in
-      `dx8wasm/runtime/d3d8webgl/device.cpp`, same shape as the existing four. Until this exists,
-      "the state calls are the cost" is a hypothesis, not a measurement.
-- [ ] **Do NOT start batching or a WebGPU backend before that.** Both were proposed this session and
-      both are already falsified for this workload: 264 draws costing 0.79 ms leaves nothing for
-      either to win (`AB-05`). `dx8wasm`'s ROADMAP Phase 5 carries the same precondition.
+**ANSWERED 2026-08-07** (`dx8wasm` `17c30fd`). It is **buffer uploads**, and the frame now accounts
+for itself:
+
+| per frame | ANGLE=opengl | ANGLE=vulkan |
+|---|---|---|
+| `frame.client` | 31.51 ms | 11.23 ms |
+| **`gl.buf_upload_ms`** | **27.71 (87.9%)** | **7.87 (70.1%)** |
+| `gl.tex_upload_ms` | 1.10 | 0.55 |
+| `gl.draw_ms` | 0.60 | 0.70 |
+| `gl.state_ms` | 0.08 (0.3%) | 0.11 |
+| `gl.present_ms` | 0.37 | 0.37 |
+| buffer uploads/frame | 60.1 | 60.1 |
+| **per buffer upload** | **461 µs** | **131 µs** |
+
+Identical count, 3.5× the cost, and the upload delta *is* the frame delta. The state calls were the
+standing hypothesis and are **0.3%** — wrong for the third time, which is why it was measured.
+
+`GLBuffer::Unlock()` calls `glBufferData(target, cpu.size(), cpu.data(), GL_STATIC_DRAW)` — the whole
+staging vector, every Unlock, 60× a frame, with a STATIC hint on something rewritten every frame. At
+461 µs that is a **pipeline stall**, not transfer: the driver waits for the GPU to finish reading the
+buffer before overwriting it. `Lock(off, size)` already knows the changed range and the code discards
+it.
+
+- [ ] **Fix `GLBuffer::Unlock`** — `glBufferSubData` over the locked range, a `DYNAMIC`/`STREAM`
+      usage hint, or orphan-then-write. Each changes buffer semantics enough to want its own change
+      with dx8wasm's pixel smokes run against it. **This is worth more than the browser flag:**
+      `--use-angle=vulkan` rescues NVIDIA only, this is the cost every vendor pays — including the
+      Mesa machines that were already "fast".
+- [x] ~~Time the state-change and upload paths~~ — done, see above.
+- [ ] **Still do NOT start batching or a WebGPU backend.** Both are falsified for this workload:
+      draws are 1.9% of the frame (`AB-05`), and the cost is a per-upload stall that neither
+      addresses. `dx8wasm`'s ROADMAP Phase 5 carries the same precondition.
 
 ## 1. Untested — real code exists, never confirmed in a live tab ⚠️
 

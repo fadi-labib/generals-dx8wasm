@@ -393,6 +393,64 @@ That is a hypothesis this data *supports*, not a measurement. The next round, if
 state-change and upload paths. Recording it as unproven rather than concluding it is the whole point
 of the exercise that just killed three better-sounding stories.
 
+---
+
+# Round 2 — it was buffer uploads (`AB-06`)
+
+`AB-05` left ~24 ms unattributed and named the ~750 state calls as the likely home. **Wrong again.**
+Splitting the upload gauge into texture vs buffer settles it:
+
+| per frame | ANGLE=**opengl** | ANGLE=**vulkan** |
+|---|---|---|
+| **`frame.client`** | **31.51 ms** | **11.23 ms** |
+| **`gl.buf_upload_ms`** | **27.71 (87.9%)** | **7.87 (70.1%)** |
+| `gl.tex_upload_ms` | 1.10 (3.5%) | 0.55 |
+| `gl.draw_ms` | 0.60 (1.9%) | 0.70 |
+| `gl.state_ms` | **0.08 (0.3%)** | 0.11 |
+| `gl.present_ms` | 0.37 | 0.37 |
+| buffer uploads / frame | 60.1 | 60.1 |
+| **cost per buffer upload** | **461 µs** | **131 µs** |
+
+The frame now accounts for itself: identical upload *counts* on both backends, 3.5× the *cost*, and
+the upload delta (19.8 ms) **is** the frame delta (20.3 ms).
+
+**AB-06. It was one line.** `GLBuffer::Unlock()`:
+
+```cpp
+glBufferData(target, (GLsizeiptr)cpu.size(), cpu.data(), GL_STATIC_DRAW);
+```
+
+The **entire** staging vector, on **every** Unlock, **60 times a frame**, with a **`GL_STATIC_DRAW`**
+hint on something rewritten every frame. At 461 µs per call this is not transfer cost — it is a
+**pipeline stall**: the driver must wait for the GPU to finish reading the buffer before overwriting
+it. `Lock(off, size)` already receives the range that changed, and the code discards it.
+
+Fixes, none applied yet because each changes buffer semantics enough to want its own change with
+dx8wasm's pixel smokes run against it: `glBufferSubData` over the locked range; a `DYNAMIC`/`STREAM`
+usage hint; or orphan-then-write.
+
+**This is worth more than the browser flag.** `--use-angle=vulkan` rescues NVIDIA users only. This is
+the cost *every* vendor pays — including the Mesa machines that were already "fast" and are still
+spending 70% of their frame here.
+
+### The scoreboard of dead hypotheses
+
+Each was plausible, each explained the symptoms, each was killed by a measurement rather than an
+argument:
+
+| # | Hypothesis | Killed by |
+|---|---|---|
+| 1 | BYO / OPFS / on-demand reads | A=B=C=D, all ~30 FPS |
+| 2 | vsync half-rate lock | vsync off: 29.85 vs 32.83 ms |
+| 3 | E-core scheduling | P-cores only: 34.0 ms, *worse* |
+| 4 | "thousands of small draws" | 264 draws, 0.79 ms (1.9%) |
+| 5 | the swap defers driver work | `gl.present_ms` p50 **0.01 ms** |
+| 6 | ~750 state changes | `gl.state_ms` **0.08 ms** (0.3%) |
+| ✅ | **buffer uploads** | **27.71 ms, 87.9%** |
+
+Six wrong answers, three rebuilds. Every one of them sounded better than the truth, and the only
+thing that separated them was instrumentation.
+
 ## Lessons
 
 | ID | Lesson |
@@ -401,4 +459,5 @@ of the exercise that just killed three better-sounding stories.
 | **AB-02** | The WebGL renderer string names the **backend API**, not only the GPU. `ANGLE (…, OpenGL 4.5.0)` is a finding, not a reassurance. |
 | **AB-03** | A performance comparison is only valid if both sides carry the same content. `pack-assets.sh` defaults to a menu-only bundle and briefly "proved" the wrong conclusion. |
 | **AB-04** | On Linux, per-draw-call driver cost can matter more than the GPU. An integrated AMD part on Mesa beat an RTX 4080 on NVIDIA GL by 2×. |
+| **AB-06** | It was `GLBuffer::Unlock` re-uploading the whole staging vector with a `STATIC_DRAW` hint, 60×/frame at 461 µs — a pipeline stall, 88% of the frame. Fixing it helps every vendor; the browser flag helps only NVIDIA. |
 | **AB-05** | A mechanism that explains every symptom can still be false. Draw calls were 264/frame and 0.79 ms — under 3% — and Vulkan issued *more* of them while running twice as fast. Instrument before optimising; the negative result killed three plans in one rebuild. |
