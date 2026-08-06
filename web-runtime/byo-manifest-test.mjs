@@ -40,9 +40,24 @@ const r = await page.evaluate(async () => {
     await w.close();
   }
 
+  // Same intermediate-directory-creation shape as writeToOPFS in web/byo-assets.js: walk the
+  // path, creating each directory component, then write the leaf file.
+  async function putNested(relPath, bytes) {
+    const parts = relPath.split('/');
+    let d = dir;
+    for (let i = 0; i < parts.length - 1; i++) {
+      d = await d.getDirectoryHandle(parts[i], { create: true });
+    }
+    const fh = await d.getFileHandle(parts[parts.length - 1], { create: true });
+    const w = await fh.createWritable();
+    await w.write(new Uint8Array(bytes));
+    await w.close();
+  }
+
   await put('INIZH.big', 100);
   await put('MapsZH.big', 200);
   await put('SpeechEnglishZH.big', 300);
+  await putNested('Data/Scripts/probe.txt', 42);
 
   const man = {
     schema: 1, createdAt: '2026-08-06T00:00:00Z',
@@ -52,6 +67,7 @@ const r = await page.evaluate(async () => {
       { name: 'INIZH.big', path: 'INIZH.big', size: 100, group: 'core' },
       { name: 'MapsZH.big', path: 'MapsZH.big', size: 200, group: 'ingame' },
       { name: 'SpeechEnglishZH.big', path: 'SpeechEnglishZH.big', size: 300, group: 'speech' },
+      { name: 'probe.txt', path: 'Data/Scripts/probe.txt', size: 42, group: 'core' },
     ]
   };
 
@@ -72,6 +88,11 @@ const r = await page.evaluate(async () => {
   await dir.removeEntry('MapsZH.big');
   out.missingRequired = await M.verify(dir, man);
 
+  // Truncate the nested file: proves the getDirectoryHandle traversal in sizeOf() is exercised
+  // on the failure path too, not just when everything matches.
+  await putNested('Data/Scripts/probe.txt', 5);
+  out.nestedTruncated = await M.verify(dir, man);
+
   // Absent manifest reads as null rather than throwing.
   await dir.removeEntry(M.NAME);
   out.readsNull = (await M.read(dir)) === null;
@@ -89,6 +110,9 @@ check(r.truncated.requiredAffected === false, 'a truncated OPTIONAL group does n
 check(r.missingOptional.missing.indexOf('SpeechEnglishZH.big') >= 0, 'a missing file is reported');
 check(r.missingOptional.groups.indexOf('speech') >= 0, 'the affected group is reported');
 check(r.missingRequired.requiredAffected === true, 'a missing REQUIRED archive flags requiredAffected');
+check(r.clean.missing.indexOf('probe.txt') === -1, 'a nested-path file at the right size verifies clean (getDirectoryHandle traversal)');
+check(r.nestedTruncated.short.some(x => x.name === 'probe.txt' && x.want === 42 && x.got === 5),
+  'a truncated nested-path file is caught via the same directory traversal');
 check(r.readsNull, 'read() returns null when there is no manifest');
 
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: byo-manifest — ${failures.length} failing check(s)`);
