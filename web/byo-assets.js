@@ -375,7 +375,13 @@
       try {
         var dir = await window.showDirectoryPicker({ id: 'gx-zh', mode: 'read' });
         setStat('Importing… (first time only; this can take a minute)');
-        await ingestFromFolder(dir, setStat, setProgress);
+        await ingest(dir, {
+          selection: window.GXByoGroups.PRESETS.full,
+          skirmishOnly: false,
+          only: null,
+          onStatus: setStat,
+          onProgress: setProgress
+        });
         fill.style.width = '100%'; setStat('Done — starting…');
         onPick();
       } catch (e) { setStat('' + (e && e.message ? e.message : e)); }
