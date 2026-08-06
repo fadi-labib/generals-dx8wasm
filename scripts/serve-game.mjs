@@ -68,7 +68,12 @@ const server = createServer((q, s) => {
   // Page-side scripts that live in the repo (web/) rather than the engine build output.
   // user-data.js must be reachable here or the IDBFS mount never happens and saves/replays
   // silently fall back to RAM-only MEMFS.
+  // This is an ALLOWLIST, so a new pre-engine script added to game-html.mjs must be added here too
+  // or it 404s in the bundled build only -- the static build copies its own set and would look fine.
+  // gl-backend.js was exactly that: present in dist/, missing here, and its absence is silent
+  // (the page just never learns which graphics backend it got).
   if (p === '/user-data.js' || p === '/touch-controls.js' || p === '/telemetry.js' ||
+      p === '/gl-backend.js' ||
       p === '/opfs-io-worker.js' || p === '/byo-assets.js' || p === '/byo-groups.js' ||
       p === '/byo-manifest.js' || p === '/byo-handle.js' || p === '/byo-wizard.js' ||
       p === '/byo-wizard-steps.js') {

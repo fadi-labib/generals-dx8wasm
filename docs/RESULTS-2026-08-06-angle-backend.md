@@ -124,9 +124,39 @@ their own. `WEBGL_debug_renderer_info` distinguishes the backends plainly:
 --use-angle=vulkan  →  ANGLE (NVIDIA, Vulkan 1.4.312 (NVIDIA … (0x00002702)), NVIDIA)
 ```
 
-So `/ANGLE\b.*OpenGL/` on an NVIDIA renderer is a detectable, actionable state: the game could tell
-the player it is running on the slow backend and name the flag. **Not built yet** — recorded here as
-the obvious next step.
+So `/ANGLE\b.*OpenGL/` on an NVIDIA renderer is a detectable, actionable state.
+
+### Shipped: `web/gl-backend.js`
+
+The game now detects its own backend, records it, and says something when it is the slow one:
+
+![The in-game hint shown on the slow backend](img/gl-backend-hint.png)
+
+- **Always recorded**, on every backend, through `window.gxTelemetry` as `gl.backend`. This is the
+  durable half: from now on every frame-rate number this build produces carries the backend that
+  produced it, which is the omission that let the unqualified "60 FPS" claim stand (`AB-02`).
+- **Warns only where warning is true.** Mesa (AMD/Intel) drives ANGLE-over-OpenGL cheaply — an
+  integrated AMD part beat the 4080 on exactly that backend — so only *NVIDIA + OpenGL* is flagged.
+  A false positive here trains players to ignore the hint.
+- **Software renderers are a separate case.** SwiftShader/llvmpipe classify as `software` and never
+  raise the Vulkan hint, because that is a different problem with a different fix.
+- **Dismissible and remembered** (`localStorage`), so it does not nag.
+
+Verified end to end on the real build, both ways:
+
+```
+--use-angle=gl      banner: true    {backend:"opengl", vendor:"nvidia", slow:true}
+--use-angle=vulkan  banner: false   {backend:"vulkan", vendor:"nvidia", slow:false}
+```
+
+Gated by `web-runtime/gl-backend-test.mjs` in the **fast** CI list (no engine, no game data): 31
+checks over renderer strings Chrome actually emitted, asserted per vendor rather than by "does it
+mention OpenGL".
+
+One trap found while wiring it: `scripts/serve-game.mjs` serves `web/` scripts from an **allowlist**,
+so the file existed in `dist/` (static build copies its own set) and 404'd in the bundled build only
+— and a 404 here is silent, the page simply never learns its backend. Both paths are now wired and
+asserted.
 
 ---
 
@@ -180,6 +210,127 @@ And watch the card, which is the more honest instrument:
 
 ```bash
 nvidia-smi --query-gpu=pstate,clocks.sm,utilization.gpu,power.draw --format=csv,noheader -l 2
+```
+
+---
+
+# Appendix — every measurement from the 2026-08-06 session
+
+Collected in one place because the frame-rate numbers only mean something next to the rig, the
+bundle and the backend that produced them. Everything below was measured on this date on one
+machine unless stated.
+
+## The rig
+
+| | |
+|---|---|
+| GPU | NVIDIA GeForce RTX 4080 SUPER, driver 580.167.08, `nvidia` kernel module |
+| GPU limits | SM clock max **3105 MHz**, power limit **320 W**, 16376 MiB VRAM |
+| CPU | Intel **i9-14900K** — 24 cores / 32 threads, max 6000 MHz, observed boosting to **5500 MHz** |
+| CPU topology | P-cores = CPU **0–15**, E-cores = CPU **16–31** (hybrid) |
+| OS / session | Ubuntu 24.04.4, Linux 6.17.0-35, **X11** + GNOME, `intel_pstate` governor `powersave` |
+| Display | HDMI-0, **1280×1080 @ 60.05 Hz** |
+| Browser | Chrome **151.0.7922.75**, Skia/Ganesh GL, passthrough command decoder |
+| Engine | Release wasm **9,006,017 B** (8.6 MB) + 327,799 B JS glue, `INITIAL_MEMORY` **3584 MB** |
+| Machine load | idle at test time — load average 1.97 across 32 threads |
+
+## Frame timings
+
+Live skirmish (`MAP='Maps\Alpine Assault.map'`), Release engine, 30 s sample each, telemetry read
+from `frame.client` / `frame.logic` / `logic.frame`.
+
+| # | Bundle | ANGLE | vsync | Other | `frame.client` mean / p50 / p95 / max (ms) | samples | `frame.logic` mean | logic f/s | FPS |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | **menu-only** ⚠️ | opengl | on | — | 5.63 / 1.07 / 15.30 / 69.42 | 1786 | 0.10 | 30.23 | 177.6 |
+| 2 | full (22) | opengl | on | *default config* | 32.83 / 31.86 / 44.33 / 52.34 | 836 | 0.53 | 27.13 | 30.5 |
+| 3 | full (22) | opengl | **off** | — | 29.85 / 28.19 / 45.57 / 75.10 | 962 | 0.54 | 27.33 | 33.5 |
+| 4 | full (22) | opengl | off | `taskset -c 0-15` | 34.00 / 32.50 / 50.41 / 67.21 | 834 | 0.47 | 24.70 | 29.4 |
+| 5 | full (22) | **vulkan** | off | — | **11.76** / 10.54 / 18.68 / 37.71 | 1227 | 0.59 | 28.97 | **85.0** |
+| 6 | full (22) | **vulkan** | on | *recommended* | **14.04** / 13.50 / 21.84 / 41.76 | 1083 | 0.63 | 28.60 | **71.2** |
+
+⚠️ **Run 1 is not comparable** and is kept only as the record of `AB-03`. It used a bundle packed
+with `pack-assets.sh` defaults — menu-only, no models/terrain/maps — and was fast because there was
+almost nothing to draw. It briefly appeared to prove the BYO path was at fault.
+
+`tel.dropped` was **0** in every run, so no telemetry was lost and the distributions are complete.
+
+## GPU power state — the measurement that explained it
+
+| Condition | pstate | SM clock | util | power |
+|---|---|---|---|---|
+| Desktop idle | P8 | 210 MHz | 11–29% | 9.6–9.9 W |
+| Synthetic WebGL shader load | P0 → P5 | 2610 → 945 MHz | 39–43% | 59 → 26 W |
+| **In-game, ANGLE=opengl** | **P8** | **210–405 MHz** | 21–28% | **10.0–14.7 W** |
+| **In-game, ANGLE=vulkan** | **P0** | **2715 MHz** | 52% | **54.8 W** |
+
+A card at 210 MHz and 10 W *during live gameplay* is the whole finding: it is not being asked to
+work. Under Vulkan the same scene wakes it to 2715 MHz and 55 W.
+
+## CPU during gameplay (ANGLE=opengl)
+
+One Chrome process climbed **64% → 88%** while a second fell **63% → 38%**; a third sat at 8.6%.
+One saturated thread, a 32-thread CPU at 6% total, and an idle GPU — the shape of a single-threaded
+submission bottleneck.
+
+## Renderer strings (`WEBGL_debug_renderer_info`)
+
+```
+--use-angle=gl      ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 4080 SUPER/PCIe/SSE2, OpenGL 4.5.0)
+--use-angle=vulkan  ANGLE (NVIDIA, Vulkan 1.4.312 (NVIDIA NVIDIA GeForce RTX 4080 SUPER (0x00002702)), NVIDIA)
+```
+
+Both report `WebGL: Hardware accelerated` in `chrome://gpu`. That is why the slow case is invisible
+without reading the backend out of the string (`AB-02`).
+
+## Storage and assets
+
+| | |
+|---|---|
+| Retail install, source | USB stick, **SanDisk 3.2Gen1**, vfat |
+| USB sequential read | **358 MB/s** (`dd iflag=direct`) |
+| Local NVMe read, same method | **1.6 GB/s** |
+| Retail `.big` total (both trees, with duplicates) | 3.28 GB |
+| BYO import — **Skirmish** preset | **1.41 GB** |
+| BYO import — **Full game** preset | **1.91 GB** |
+| Packed bundle, `pack-assets.sh` defaults | 1,235,380,612 B (**1.18 GB**), 16 archives |
+| Packed bundle, `IN_GAME=1 SPEECH=1` | 2,056,700,248 B (**1.92 GB**), **22 archives** |
+| `cursors.data` (packed separately) | 236,304 B |
+| `scanFolder()` over 22 archives, real handle | **7 ms** (metadata only, reads no bytes) |
+
+Loose content outside the archives, which the BYO import originally skipped:
+
+| `Data/` | files | size | imported now? |
+|---|---|---|---|
+| Scripts | 3 | 2.2 MB | yes (always was) |
+| **Cursors** | **52** `.ani` | 0.2 MB | **yes — added this session** |
+| **WaterPlane** | **32** `.tga` | 0.5 MB | **yes — added this session** |
+| Movies | 2 `.bik` | 0.4 MB | no, deliberate |
+| English | 37 `.bik` | 281.3 MB | no, deliberate |
+
+## Environment / tooling numbers
+
+| | |
+|---|---|
+| `git submodule update --init --recursive --depth 1` | **55 s** |
+| `npm ci` in `web-runtime/` | 542 ms, 2 packages |
+| `npx playwright install chromium` | 184.3 MiB (Chrome for Testing) + 114.7 MiB (headless shell) |
+| Playwright pinned by lockfile | **1.62.1** → Chromium build **1234** |
+| Fresh clone → `ALL GREEN` | verified end to end |
+
+## Reproducing any row
+
+Runs 2–6 differ only in the Chrome flags:
+
+```bash
+# rig: full bundle, direct-to-skirmish
+GENERALS_DATA='…/Command and Conquer Generals Zero Hour' IN_GAME=1 SPEECH=1 scripts/pack-assets.sh
+GX_BUILD_DIR=build/wasm-engine-release PORT=8102 MAP='Maps\Alpine Assault.map' node scripts/serve-game.mjs
+
+# row 2  (default)        google-chrome                                                    http://127.0.0.1:8102/
+# row 3  (vsync off)      google-chrome --disable-gpu-vsync --disable-frame-rate-limit     http://127.0.0.1:8102/
+# row 4  (P-cores)        taskset -c 0-15 google-chrome --disable-gpu-vsync                http://127.0.0.1:8102/
+# row 5  (vulkan, no vs)  google-chrome --use-angle=vulkan --disable-gpu-vsync             http://127.0.0.1:8102/
+# row 6  (vulkan)         google-chrome --use-angle=vulkan                                 http://127.0.0.1:8102/
 ```
 
 ## Lessons

@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// web/gl-backend.js: does it name the backend correctly, and does it warn ONLY when warning is
+// warranted?
+//
+// This matters more than it looks. The hint tells a player to change a browser setting, so a false
+// positive trains people to ignore it -- and AMD/Intel go through Mesa, where ANGLE-over-OpenGL is
+// NOT slow. The classifier is therefore asserted per vendor, not just "does it mention OpenGL".
+//
+// classify() is pure, so most of this needs no GPU: the real renderer strings below were captured
+// from Chrome on 2026-08-06 (docs/RESULTS-2026-08-06-angle-backend.md) rather than invented.
+//
+// Usage: node web-runtime/gl-backend-test.mjs
+import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
+const PORT = Number(process.env.PORT || 8188);
+const src = readFileSync(join(repo, 'web', 'gl-backend.js'), 'utf8');
+
+const srv = createServer((q, s) => {
+  s.writeHead(200, { 'Content-Type': 'text/html' });
+  s.end(`<!doctype html><body><script>${src}</script>`);
+});
+await new Promise(r => srv.listen(PORT, '127.0.0.1', r));
+
+const browser = await chromium.launch({ headless: true });
+const failures = [];
+const check = (ok, msg, extra) => {
+  console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${msg}${!ok && extra ? '  -> ' + extra : ''}`);
+  if (!ok) failures.push(msg);
+};
+
+const page = await browser.newPage();
+await page.goto(`http://127.0.0.1:${PORT}/`);
+
+// --- classification, against strings Chrome actually produced ---
+const CASES = [
+  // [renderer, expected backend, expected vendor, expected slow]
+  ['ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 4080 SUPER/PCIe/SSE2, OpenGL 4.5.0)',
+    'opengl', 'nvidia', true],
+  ['ANGLE (NVIDIA, Vulkan 1.4.312 (NVIDIA NVIDIA GeForce RTX 4080 SUPER (0x00002702)), NVIDIA)',
+    'vulkan', 'nvidia', false],
+  // Mesa drives ANGLE-over-GL cheaply. Warning these users would be false -- an integrated AMD part
+  // beat the 4080 on exactly this backend, which is the whole point of the finding.
+  ['ANGLE (AMD, AMD Radeon Graphics (radeonsi, renoir, LLVM 17.0.6), OpenGL 4.6)',
+    'opengl', 'amd', false],
+  ['ANGLE (Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT2), OpenGL 4.6)',
+    'opengl', 'intel', false],
+  ['ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)',
+    'software', 'unknown', false],
+  ['ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)', 'metal', 'apple', false],
+  ['ANGLE (NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0)', 'd3d', 'nvidia', false],
+];
+
+for (const [renderer, backend, vendor, slow] of CASES) {
+  const got = await page.evaluate((r) => window.GXGLBackend.classify(r), renderer);
+  const label = renderer.slice(0, 52) + '…';
+  check(got.backend === backend, `backend=${backend} for ${label}`, got.backend);
+  check(got.vendor === vendor, `vendor=${vendor} for ${label}`, got.vendor);
+  check(got.slow === slow, `slow=${slow} for ${label}`, String(got.slow));
+}
+
+// A software renderer must never be reported as the slow-ANGLE case: different problem, different
+// fix, and telling that player to switch to Vulkan would send them down a dead end.
+const sw = await page.evaluate(() => window.GXGLBackend.classify(
+  'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)'));
+check(sw.software === true && sw.slow === false,
+  'a software renderer is flagged as software, not as the slow ANGLE backend');
+
+// Missing WEBGL_debug_renderer_info -> unknown, and NO warning. Guessing here would be worse
+// than silence.
+const none = await page.evaluate(() => window.GXGLBackend.classify(null));
+check(none.backend === 'unknown' && none.slow === false,
+  'an unavailable renderer string yields unknown, and never warns');
+
+// --- the banner itself ---
+check(await page.evaluate(() => !document.getElementById('gx-gl-hint')),
+  'no banner in headless chromium (its renderer is not the slow combination)');
+
+await page.evaluate(() => window.GXGLBackend.__banner({ backend: 'opengl', vendor: 'nvidia', slow: true }));
+const banner = await page.evaluate(() => {
+  const el = document.getElementById('gx-gl-hint');
+  return el ? { text: el.textContent, imgs: el.querySelectorAll('img').length } : null;
+});
+check(!!banner, 'the banner renders when asked');
+check(/chrome:\/\/flags\/#use-angle/.test(banner?.text || ''),
+  'the banner names the exact flag to change');
+check(/vulkan/i.test(banner?.text || ''), 'the banner names the backend to switch to');
+check(!/frame\.client|ms\b/.test(banner?.text || ''),
+  'the banner speaks to a player, not in harness units');
+
+await page.evaluate(() => window.GXGLBackend.__banner({ backend: 'opengl', vendor: 'nvidia', slow: true }));
+check(await page.evaluate(() => document.querySelectorAll('#gx-gl-hint').length) === 1,
+  'calling it twice does not stack a second banner');
+
+await page.evaluate(() => document.querySelector('#gx-gl-hint button').click());
+check(await page.evaluate(() => !document.getElementById('gx-gl-hint')), 'Dismiss removes it');
+check(await page.evaluate(() => localStorage.getItem('gx-gl-hint-dismissed')) === '1',
+  'Dismiss is remembered, so it does not nag every launch');
+
+await page.close();
+console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: gl backend — ${failures.length} failing check(s)`);
+await browser.close(); srv.close();
+process.exit(failures.length ? 1 : 0);

@@ -82,6 +82,10 @@ copyFileSync(join(repo, 'web', 'coi-serviceworker.js'), join(out, 'coi-servicewo
 // Page-side telemetry sink (window.gxTelemetry). Must load before the engine module — see
 // game-html.mjs — so copy it alongside the other pre-engine scripts.
 copyFileSync(join(repo, 'web', 'telemetry.js'), join(out, 'telemetry.js'));
+// Graphics-backend detection. Records which ANGLE backend the browser handed us into telemetry, and
+// warns the player when it is the slow one (NVIDIA + OpenGL, worth ~2x here). Referenced by
+// game-html.mjs's script list, so a 404 would leave every frame-rate number unattributed.
+copyFileSync(join(repo, 'web', 'gl-backend.js'), join(out, 'gl-backend.js'));
 // Persistent user data (saves, replays, options) — IDBFS mount at /gxuser. Needed in both the
 // bundled and BYO builds; without it the engine writes to RAM and loses everything on reload.
 copyFileSync(join(repo, 'web', 'user-data.js'), join(out, 'user-data.js'));

@@ -120,6 +120,13 @@ node web-runtime/byo-opfs-default-test.mjs
 # -and-findings.md §3c had listed as still-not-done.
 node web-runtime/mp-test.mjs
 
+# Graphics-backend detection (web/gl-backend.js). Pure classifier plus its banner, so no engine and
+# no game data. It warns a player to change a browser setting, which makes a FALSE POSITIVE the
+# expensive failure: Mesa (AMD/Intel) drives ANGLE-over-OpenGL cheaply and must never be warned, or
+# the hint becomes noise people learn to ignore. Asserted per vendor against renderer strings Chrome
+# actually emitted -- docs/RESULTS-2026-08-06-angle-backend.md.
+node web-runtime/gl-backend-test.mjs
+
 # web-mp/broker-test.mjs is a plain WebSocket/MQTT client against the standalone
 # broker (web-mp/broker-server.mjs) -- no browser, no engine boot. Spawn the broker,
 # run the round-trip, and make sure it's dead either way.

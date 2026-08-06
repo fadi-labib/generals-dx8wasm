@@ -285,7 +285,8 @@ placeholder row). They cost nothing next to the ~4-minute boot they save.
 | [`MANUAL-TESTS.md`](MANUAL-TESTS.md) | the tests that need a human — phone, eyes, ears, a second player |
 | [`RESULTS-2026-07-31-telemetry-verification-program.md`](RESULTS-2026-07-31-telemetry-verification-program.md) | the 84-lesson library with stable IDs |
 | [`RESULTS-2026-08-06-hardcoded-paths.md`](RESULTS-2026-08-06-hardcoded-paths.md) | why the harness suite only ran on one machine; the install step; `HP-01`–`HP-08` |
-| [`RESULTS-2026-08-06-angle-backend.md`](RESULTS-2026-08-06-angle-backend.md) | 2.3× from Chrome's ANGLE backend; why an iGPU beat a 4080; `AB-01`–`AB-04` |
+| [`RESULTS-2026-08-06-angle-backend.md`](RESULTS-2026-08-06-angle-backend.md) | 2.3× from Chrome's ANGLE backend; why an iGPU beat a 4080; `AB-01`–`AB-04`; every measurement from that session |
+| [`LESSONS-2026-08-06.md`](LESSONS-2026-08-06.md) | **index** of all 22 findings from 2026-08-06 — `HP`, `GT`, `BY`, `AB` — with the ledger of what shipped |
 | [`INPUT-WALL-wasm.md`](INPUT-WALL-wasm.md) | what CDP can and cannot drive; both input defects in full |
 | [`TELEMETRY.md`](TELEMETRY.md) | getting numbers out of a wasm build; the clock trap |
 | [`ASSET-SIZE.md`](ASSET-SIZE.md) | the asset-size problem, and the memory measurements |

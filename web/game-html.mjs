@@ -138,7 +138,10 @@ export function gameHtml(opts = {}) {
   // a second via dx8wasm_tel_pump(); if it loaded after the module started, the first flush
   // would find the function missing and fall back to stdout (unreadable by the headless
   // capture harness, which only sees the console).
-  const userDataTag = '<script src="telemetry.js"></script>\n<script src="user-data.js"></script>\n<script src="touch-controls.js"></script>\n';
+  // gl-backend.js goes AFTER telemetry.js and before everything else: it records the graphics
+  // backend through window.gxTelemetry, so the sink has to exist first, and every later frame-rate
+  // record should be preceded by the backend that produced it.
+  const userDataTag = '<script src="telemetry.js"></script>\n<script src="gl-backend.js"></script>\n<script src="user-data.js"></script>\n<script src="touch-controls.js"></script>\n';
   const byoTags = ['byo-groups.js', 'byo-manifest.js', 'byo-handle.js', 'byo-wizard.js',
     'byo-wizard-steps.js', 'byo-assets.js']
     .map(f => `<script src="${f}"></script>`).join('\n');
