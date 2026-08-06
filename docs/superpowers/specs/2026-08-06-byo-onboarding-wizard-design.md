@@ -222,10 +222,12 @@ that actually occur: file missing (eviction), size short (interrupted write), ma
 `denied`, a missing handle, or a moved folder falls through to the full wizard. Repair re-imports
 only the damaged entries — "3 files missing, 240 MB to repair" rather than 2 GB.
 
-**Deep verification is opt-in.** Hashing 2 GB on every boot would add seconds to an otherwise
+**Deep verification is opt-in.** Reading 2 GB on every boot would add seconds to an otherwise
 instant load, to catch corruption OPFS does not realistically produce. "Verify game data" is a
-button in the Manage screen instead: full read-and-hash, on demand, when someone suspects
-something.
+button in the Manage screen instead: it reads every byte of every file, on demand, when someone
+suspects something. That still computes no hash and cannot detect a file of the right length with
+wrong contents — it catches a read that errors or truncates mid-stream, which the byte-count check
+below cannot.
 
 **Migration trap for the plan.** Installs made by the current build have `.gx-complete` and no
 manifest. Treating "no manifest" as "not installed" would force every existing player through a
@@ -268,8 +270,9 @@ player later wanting more; D2's "Manage game data" re-entry adds it.
 cannot detect a file that is the right length but wrong inside. That is the correct trade for a
 per-boot check — the failure modes OPFS actually produces are eviction and truncation, both of
 which show up in the size — but it means "verified" in this design means "present and the expected
-length", and the UI should not say more than that. The Manage screen's hash-based check is where a
-stronger claim can be made.
+length", and the UI should not say more than that. The Manage screen's deep check reads every byte
+instead of just the length, so it catches a read that errors or truncates mid-stream too — but it
+still computes no hash and cannot detect a file of the right length with the wrong contents.
 
 ## 6. What this does not change
 

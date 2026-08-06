@@ -120,14 +120,23 @@ tree — no need to re-pack when switching between Debug and Release.
 
 ### Option B — import in the browser (for publishing)
 
-The player picks their own install folder on first run; it's stored privately in the browser
-(OPFS) and reused afterwards. **Nothing is uploaded.** The site ships no game data, which is both
-the licensing-safe option and the one that removes the multi-GB download.
+First run is a wizard, not a picker. It checks the browser can do this (File System Access API,
+storage quota), then the player selects their install folder, chooses what to install — Skirmish
+or Full game, with sizes measured from their own copy, not an estimate — reviews the total, and the
+files are copied privately into the browser (OPFS). **The player's files stay on their PC and are
+never uploaded.** The site ships no game data, which is both the licensing-safe option and the one
+that removes the multi-GB download.
 
-Add `?opfs=1` to the URL and the archives are also *read* from OPFS on demand rather than copied
-into memory — 1133 MiB → 0 of archive resident in the wasm heap, whole-browser Pss 1892 → 807 MiB
-(retail set, boot to menu, desktop Chrome). It falls back to the in-memory copy if anything about it
-is unavailable, so it is safe to try; see [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md).
+Every later boot verifies the installed files against a manifest (`.gx-manifest.json`) by byte
+size — fast enough to run on every load — and if something has been evicted or truncated it offers
+a targeted repair that re-imports only the damaged files, not the whole install. Installs made
+before the wizard existed are adopted as-is rather than re-imported.
+
+On-demand reads — archives read straight from OPFS rather than copied into the wasm heap — are now
+the **default** (1133 MiB → 0 of archive resident in the wasm heap, whole-browser Pss 1892 → 807
+MiB, retail set, boot to menu, desktop Chrome). Add `?opfs=0` to the URL to fall back to the
+in-memory copy instead; the page also falls back automatically if on-demand reads are unavailable,
+so either way it is safe. See [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md).
 
 ```bash
 SKIRMISH_ONLY=1 GX_BUILD_DIR=build/wasm-engine-release BYO=1 node scripts/build-static.mjs

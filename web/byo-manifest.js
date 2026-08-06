@@ -10,7 +10,9 @@
 // milliseconds and this can run on every boot. It therefore catches exactly the two failures
 // OPFS produces (a file evicted, a file truncated mid-write) and cannot catch a file that is
 // the right length with the wrong contents. Nothing in the UI may claim more than that; the
-// hash-based check in the Manage screen is where a stronger claim belongs.
+// Manage screen's deep check reads every byte of every file instead of just its length -- it
+// therefore also catches a read that errors or truncates mid-stream, but it still computes no
+// hash and cannot detect a file of the right length with the wrong contents either.
 (function () {
   'use strict';
   var NAME = '.gx-manifest.json';

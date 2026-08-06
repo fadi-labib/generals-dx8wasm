@@ -198,6 +198,25 @@ right, which only eyes can judge.
 
 ---
 
+## T7 — The first-run wizard, by a person who has never seen it
+
+**Decides:** whether the flow reads as trustworthy to someone who is being asked to hand a game
+folder to a web page. No harness can judge that.
+
+Clear the site's storage first (DevTools → Application → Storage → Clear site data), then load the
+BYO build and go through it.
+
+- [ ] does step 1 tell you anything useful if it fails, or just stop you?
+- [ ] are the sizes in step 3 believable against what you know your install to be?
+- [ ] does the review step make you confident enough to press Install?
+- [ ] is it clear, at every point, that your files are never uploaded — not that the game plays
+      offline, since the engine itself still comes from the server on every visit?
+- [ ] after installing, reload: does it go straight to the game?
+- [ ] delete one `.big` from OPFS (Application → Storage → File System) and reload: do you get the
+      repair screen, and does repairing take seconds rather than minutes?
+
+---
+
 ## Machine tests you can just run
 
 Not manual, but useful to have in one place. All are copy/paste:

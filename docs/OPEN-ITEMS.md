@@ -660,9 +660,20 @@ cinematics ([`superpowers/specs/2026-08-06-byo-onboarding-wizard-design.md`](sup
 - ✅ **BYO OPFS → engine-FS mount verified** (`web-runtime/byo-mount-test.mjs`) — the half that
   runs on *every* launch, including nested paths. It could **never have worked** before this
   session: it is built entirely on `Module.FS`, which was not exported (see §0).
+- ✅ **First-run onboarding wizard, done 2026-08-06** — replaces the old one-button picker with a
+  browser-capability check, folder selection, a content step (Skirmish / Full game, sizes measured
+  from the player's own copy — no "Everything" preset; cinematics were cut, see below), a review
+  step, the import, and a boot-time verifier (`.gx-manifest.json`, byte-size check) that repairs
+  rather than re-imports on drift. Installs made before the wizard shipped are adopted, not
+  re-imported. Design: [`superpowers/specs/2026-08-06-byo-onboarding-wizard-design.md`](superpowers/specs/2026-08-06-byo-onboarding-wizard-design.md).
+  Gated in CI (fast path: `byo-groups-test.mjs`, `byo-manifest-test.mjs`, `byo-probe-test.mjs`,
+  `byo-scan-test.mjs`, `byo-ingest-test.mjs`, `byo-handle-test.mjs`, `byo-wizard-nav-test.mjs`,
+  `byo-wizard-steps-test.mjs`, `byo-repair-test.mjs`, `byo-manage-test.mjs`,
+  `byo-opfs-default-test.mjs`; heavy path: `byo-packaging-test.mjs`, `byo-boot-test.mjs`).
 - ⚠️ **The folder picker itself is still manual** — it needs a real user gesture and a real
-  install, so it cannot be automated. Verify: `BYO=1 node scripts/build-static.mjs`, serve,
-  import your Zero Hour folder, confirm it boots.
+  install, so it cannot be automated. Verify: `BYO=1 node scripts/build-static.mjs`, serve, run the
+  wizard, import your Zero Hour folder, confirm it boots. A human should also walk the full flow
+  cold — see [`MANUAL-TESTS.md`](MANUAL-TESTS.md) T7.
 
 ---
 
