@@ -98,7 +98,7 @@
       schema: 1,
       createdAt: new Date().toISOString(),
       inferred: true,
-      selection: { music: has('music'), speech: has('speech'), cinematics: has('cinematics') },
+      selection: { music: has('music'), speech: has('speech') },
       skirmishOnly: false,
       files: files
     };
