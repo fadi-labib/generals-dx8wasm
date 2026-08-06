@@ -232,10 +232,12 @@ try {
   await seedPage.close();
 
   // ---- the RAM path, for the memory comparison ----------------------------------------
-  console.log('booting the in-RAM path (no ?opfs=1)…');
+  // On-demand OPFS reads are the default now (spec D1), so the old in-RAM path needs the
+  // explicit escape hatch to be exercised at all.
+  console.log('booting the in-RAM path (?opfs=0)…');
   const ramPage = await ctx.newPage();
   const ramState = watch(ramPage, 'ram');
-  const ramFrames = await bootAndSettle(ramPage, base, ramState);
+  const ramFrames = await bootAndSettle(ramPage, base + '?opfs=0', ramState);
   const ramMemfs = await memfsBytes(ramPage);
   const ramPss = pssMiB();
   const ramInMemfs = await ramPage.evaluate(() => {
@@ -248,10 +250,12 @@ try {
   await ramPage.close();
 
   // ---- the OPFS path -------------------------------------------------------------------
-  console.log('booting the OPFS path (?opfs=1)…');
+  // No query string: on-demand OPFS reads are the default (spec D1), not the opt-in escape
+  // hatch, so this must pass with a plain URL.
+  console.log('booting the OPFS path (default, no query string)…');
   const page = await ctx.newPage();
   const state = watch(page, 'opfs');
-  const frames = await bootAndSettle(page, base + '?opfs=1', state);
+  const frames = await bootAndSettle(page, base, state);
 
   const flag = await page.evaluate(() => window.__gxOpfs || null);
   check(!!(flag && flag.on), `the page enabled OPFS reads (${JSON.stringify(flag)})`);
@@ -299,7 +303,7 @@ try {
   // exactly like a broken async fallback. Tab 1 stays OPEN, because it is what holds the
   // exclusive sync-handle lock this case exists to exercise.
   await page2.bringToFront();
-  const frames2 = await bootAndSettle(page2, base + '?opfs=1', state2);
+  const frames2 = await bootAndSettle(page2, base, state2);
   const flag2 = await page2.evaluate(() => window.__gxOpfs || null);
   check(!!(flag2 && flag2.on && flag2.async > 0),
     `second tab fell back to async reads (${JSON.stringify(flag2)})`);

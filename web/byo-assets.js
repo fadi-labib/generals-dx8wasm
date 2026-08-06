@@ -137,21 +137,29 @@
     return manifest;
   }
 
-  // ---- on-demand OPFS reads (?opfs=1) ----
+  // ---- on-demand OPFS reads (default; ?opfs=0 to opt out) ----
   //
   // Without this, every archive is copied OPFS -> MEMFS at boot: ~1.3 GiB of the player's own
   // data, held in the wasm heap for the whole session, when it is already sitting in storage.
-  // With ?opfs=1 the archive list goes to an I/O worker instead and the engine reads ranges
-  // through it on demand (dx8wasm_opfs_read). Loose Data/Scripts files are kilobytes and are
-  // still written to MEMFS, so only the archives change.
+  // On the default path the archive list goes to an I/O worker instead and the engine reads
+  // ranges through it on demand (dx8wasm_opfs_read). Loose Data/Scripts files are kilobytes and
+  // are still written to MEMFS, so only the archives change.
   //
-  // Every failure path here returns false, and the caller then does the full in-RAM mount — the
-  // previous behaviour, exactly. That is deliberate: this can ship enabled without the risk
-  // landing on the player. It is also why a harness must assert on opfs.read.count and not on
-  // the game booting, since the fallback boots too.
+  // Default ON as of the wizard (spec D1). The wizard tells the player their game data lives on
+  // their disk and is read as needed; that is only true on this path, so shipping it opt-in
+  // would make the copy a lie. ?opfs=0 remains as an escape hatch, and every internal failure
+  // still falls back to the in-RAM mount by itself -- see mountViaOpfs, which returns false for
+  // every unhappy case (no cross-origin isolation, missing engine exports, control-block
+  // allocation failure, non-shared memory, a worker that never comes up) rather than throwing.
+  // That is deliberate: this can ship enabled without the risk landing on the player. It is also
+  // why a harness must assert on opfs.read.count and not on the game booting, since the fallback
+  // boots too.
   function opfsRequested() {
-    try { return /(^|[?&])opfs=1(&|$)/.test(location.search) || window.GX_OPFS === true; }
-    catch (e) { return false; }
+    try {
+      if (/(^|[?&])opfs=0(&|$)/.test(location.search)) return false;
+      if (window.GX_OPFS === false) return false;
+      return true;
+    } catch (e) { return true; }
   }
 
   async function mountViaOpfs(Module, entries) {
@@ -455,6 +463,7 @@
     scanFolder: scanFolder,
     getAssetDir: getAssetDir,
     ingest: ingest,
+    opfsRequested: opfsRequested,
     OPFS_DIR: OPFS_DIR
   };
 })();

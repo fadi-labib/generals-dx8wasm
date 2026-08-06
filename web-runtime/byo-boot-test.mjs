@@ -107,8 +107,14 @@ check(await bootCompleted(page, 'INIZH.big', consoleLog),
   'the engine actually starts and the file is mounted (not just "no wizard shown")');
 
 // --- a truncated file -> repair, not first-run ---
+// On-demand OPFS reads are the default now (spec D1): the worker from the boot above still
+// holds an exclusive sync access handle on INIZH.big for as long as this page stays loaded, so
+// overwriting the file here would race a live lock. Navigate off-page first (any same-origin
+// URL; OPFS is origin-scoped, not path-scoped) so the old page and its worker are torn down and
+// the handle releases, then navigate back to pick up the truncated file.
+await page.goto(`http://127.0.0.1:${PORT}/__release`, { waitUntil: 'load' });
 await seed(page, { 'INIZH.big': 8 }, { '.gx-manifest.json': MAN });
-await page.reload({ waitUntil: 'load', timeout: 30000 });
+await page.goto(url, { waitUntil: 'load', timeout: 30000 });
 await page.waitForTimeout(2500);
 const title = await wizardShowing();
 check(typeof title === 'string' && /missing/i.test(title),
@@ -155,6 +161,11 @@ const adopted = await page.evaluate(async () => {
 });
 check(adopted && adopted.inferred === true, 'adoption writes an inferred manifest for next time');
 
+// `page` is done, but its on-demand OPFS worker (spec D1 default) still holds an exclusive sync
+// access handle on INIZH.big as long as the page stays open, which would race the seed() below
+// on the same origin's OPFS bucket. Close it so the handle releases before page2 writes.
+await page.close();
+
 // --- finding D: a missing GXByoSteps at boot must fall back, not hang ---
 // No load-order corruption needed -- addInitScript runs before any page script, so GXByoSteps
 // simply never exists by the time preRun runs much later. This exercises the guard in
@@ -165,10 +176,14 @@ const logs2 = [];
 page2.on('console', m => logs2.push(m.text()));
 await page2.addInitScript(() => Object.defineProperty(
   window, 'GXByoSteps', { get: () => undefined, set: () => {}, configurable: true }));
-await page2.goto(url, { waitUntil: 'load', timeout: 30000 });
-await page2.waitForTimeout(500);
+// OPFS already holds valid, adopted data from the previous test. On the default on-demand path
+// (spec D1), visiting `url` directly would mount it immediately and hold an exclusive sync
+// access handle open for as long as the page stays loaded -- racing the seed() below on the
+// same origin's OPFS bucket. Seed off-page first, then navigate to `url` once for the actual
+// boot under test.
+await page2.goto(`http://127.0.0.1:${PORT}/__release`, { waitUntil: 'load' });
 await seed(page2, { 'INIZH.big': 64 }, { '.gx-manifest.json': MAN });
-await page2.reload({ waitUntil: 'load', timeout: 30000 });
+await page2.goto(url, { waitUntil: 'load', timeout: 30000 });
 await page2.waitForTimeout(2500);
 check(logs2.some(l => /GXByoWizard\/GXByoSteps missing/.test(l)),
   'a missing GXByoSteps at boot logs the fallback guard (finding D)');
