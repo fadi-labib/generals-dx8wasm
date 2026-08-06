@@ -107,6 +107,67 @@ check(await page.evaluate(() => !document.querySelector('#gxw-next').disabled),
   'a successful scan unlocks Next');
 await page.close();
 
+// --- steps 3-5 ---
+page = await fresh(GOOD);
+await page.click('#gxw-next');                       // -> compat
+await page.click('#gxw-next');                       // -> folder
+await page.evaluate(async () => {
+  const ctx = window.GXByoWizard.__ctx();
+  ctx.dirHandle = {};
+  ctx.scan = await window.GXByo.scanFolder();
+  window.GXByoWizard.__refresh();
+});
+await page.click('#gxw-next');                       // -> content
+
+text = await page.textContent('#gxw-host');
+check(/1\.1[0-9] GB|1\.[0-9]+ GB/.test(text), 'the content step shows a size per preset');
+check(/Customise/i.test(text), 'the content step offers a customise disclosure');
+
+const totalFor = async (preset) => {
+  await page.click(`#gxw-preset-${preset}`);
+  return page.evaluate(() => document.querySelector('#gxw-total').textContent);
+};
+const tSkirmish = await totalFor('skirmish');
+const tFull = await totalFor('full');
+check(tSkirmish !== tFull, 'choosing a different preset changes the total');
+check(parseFloat(tFull) > parseFloat(tSkirmish), 'full is larger than skirmish');
+
+await page.click('#gxw-customise');
+await page.click('#gxw-group-speech');
+check(await page.evaluate(() => document.querySelector('#gxw-total').textContent) !== tFull,
+  'toggling a group updates the running total');
+
+// Quota: a selection larger than free space must block.
+await page.evaluate(() => {
+  window.GXByoWizard.__ctx().caps.freeBytes = 100 * 1048576;
+  window.GXByoWizard.__refresh();
+});
+text = await page.textContent('#gxw-host');
+check(/not enough|too large|free/i.test(text), 'an over-quota selection is called out');
+check(await page.evaluate(() => document.querySelector('#gxw-next').disabled),
+  'an over-quota selection cannot advance');
+
+await page.evaluate(() => {
+  window.GXByoWizard.__ctx().caps.freeBytes = 6 * 1073741824;
+  window.GXByoWizard.__refresh();
+});
+await page.click('#gxw-next');                       // -> mode
+text = await page.textContent('#gxw-host');
+check(/does not change/i.test(text) && /size/i.test(text),
+  'the mode step states that the choice does not change the size (spec D2)');
+await page.click('#gxw-mode-skirmish');
+check(await page.evaluate(() => window.GXByoWizard.__ctx().skirmishOnly) === true,
+  'choosing skirmish-only records it on the context');
+
+await page.click('#gxw-next');                       // -> review
+text = await page.textContent('#gxw-host');
+check(/GB/.test(text), 'the review shows the total size');
+check(/nothing|never/i.test(text), 'the review restates that nothing is uploaded');
+check(!/offline/i.test(text), 'the review does NOT claim offline play (spec D3)');
+check(await page.evaluate(() => document.querySelector('#gxw-next').textContent) === 'Install',
+  'the review\'s action button says Install');
+await page.close();
+
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: wizard steps 0-2 — ${failures.length} failing check(s)`);
 await browser.close(); srv.close();
 process.exit(failures.length ? 1 : 0);

@@ -125,5 +125,129 @@
     }
   };
 
-  window.GXByoSteps = { FIRST_RUN: [welcome, compat, folder] };
+  // Sum a selection against the sizes measured from THIS player's folder (ctx.scan), never
+  // against a table in the source -- installs differ, and a number that does not match what gets
+  // written is how this screen would lose trust.
+  function totalFor(ctx, selection) {
+    var G = window.GXByoGroups, total = 0;
+    Object.keys(G.GROUPS).forEach(function (id) {
+      if (G.enabled(id, selection)) total += (ctx.scan.groups[id] || { bytes: 0 }).bytes;
+    });
+    return total;
+  }
+
+  var content = {
+    id: 'content', title: 'What to install',
+    render: function (host, ctx) {
+      var G = window.GXByoGroups;
+      var presets = [
+        { id: 'skirmish', label: 'Skirmish', note: 'No voices' },
+        { id: 'full', label: 'Full game', note: 'Recommended' }
+      ];
+
+      presets.forEach(function (p) {
+        var chosen = ctx.preset === p.id;
+        var b = h('button', 'display:block;width:100%;text-align:left;margin:0 0 8px;padding:12px 14px;' +
+          'border-radius:10px;cursor:pointer;color:#dfe6f2;background:' +
+          (chosen ? '#14351f' : 'transparent') + ';border:1px solid ' + (chosen ? '#22c55e' : '#374151'),
+          '<b>' + p.label + '</b> — ' + gb(totalFor(ctx, G.PRESETS[p.id])) +
+          '<br><span style="opacity:.7;font-size:13px">' + p.note + '</span>');
+        b.id = 'gxw-preset-' + p.id;
+        b.onclick = function () {
+          ctx.preset = p.id;
+          ctx.selection = { music: G.PRESETS[p.id].music, speech: G.PRESETS[p.id].speech };
+          ctx.refresh();
+        };
+        host.appendChild(b);
+      });
+
+      var toggle = h('button', 'background:none;border:0;color:#93c5fd;cursor:pointer;padding:8px 0',
+        (ctx.customising ? '▾ ' : '▸ ') + 'Customise');
+      toggle.id = 'gxw-customise';
+      toggle.onclick = function () { ctx.customising = !ctx.customising; ctx.refresh(); };
+      host.appendChild(toggle);
+
+      if (ctx.customising) {
+        ['music', 'speech'].forEach(function (id) {
+          var g = ctx.scan.groups[id];
+          var row = h('label', 'display:flex;align-items:center;gap:10px;padding:6px 0;cursor:pointer');
+          var cb = document.createElement('input');
+          cb.type = 'checkbox'; cb.id = 'gxw-group-' + id; cb.checked = !!ctx.selection[id];
+          cb.onchange = function () {
+            ctx.selection[id] = cb.checked; ctx.preset = 'custom'; ctx.refresh();
+          };
+          row.appendChild(cb);
+          row.appendChild(h('span', 'flex:1', g.label));
+          row.appendChild(h('span', 'opacity:.7', gb(g.bytes)));
+          host.appendChild(row);
+        });
+      }
+
+      var total = totalFor(ctx, ctx.selection);
+      var over = ctx.caps && total > ctx.caps.freeBytes;
+      var line = h('p', 'margin:16px 0 0;font-weight:600;color:' + (over ? '#f87171' : '#dfe6f2'));
+      line.innerHTML = '<span id="gxw-total">' + gb(total) + '</span> of ' +
+        gb(ctx.caps ? ctx.caps.freeBytes : 0) + ' free' +
+        (over ? ' — not enough space. Choose less, or free up storage.' : '');
+      host.appendChild(line);
+    },
+    canAdvance: function (ctx) {
+      if (!ctx.scan || !ctx.caps) return false;
+      return totalFor(ctx, ctx.selection) <= ctx.caps.freeBytes;
+    }
+  };
+
+  var mode = {
+    id: 'mode', title: 'How to play',
+    render: function (host, ctx) {
+      [
+        { id: 'full', on: false, label: 'Full game', note: 'Campaign, skirmish and multiplayer' },
+        { id: 'skirmish', on: true, label: 'Skirmish only',
+          note: 'Hides campaign, saved games and replays' }
+      ].forEach(function (o) {
+        var chosen = ctx.skirmishOnly === o.on;
+        var b = h('button', 'display:block;width:100%;text-align:left;margin:0 0 8px;padding:12px 14px;' +
+          'border-radius:10px;cursor:pointer;color:#dfe6f2;background:' +
+          (chosen ? '#14351f' : 'transparent') + ';border:1px solid ' + (chosen ? '#22c55e' : '#374151'),
+          '<b>' + o.label + '</b><br><span style="opacity:.7;font-size:13px">' + o.note + '</span>');
+        b.id = 'gxw-mode-' + o.id;
+        b.onclick = function () { ctx.skirmishOnly = o.on; ctx.refresh(); };
+        host.appendChild(b);
+      });
+      // Load-bearing sentence: campaign maps live inside MapsZH.big and a .big cannot be split,
+      // so this choice genuinely costs nothing. Saying otherwise would make the size number a lie.
+      host.appendChild(h('p', MUTED, 'This does not change the size of the install.'));
+    },
+    canAdvance: function () { return true; }
+  };
+
+  var review = {
+    id: 'review', title: 'Ready to install', nextLabel: 'Install',
+    render: function (host, ctx) {
+      var G = window.GXByoGroups;
+      var rows = [
+        ['Game data', gb(totalFor(ctx, ctx.selection))],
+        ['Voices', G.enabled('speech', ctx.selection) ? 'included' : 'skipped'],
+        ['Music and sound', G.enabled('music', ctx.selection) ? 'included' : 'skipped'],
+        ['Mode', ctx.skirmishOnly ? 'Skirmish only' : 'Full game'],
+        ['Copied to', 'private storage on this PC'],
+        ['Uploaded', 'nothing']
+      ];
+      var table = h('div', '');
+      rows.forEach(function (r) {
+        table.appendChild(h('div', 'display:flex;justify-content:space-between;padding:7px 0;' +
+          'border-bottom:1px solid #1f2937',
+          '<span style="opacity:.75">' + r[0] + '</span><span>' + r[1] + '</span>'));
+      });
+      host.appendChild(table);
+      host.appendChild(h('p', 'margin:16px 0 0;opacity:.75',
+        'Your game files are never uploaded. Copying happens entirely on this computer -- ' +
+        'keep this tab open until it finishes. The 3 MB game engine is fetched from the server ' +
+        'each time you play; only your game data stays local.'));
+    },
+    canAdvance: function () { return true; },
+    onNext: function (ctx) { ctx.goTo('install'); }
+  };
+
+  window.GXByoSteps = { FIRST_RUN: [welcome, compat, folder, content, mode, review] };
 })();
