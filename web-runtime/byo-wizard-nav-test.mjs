@@ -62,6 +62,23 @@ await page.click('#gxw-next');
 await page.click('#gxw-next');
 check(await at() === 'Step C', 'reaches the last step');
 
+// --- a second run() while one is live must not stack a second overlay ---
+// GXByo.openManage() is the only route to the Manage screen today (no in-game entry point yet),
+// so it gets typed into the console -- including while the first-run wizard is still up. That is
+// a second run(). Unguarded it appended a second #gxw-root, and the machine then drove two at
+// once: refresh() reaches title/crumb/Back/Next via document.getElementById, which returns the
+// FIRST root, while `host` is a closure variable holding the SECOND. One overlay showed the new
+// title over a body it never re-rendered, with another stacked on top.
+const reentry = await page.evaluate(async () => {
+  const before = document.querySelector('#gxw-title').textContent;
+  const r = await window.GXByoWizard.run({ mode: 'manage' });
+  return { roots: document.querySelectorAll('#gxw-root').length, action: r && r.action,
+    title: document.querySelector('#gxw-title').textContent, before };
+});
+check(reentry.roots === 1, 're-entering run() does not stack a second overlay');
+check(reentry.action === 'cancelled', 'the refused run() still resolves, with action "cancelled"');
+check(reentry.title === reentry.before, 'the live wizard is left on the step it was on');
+
 await page.evaluate(() => window.GXByoWizard.__finish({ action: 'installed' }));
 const done = await page.evaluate(() => window.__done);
 check(done && done.action === 'installed', 'run() resolves with the finishing action');

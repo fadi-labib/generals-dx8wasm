@@ -175,6 +175,26 @@
   }
 
   function run(options) {
+    // Re-entry guard. A second run() while one is live is always a misuse -- every legitimate
+    // flow change (Manage -> "Change what is installed", "Start over" after a failed repair) goes
+    // through setFlow + goTo INSIDE the running machine and never calls run() again. The one way
+    // to hit it is openManage() from the console while the first-run wizard is up, which is also
+    // the ONLY way to reach Manage today since there is no in-game entry point yet.
+    //
+    // Unguarded, build() appended a SECOND #gxw-root and the machine's two halves then disagreed
+    // about which one they drove: refresh() writes title, crumb, Back and Next through
+    // document.getElementById, which resolves to the FIRST root, while `host` is this closure's
+    // variable and pointed at the SECOND. Observed: overlay one reading "Game data / Step 1 of 1"
+    // above the welcome body it never re-rendered, overlay two stacked on top.
+    //
+    // Refuse rather than tear the live one down. finish()ing it looks tidier but is worse: the
+    // first-run caller at byo-assets.js:401 ignores the result and reloads unconditionally, so
+    // "open Manage" would silently become "reload the page" -- a navigation nobody asked for, and
+    // the wizard's state gone. Returning a defined result keeps the caller's contract.
+    if (root) {
+      console.warn('[byo] a wizard is already open — ignoring this run(). Finish or reload first.');
+      return Promise.resolve({ action: 'cancelled' });
+    }
     ctx = {
       mode: (options && options.mode) || 'first-run',
       verdict: options && options.verdict,
