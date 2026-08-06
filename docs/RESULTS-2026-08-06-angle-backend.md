@@ -8,10 +8,15 @@ had an **integrated AMD GPU and no discrete card at all**.
 Both statements were true. The discrete GPU was losing to an iGPU by 2×, and it was not close.
 
 **Root cause: Chrome's ANGLE backend.** On Linux it defaults to translating WebGL onto the
-platform's *desktop OpenGL* driver. NVIDIA's proprietary GL driver has high per-draw-call CPU cost;
-Mesa's (AMD/Intel) does not. Generals is a 2003 D3D8 engine that issues thousands of small draws per
-frame, which is precisely the workload that multiplies that cost. Forcing ANGLE onto **Vulkan**
-made the same hardware 2.3× faster.
+platform's *desktop OpenGL* driver. NVIDIA's proprietary GL driver charges far more CPU per GL call
+than Mesa's (AMD/Intel) does, and this port makes a lot of calls per frame. Forcing ANGLE onto
+**Vulkan** made the same hardware 2.3× faster.
+
+> ⚠️ **The original wording here said "thousands of small draws per frame", and that was wrong.**
+> Instrumenting the device layer found **264 draw calls per frame costing 0.79 ms** — under 3% of the
+> frame — and Vulkan issues *more* of them while running twice as fast. The per-call cost is real but
+> it is not in *drawing*; see [`AB-05`](#follow-up--the-frame-instrumented-ab-05) below. The
+> plausible story survived four hours and one rebuild killed it.
 
 ```
 --use-angle=vulkan
@@ -67,6 +72,10 @@ Generals  ──►  D3D8            (2003 game code, unchanged)
 Four translation layers, each paying CPU per call. AMD goes through **Mesa**, whose GL path is far
 cheaper per call, so ANGLE-over-OpenGL was already fine there. The "weaker" machine was never doing
 less work — it was paying less tax to do it.
+
+*Which* calls carry the tax is answered below and is **not** the draws: with draws, the swap and the
+call counts all near-identical between a 27 FPS and a 74 FPS run, what is left is the ~750 state
+changes and the texture/buffer uploads — counted, not yet timed.
 
 ---
 
@@ -333,6 +342,50 @@ GX_BUILD_DIR=build/wasm-engine-release PORT=8102 MAP='Maps\Alpine Assault.map' n
 # row 6  (vulkan)         google-chrome --use-angle=vulkan                                 http://127.0.0.1:8102/
 ```
 
+---
+
+# Follow-up — the frame, instrumented (`AB-05`)
+
+The ROADMAP note said to split the client frame span before spending anything on batching or
+WebGPU. Four per-frame gauges were added to `dx8wasm/runtime/d3d8webgl/device.cpp` and emitted at
+`Present()`. They falsified both plans on the first run.
+
+Same build, live skirmish, 30 s samples:
+
+| per frame | ANGLE=**opengl** | ANGLE=**vulkan** |
+|---|---|---|
+| **`frame.client`** | **37.41 ms** | **13.54 ms** |
+| `gl.present_ms` | 0.21 (p50 **0.01**) | 0.16 (p50 **0.01**) |
+| `gl.draw_ms` | 0.79 | 0.75 |
+| `gl.draws` | 264 | 275 |
+| `gl.state_calls` | 748 | 794 |
+| `frame.logic` | 0.56 | 0.60 |
+| implied FPS | 26.7 | 73.9 |
+
+**Everything instrumented totals ~1.0 ms on both backends** — under 3% of the slow frame — and the
+*counts* are near-identical between a 27 FPS run and a 74 FPS run.
+
+**AB-05. The plausible mechanism was wrong on the one fact nobody had measured.**
+"A 2003 RTS issues thousands of small draws; NVIDIA's GL driver is expensive per draw call" fit every
+symptom — CPU-bound, GPU idle, NVIDIA slow, Mesa fast — and is false. There are **264** draws costing
+**0.79 ms**, and *Vulkan issues more of them while running twice as fast*. Three proposals died to
+one rebuild:
+
+- **Batching / reduce draw calls** — nothing to win; draws are under 3% of the frame.
+- **WebGPU** — its headline benefit is lower *per-draw-call* cost, and there is no per-draw-call cost
+  here to recover.
+- **The swap** — the leading hypothesis (a GL driver deferring work to flush time) is dead:
+  `gl.present_ms` p50 is **0.01 ms**.
+
+What remains is ~24 ms of **backend-sensitive** cost in GL calls that are counted but not timed: the
+~750 state changes per frame, plus texture and buffer uploads. Identical call volume, very different
+price depending on which driver validates it — which is why a browser flag was worth 2.3× and why
+batching would not have been.
+
+That is a hypothesis this data *supports*, not a measurement. The next round, if pursued, times the
+state-change and upload paths. Recording it as unproven rather than concluding it is the whole point
+of the exercise that just killed three better-sounding stories.
+
 ## Lessons
 
 | ID | Lesson |
@@ -341,3 +394,4 @@ GX_BUILD_DIR=build/wasm-engine-release PORT=8102 MAP='Maps\Alpine Assault.map' n
 | **AB-02** | The WebGL renderer string names the **backend API**, not only the GPU. `ANGLE (…, OpenGL 4.5.0)` is a finding, not a reassurance. |
 | **AB-03** | A performance comparison is only valid if both sides carry the same content. `pack-assets.sh` defaults to a menu-only bundle and briefly "proved" the wrong conclusion. |
 | **AB-04** | On Linux, per-draw-call driver cost can matter more than the GPU. An integrated AMD part on Mesa beat an RTX 4080 on NVIDIA GL by 2×. |
+| **AB-05** | A mechanism that explains every symptom can still be false. Draw calls were 264/frame and 0.79 ms — under 3% — and Vulkan issued *more* of them while running twice as fast. Instrument before optimising; the negative result killed three plans in one rebuild. |
