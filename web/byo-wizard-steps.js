@@ -249,5 +249,73 @@
     onNext: function (ctx) { ctx.goTo('install'); }
   };
 
-  window.GXByoSteps = { FIRST_RUN: [welcome, compat, folder, content, mode, review] };
+  var install = {
+    id: 'install', title: 'Copying your game files', hideBack: true, nextLabel: 'Please wait',
+    onEnter: function (ctx) {
+      ctx.progress = 0; ctx.progressText = ''; ctx.status = 'Starting…'; ctx.installError = null;
+
+      // Ask the browser not to evict a multi-GB import. Best-effort: a refusal is not fatal, it
+      // only means the data may be reclaimed under storage pressure -- which the boot-time
+      // verifier is there to notice.
+      var persist = navigator.storage && navigator.storage.persist
+        ? navigator.storage.persist().catch(function () { return false; })
+        : Promise.resolve(false);
+
+      persist.then(function () {
+        return window.GXByo.ingest(ctx.dirHandle, {
+          selection: ctx.selection,
+          skirmishOnly: ctx.skirmishOnly,
+          only: ctx.repairOnly || null,
+          onStatus: function (t) { ctx.status = t; ctx.refresh(); },
+          onProgress: function (f, t) { ctx.progress = f; ctx.progressText = t || ''; ctx.refresh(); }
+        });
+      }).then(function (manifest) {
+        ctx.manifest = manifest;
+        ctx.goTo('ready');
+      }).catch(function (e) {
+        ctx.installError = String((e && e.message) || e);
+        ctx.refresh();
+      });
+    },
+    render: function (host, ctx) {
+      if (ctx.installError) {
+        host.appendChild(h('p', 'margin:0 0 12px;color:#f87171', ctx.installError));
+        var again = h('button', 'padding:10px 16px;border-radius:8px;border:1px solid #374151;' +
+          'background:transparent;color:#dfe6f2;cursor:pointer', 'Start over');
+        again.onclick = function () { ctx.goTo('folder'); };
+        host.appendChild(again);
+        return;
+      }
+      var bar = h('div', 'width:100%;height:10px;background:#1f2937;border-radius:5px;overflow:hidden');
+      bar.id = 'gxw-bar';
+      var fill = h('div', 'height:100%;width:' + Math.round((ctx.progress || 0) * 100) +
+        '%;background:#22c55e;transition:width .2s');
+      fill.id = 'gxw-fill';
+      bar.appendChild(fill);
+      host.appendChild(bar);
+      host.appendChild(h('p', 'margin:12px 0 4px', ctx.status || ''));
+      host.appendChild(h('p', MUTED, ctx.progressText || ''));
+      host.appendChild(h('p', 'margin:16px 0 0;opacity:.75',
+        'Please keep this tab open — do not close it until copying finishes.'));
+    },
+    canAdvance: function () { return false; }
+  };
+
+  var ready = {
+    id: 'ready', title: 'Ready to play', hideBack: true, nextLabel: 'Play',
+    render: function (host, ctx) {
+      var count = ctx.manifest ? ctx.manifest.files.length : 0;
+      host.appendChild(h('p', P, '<b>Installed.</b> ' + count + ' file(s) are now in private ' +
+        'storage on this PC.'));
+      host.appendChild(h('p', MUTED, 'Your game files were never uploaded. Next time you visit, ' +
+        'the game starts straight away — only the 3 MB engine loads from the server.'));
+    },
+    canAdvance: function () { return true; },
+    onNext: function (ctx) {
+      ctx.finish({ action: ctx.mode === 'repair' ? 'repaired' : 'installed',
+        selection: ctx.selection, skirmishOnly: ctx.skirmishOnly, manifest: ctx.manifest });
+    }
+  };
+
+  window.GXByoSteps = { FIRST_RUN: [welcome, compat, folder, content, mode, review, install, ready] };
 })();

@@ -168,6 +168,79 @@ check(await page.evaluate(() => document.querySelector('#gxw-next').textContent)
   'the review\'s action button says Install');
 await page.close();
 
+// --- steps 6-7: installing and ready ---
+// Progress is driven from a stub, never from a real copy -- racing a real OPFS write would make
+// this test flaky and would not let us assert an exact 50% mid-copy.
+async function freshBare(caps) {
+  const page = await browser.newPage();
+  await page.goto(`http://127.0.0.1:${PORT}/`);
+  await page.evaluate((c) => {
+    window.GXByo = {
+      probeCapabilities: async () => c,
+      scanFolder: async () => ({
+        groups: {
+          core: { id: 'core', label: 'Core and UI', required: true, found: ['INIZH.big'], missing: [], bytes: 345 * 1048576 },
+          ingame: { id: 'ingame', label: 'Maps and models', required: true, found: ['MapsZH.big'], missing: [], bytes: 822 * 1048576 },
+          music: { id: 'music', label: 'Music and sound effects', required: false, found: ['AudioZH.big'], missing: [], bytes: 512 * 1048576 },
+          speech: { id: 'speech', label: 'Voices', required: false, found: ['SpeechZH.big'], missing: [], bytes: 544 * 1048576 }
+        },
+        hasBase: true, bikCount: 70, bikBytes: 617 * 1048576,
+        totalRequiredBytes: (345 + 822) * 1048576
+      })
+    };
+  }, caps);
+  return page;
+}
+
+page = await freshBare(GOOD);
+await page.evaluate(() => {
+  // Stub ingest so progress/status can be driven deterministically from the test instead of
+  // racing a real copy.
+  window.__resolveIngest = null;
+  window.GXByo.ingest = (dir, opts) => new Promise((res) => {
+    window.__tickIngest = (f, t) => opts.onProgress(f, t);
+    window.__statusIngest = (s) => opts.onStatus(s);
+    window.__resolveIngest = () => res({ files: [{ name: 'INIZH.big' }] });
+  });
+});
+await page.evaluate(() => {
+  window.__result = null;
+  window.GXByoWizard.run({ mode: 'first-run' }).then(r => { window.__result = r; });
+});
+await page.evaluate(async () => {
+  const ctx = window.GXByoWizard.__ctx();
+  ctx.dirHandle = {};
+  ctx.scan = await window.GXByo.scanFolder();
+  ctx.caps = { freeBytes: 6 * 1073741824, opfsReads: true, blocking: null, quotaBytes: 6 * 1073741824 };
+  ctx.goTo('install');
+});
+
+check(await page.evaluate(() => !!document.querySelector('#gxw-bar')), 'the install step shows a progress bar');
+check(await page.evaluate(() => document.querySelector('#gxw-next').hidden ||
+  document.querySelector('#gxw-next').disabled), 'Next is unavailable while installing');
+check(await page.evaluate(() => document.querySelector('#gxw-back').hidden),
+  'Back is unavailable while installing');
+
+await page.evaluate(() => window.__statusIngest('Copying INIZH.big (1/22)'));
+check(/INIZH/.test(await page.textContent('#gxw-host')), 'the current file is named');
+
+await page.evaluate(() => window.__tickIngest(0.5, '1.00 of 2.00 GB'));
+const width = await page.evaluate(() => document.querySelector('#gxw-fill').style.width);
+check(width === '50%', 'the progress bar reflects the reported fraction');
+check(/do not close|keep this tab/i.test(await page.textContent('#gxw-host')),
+  'the install step warns against closing the tab');
+
+await page.evaluate(() => window.__resolveIngest());
+await page.waitForFunction(() => document.querySelector('#gxw-title').textContent.match(/ready|done/i));
+text = await page.textContent('#gxw-host');
+check(/this PC|this computer/i.test(text), 'the ready step says where the data went');
+check(!/offline/i.test(text), 'the ready step does NOT claim offline play (spec D3)');
+
+await page.click('#gxw-next');
+const result = await page.evaluate(() => window.__result);
+check(result && result.action === 'installed', 'finishing resolves run() with action "installed"');
+await page.close();
+
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: wizard steps 0-2 — ${failures.length} failing check(s)`);
 await browser.close(); srv.close();
 process.exit(failures.length ? 1 : 0);
