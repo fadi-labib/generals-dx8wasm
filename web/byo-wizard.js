@@ -92,7 +92,7 @@
       verdict: options && options.verdict,
       manifest: options && options.manifest,
       caps: null, scan: null, dirHandle: null,
-      selection: { music: true, speech: true, cinematics: false },
+      selection: { music: true, speech: true },
       preset: 'full', skirmishOnly: false,
       goTo: goTo, refresh: refresh, finish: finish
     };
