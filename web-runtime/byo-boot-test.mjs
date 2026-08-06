@@ -95,7 +95,7 @@ check(await wizardShowing() !== false, 'a fresh browser gets the wizard');
 // --- a complete install -> no wizard, and the engine actually boots ---
 const MAN = JSON.stringify({
   schema: 1, createdAt: '2026-08-06T00:00:00Z',
-  selection: { music: false, speech: false, cinematics: false }, skirmishOnly: false,
+  selection: { music: false, speech: false }, skirmishOnly: false,
   files: [{ name: 'INIZH.big', path: 'INIZH.big', size: 64, group: 'core' }]
 });
 await seed(page, { 'INIZH.big': 64 }, { '.gx-manifest.json': MAN });

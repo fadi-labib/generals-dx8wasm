@@ -125,6 +125,44 @@ check(await page.evaluate(() => {
 }), 'a repair preserves the existing manifest selection rather than the ctx default');
 await page.close();
 
+// --- C2: "Start over" after a failed repair must clear ctx.repairOnly ---
+// The player is told they are reinstalling everything. If repairOnly survives the switch back to
+// the first-run flow, ingest is called with `only: ['MapsZH.big']` -- one file imported, and a
+// manifest MERGE (because `only` is truthy) that keeps stale entries for everything still
+// missing. The next boot verifies dirty and returns to repair: a loop. Assert on the SECOND
+// ingest call's options, not on ctx, because `only` is what actually reaches the import.
+page = await repairPage(
+  { ok: false, missing: ['MapsZH.big'], short: [], groups: ['ingame'], requiredAffected: true },
+  'granted', baseManifest);
+await page.evaluate(() => {
+  // First ingest fails, which is what puts "Start over" on screen. Later calls succeed so the
+  // second one can be inspected.
+  let n = 0;
+  window.GXByo.ingest = async (dir, opts) => {
+    window.__ingestCalls.push({ selection: opts.selection, skirmishOnly: opts.skirmishOnly, only: opts.only });
+    if (n++ === 0) throw new Error('sabotage: forced ingest failure');
+    return { files: [] };
+  };
+});
+await page.click('#gxw-repair');
+await page.waitForFunction(() => /start over/i.test(document.querySelector('#gxw-host').textContent),
+  null, { timeout: 5000 });
+check(await page.evaluate(() => (window.__ingestCalls[0].only || []).includes('MapsZH.big')),
+  'the failed repair really was scoped to the damaged file');
+await page.click('#gxw-host button');                // Start over -> first-run flow, folder step
+await page.waitForTimeout(200);
+check(await page.evaluate(() => window.GXByoWizard.__ctx().repairOnly === null),
+  '"Start over" clears ctx.repairOnly (C2)');
+await page.evaluate(() => {
+  const ctx = window.GXByoWizard.__ctx();
+  ctx.dirHandle = {};
+  ctx.goTo('install');
+});
+await page.waitForFunction(() => window.__ingestCalls.length > 1, null, { timeout: 5000 });
+check(await page.evaluate(() => window.__ingestCalls[1].only === null),
+  'the re-install after "Start over" calls ingest with only: null — a full import, not one file (C2)');
+await page.close();
+
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: byo repair — ${failures.length} failing check(s)`);
 await browser.close(); srv.close();
 process.exit(failures.length ? 1 : 0);

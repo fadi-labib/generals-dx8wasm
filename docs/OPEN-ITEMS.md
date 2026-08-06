@@ -670,6 +670,13 @@ cinematics ([`superpowers/specs/2026-08-06-byo-onboarding-wizard-design.md`](sup
   `byo-scan-test.mjs`, `byo-ingest-test.mjs`, `byo-handle-test.mjs`, `byo-wizard-nav-test.mjs`,
   `byo-wizard-steps-test.mjs`, `byo-repair-test.mjs`, `byo-manage-test.mjs`,
   `byo-opfs-default-test.mjs`; heavy path: `byo-packaging-test.mjs`, `byo-boot-test.mjs`).
+- ❌ **The Manage screen has no in-game entry point.** `GXByo.openManage()` is implemented,
+  tested (`web-runtime/byo-manage-test.mjs`) and shipped in the BYO dist — change what is
+  installed, run the opt-in deep contents check, delete everything — but **nothing calls it**.
+  Reaching it today means typing `GXByo.openManage()` in the console. The missing half is an
+  options-menu item inside the engine (a `.wnd` layout entry plus its callback), which is
+  engine-side C++ work and was deliberately left outside the wizard branch. Until it exists, the
+  re-entry half of spec D2 ("Manage game data" reopens the wizard) is API-only.
 - ⚠️ **The folder picker itself is still manual** — it needs a real user gesture and a real
   install, so it cannot be automated. Verify: `BYO=1 node scripts/build-static.mjs`, serve, run the
   wizard, import your Zero Hour folder, confirm it boots. A human should also walk the full flow

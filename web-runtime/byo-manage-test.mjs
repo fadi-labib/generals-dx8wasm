@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The Manage screen: change what is installed, delete everything, and run the deep (hash) check.
+// The Manage screen: change what is installed, delete everything, and run the deep contents
+// check.
 //
-// The deep check is the ONE place this feature may claim more than "present and the expected
-// length", because it is the only one that reads the bytes. The boot check must not borrow that
-// language, which is why the two are tested separately.
+// The deep check is the ONE place this feature may speak about contents at all, because it is
+// the only one that reads the bytes. It still computes no hash -- it re-reads every byte and
+// compares the length -- so it may not claim more than that, and the boot check must not borrow
+// even this much language. That is why the two are tested separately.
 //
 // Usage: node web-runtime/byo-manage-test.mjs
 import { createServer } from 'node:http';
@@ -65,14 +67,26 @@ check(/300 bytes|0\.00 GB|installed/i.test(text), 'shows what is currently insta
 check(await page.evaluate(() => !!document.querySelector('#gxw-deep-check')), 'offers a deep check');
 check(await page.evaluate(() => !!document.querySelector('#gxw-change')), 'offers to change the selection');
 check(await page.evaluate(() => !!document.querySelector('#gxw-delete')), 'offers to delete everything');
+// I6: Manage is one screen. Every action leaves it -- "Change what is installed" switches the
+// step list to FIRST_RUN before navigating, delete and Close both resolve run() -- so a five-step
+// list was a tail nothing could reach and a crumb that lied about where the player was.
+check(await page.evaluate(() => window.GXByoSteps.MANAGE.length) === 1,
+  'the MANAGE flow is a single step, with no unreachable tail (I6)');
+check(await page.evaluate(() => document.querySelector('#gxw-crumb').textContent) === 'Step 1 of 1',
+  'the Manage crumb is honest about how many steps there are (I6)');
 
 await page.click('#gxw-deep-check');
-await page.waitForFunction(() => /checked|match|complete/i.test(document.querySelector('#gxw-host').textContent),
+await page.waitForFunction(() => /expected length|problem/i.test(document.querySelector('#gxw-host').textContent),
   null, { timeout: 10000 });
 text = await page.textContent('#gxw-host');
 check(/2 file/.test(text), 'the deep check reports how many files it read');
-check(!/verified/i.test(text) || /contents/i.test(text),
-  'the deep check does not use bare "verified" without saying contents were read');
+check(!/verified/i.test(text), 'the deep check does not use the bare word "verified"');
+// The old wording was "Contents complete." -- which reads as "the contents are correct", a claim
+// no length comparison can support. What was actually established is that every byte was read
+// back and each file was the length the manifest recorded.
+check(/read/i.test(text) && /expected length/i.test(text),
+  'the deep check says each file was read and was the expected length, not that contents are complete');
+check(!/complete/i.test(text), 'the deep check no longer claims completeness');
 
 await page.click('#gxw-delete');
 await page.click('#gxw-delete-confirm');

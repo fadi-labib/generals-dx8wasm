@@ -88,6 +88,25 @@ check(await page.evaluate(() => !document.querySelector('#gxw-next').disabled),
   'the fallback is a warning, not a block');
 await page.close();
 
+// --- step 1: ?opfs=0 must not promise a disk-resident install (I5) ---
+// The probe only answers "could this browser do on-demand reads". Loading with ?opfs=0 opts out
+// of them anyway, and the row is the one place the wizard makes the promise the whole D1 framing
+// rests on -- so it has to reflect what THIS page load will actually do, not what it could.
+page = await fresh(GOOD);
+await page.click('#gxw-next');
+text = await page.textContent('#gxw-host');
+check(/can stay on disk/i.test(text), 'a capable, opted-in page does promise on-disk reads');
+await page.evaluate(() => {
+  window.GXByo.opfsRequested = () => false;          // as if the URL carried ?opfs=0
+  window.GXByoWizard.__refresh();
+});
+text = await page.textContent('#gxw-host');
+check(!/can stay on disk/i.test(text) && /memory/i.test(text),
+  '?opfs=0 says the data is held in memory instead of claiming it stays on disk (I5)');
+check(await page.evaluate(() => !document.querySelector('#gxw-next').disabled),
+  '?opfs=0 is still not a block');
+await page.close();
+
 // --- step 2: after a scan ---
 page = await fresh(GOOD);
 await page.click('#gxw-next');
@@ -166,6 +185,34 @@ check(/nothing|never/i.test(text), 'the review restates that nothing is uploaded
 check(!/offline/i.test(text), 'the review does NOT claim offline play (spec D3)');
 check(await page.evaluate(() => document.querySelector('#gxw-next').textContent) === 'Install',
   'the review\'s action button says Install');
+await page.close();
+
+// --- the content step reached WITHOUT compat having run (C1) ---
+// Manage's "Change what is installed" and "Start over" after a failed repair both switch to the
+// first-run flow and jump straight to 'folder', so 'compat' -- the only thing that used to fill
+// ctx.caps -- never runs. The content step then read caps as null: the quota line said
+// "0.00 GB free" and canAdvance returned false forever, dead-ending the flow (and, on the repair
+// path, parking the engine behind a run dependency that could never be released).
+page = await fresh(GOOD);
+// capsAtEnter is read in the SAME synchronous turn as goTo, before the probe's .then can run --
+// a separate round-trip would always find caps already filled and the precondition would assert
+// nothing.
+const capsAtEnter = await page.evaluate(async () => {
+  const ctx = window.GXByoWizard.__ctx();
+  ctx.caps = null;                                   // as if compat had been skipped
+  ctx.dirHandle = {};
+  ctx.scan = await window.GXByo.scanFolder();
+  ctx.goTo('content');
+  return ctx.caps;
+});
+check(capsAtEnter === null, 'the content step is entered with no capabilities probed yet');
+await page.waitForFunction(() => window.GXByoWizard.__ctx().caps !== null, null, { timeout: 5000 })
+  .catch(() => {});
+text = await page.textContent('#gxw-host');
+check(/of 6\.00 GB free/.test(text),
+  'the content step probes capabilities itself and shows the real free space, not 0.00 GB (C1)');
+check(await page.evaluate(() => !document.querySelector('#gxw-next').disabled),
+  'Next is enabled on the content step even though compat never ran (C1)');
 await page.close();
 
 // --- steps 6-7: installing and ready ---

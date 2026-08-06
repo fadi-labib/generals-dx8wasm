@@ -22,6 +22,27 @@
   var P = 'margin:0 0 12px';
   var MUTED = 'margin:0 0 12px;opacity:.75';
 
+  // Whether THIS page load will even attempt on-demand OPFS reads (?opfs=0 opts out). Guarded
+  // because the step tests stub window.GXByo down to the handful of calls they exercise.
+  function onDemandRequested() {
+    return !window.GXByo || typeof window.GXByo.opfsRequested !== 'function' ||
+      window.GXByo.opfsRequested();
+  }
+
+  // ctx.caps is filled by compat.onEnter -- but two flows jump straight past compat (Manage's
+  // "Change what is installed", and "Start over" after a failed repair install), so any step
+  // that reads caps has to be able to fill them itself. Without this the content step showed
+  // "0.56 GB of 0.00 GB free" and disabled Next permanently; on the repair path that also left
+  // decideAndPrepare awaiting a run() that could never resolve, so the engine hung forever
+  // behind its run dependency.
+  function ensureCaps(ctx) {
+    if (ctx.caps) return;
+    window.GXByo.probeCapabilities().then(function (caps) {
+      ctx.caps = caps;
+      ctx.refresh();
+    });
+  }
+
   var welcome = {
     id: 'welcome', title: 'Command & Conquer Generals: Zero Hour',
     nextLabel: 'Get started',
@@ -39,6 +60,7 @@
 
   var compat = {
     id: 'compat', title: 'Checking this browser',
+    // Always re-probes: this screen's whole job is to report the browser's state now.
     onEnter: function (ctx) {
       window.GXByo.probeCapabilities().then(function (caps) {
         ctx.caps = caps;
@@ -56,7 +78,11 @@
       row(c.picker, 'Folder access');
       row(c.secure, 'Secure connection');
       row(c.quotaBytes > 0, 'Storage available — ' + gb(c.freeBytes) + ' free');
-      row(c.opfsReads, c.opfsReads
+      // The probe only answers "could this browser do on-demand reads". Loading with ?opfs=0
+      // opts out of them regardless, and the row must not promise a disk-resident install that
+      // this page has already been told not to take.
+      var onDisk = c.opfsReads && onDemandRequested();
+      row(onDisk, onDisk
         ? 'Game data can stay on disk while you play'
         : 'Game data will be held in memory while you play, which uses more RAM');
       host.appendChild(list);
@@ -64,7 +90,7 @@
       if (c.blocking) {
         host.appendChild(h('p', 'margin:0;padding:12px;border-radius:8px;background:#3f1d1d;' +
           'border:1px solid #7f1d1d', c.blocking));
-      } else if (!c.opfsReads) {
+      } else if (!onDisk) {
         host.appendChild(h('p', MUTED, 'You can still play. The game will use more memory than ' +
           'it would otherwise.'));
       }
@@ -138,6 +164,9 @@
 
   var content = {
     id: 'content', title: 'What to install',
+    // Lazily, and only when compat never ran -- see ensureCaps. The quota line and canAdvance
+    // both read ctx.caps, so reaching this screen with caps still null is a dead end.
+    onEnter: ensureCaps,
     render: function (host, ctx) {
       var G = window.GXByoGroups;
       var presets = [
@@ -287,9 +316,14 @@
         // promise never resolves, leaking the boot-time run dependency forever. Switch to the
         // first-run flow (which does have 'folder') before navigating, and only navigate if both
         // calls actually succeed; if either cannot, finish() so the caller is not left hanging.
+        // ctx.repairOnly must die with the repair. It is passed straight to ingest as `only:`,
+        // so leaving it set turns the "full re-install" the player just asked for into a
+        // one-file import -- and, because `only` is truthy, into a manifest MERGE that preserves
+        // stale entries for files that are still missing. The next boot verifies dirty and lands
+        // back here: a loop, after telling the player they had reinstalled a gigabyte.
         again.onclick = function () {
           var ok = window.GXByoWizard.setFlow('first-run');
-          if (ok) { ctx.mode = 'first-run'; ok = ctx.goTo('folder'); }
+          if (ok) { ctx.mode = 'first-run'; ctx.repairOnly = null; ok = ctx.goTo('folder'); }
           if (!ok) ctx.finish({ action: 'cancelled' });
         };
         host.appendChild(again);
@@ -387,6 +421,7 @@
       re.id = 'gxw-reinstall';
       re.onclick = function () {
         ctx.mode = 'first-run';
+        ctx.repairOnly = null;          // a re-install is not a repair; see the install step
         window.GXByoWizard.setFlow('first-run');
         ctx.goTo('folder');
       };
@@ -439,8 +474,13 @@
         'background:transparent;color:#dfe6f2;cursor:pointer;margin:0 8px 8px 0', 'Change what is installed');
       change.id = 'gxw-change';
       change.onclick = function () {
+        // Seed BOTH halves of what the manifest records, exactly as the repair step does: a
+        // re-import writes manifest.skirmishOnly from the call's options, so carrying only the
+        // selection across would silently flip a skirmish-only player back to the full game.
         ctx.selection = { music: !!m.selection.music, speech: !!m.selection.speech };
+        ctx.skirmishOnly = !!m.skirmishOnly;
         ctx.preset = 'custom';
+        ctx.repairOnly = null;          // nothing here is a repair; see the install step
         // Changing the selection means importing again, which needs the folder back.
         var ok = window.GXByoWizard.setFlow('first-run');
         if (ok) { ctx.mode = 'first-run'; ok = ctx.goTo('folder'); }
@@ -486,7 +526,10 @@
             : (ctx.deep.bad.length
                 ? 'Read ' + ctx.deep.read + ' file(s). ' + ctx.deep.bad.length + ' problem(s): ' +
                   ctx.deep.bad.slice(0, 5).join(', ')
-                : 'Read ' + ctx.deep.read + ' file(s). Contents complete.')));
+                // Not "contents complete": every byte was read, and each file turned out to be
+                // the length the manifest recorded. No hash was computed, so a file of the right
+                // length with the wrong bytes still passes -- say only what was checked.
+                : 'Read ' + ctx.deep.read + ' file(s). Each one read back at the expected length.')));
       }
 
       if (ctx.confirmDelete) {
@@ -516,6 +559,11 @@
   window.GXByoSteps = {
     FIRST_RUN: [welcome, compat, folder, content, mode, review, install, ready],
     REPAIR: [repair, install, ready],
-    MANAGE: [manage, content, review, install, ready]
+    // ONE step, not five. Manage is a single screen whose every action leaves it: "Change what
+    // is installed" switches the step list to FIRST_RUN before navigating, delete resolves run(),
+    // and Close resolves run(). A [manage, content, review, install, ready] list was a tail no
+    // navigation could ever reach, and it made the crumb read "Step 1 of 5" on a screen with no
+    // step 2.
+    MANAGE: [manage]
   };
 })();
