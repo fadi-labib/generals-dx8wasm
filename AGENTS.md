@@ -9,9 +9,14 @@ Integration project: **C&C Generals: Zero Hour in the browser via the clean-room
 - **Run the game**: `node scripts/serve-game.mjs` → open the printed URL (needs the retail `.big`
   data bundled once via `scripts/pack-assets.sh`; never committed). `node scripts/serve.mjs` runs the
   bring-up harness instead.
-- **Run the tests**: **first**, once per checkout —
-  `cd web-runtime && npm ci && npx playwright install chromium` (that one target also pulls the
-  headless shell, which is what `headless: true` actually launches). Prefer `npm ci` over
+- **Run the tests**: **first**, once per checkout — two setup steps, both required:
+  ```bash
+  git submodule update --init --recursive        # ~1 min; ci.sh refuses to run without it
+  cd web-runtime && npm ci && npx playwright install chromium
+  ```
+  Verified end to end on a throwaway clone of this repo: those two commands, then
+  `bash scripts/ci.sh`, go from nothing to ALL GREEN. The second target also pulls the
+  headless shell, which is what `headless: true` actually launches. Prefer `npm ci` over
   `npm install`: `package.json` floats `^1.48.0`, the lockfile pins **1.62.1**, and letting it drift
   re-invalidates the Chromium build the cache holds. Then
   `bash scripts/ci.sh` (fast gates, no GPU or engine needed) and `CI_HEAVY=1 bash scripts/ci.sh`

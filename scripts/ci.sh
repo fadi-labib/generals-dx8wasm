@@ -11,6 +11,22 @@ echo "== engine submodule is clean =="
 # A dirty engine tree means the artifact under test is not the committed source. Every
 # rendering conclusion drawn from it is unreproducible -- this has already cost a
 # session's worth of confusion with leftover debug instrumentation.
+#
+# The `cd engine/GeneralsX && git status` below is NOT sufficient on its own, and failed in the
+# most this-project way possible: on a FRESH CLONE that directory exists but is EMPTY, so git finds
+# no repo there, walks up, reports the PARENT repo's status -- and this gate printed "clean" while
+# there was no engine in the tree at all. A check that passes without touching the thing it names,
+# which is the exact failure docs/HARNESS-TRAPS.md opens with. Verified against a real fresh clone.
+#
+# `git submodule status` prefixes the sha: '-' not initialised, '+' checked out at a commit other
+# than the one this tree records. Both defeat the guarantee this gate exists to give, so both fail.
+sm=$(git submodule status -- engine/GeneralsX)
+case "$sm" in
+  -*) echo "  FAIL: engine/GeneralsX is not initialised -- there is no engine here to be clean."
+      echo "        run: git submodule update --init --recursive"; exit 1;;
+  +*) echo "  FAIL: engine/GeneralsX sits at a commit this tree does not record:"; echo "  $sm"
+      echo "        commit the submodule pointer, or check the recorded commit back out"; exit 1;;
+esac
 dirty=$(cd engine/GeneralsX && git status --porcelain)
 if [ -n "$dirty" ]; then
   echo "  FAIL: engine/GeneralsX has uncommitted changes:"; echo "$dirty"; exit 1

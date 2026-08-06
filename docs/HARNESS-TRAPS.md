@@ -216,6 +216,12 @@ placeholder row). They cost nothing next to the ~4-minute boot they save.
   remote operations with `env -u GH_TOKEN`. Everything here is the **`fadi-labib`** account.
 - **Push the submodule before its parent**, or the parent's pointer names a commit nobody can fetch.
   Order: engine → game → SDK. `ci.sh` guards a *dirty* submodule, not a *forgotten push*.
+- **`cd <submodule> && git status` reports the PARENT repo when the submodule is uninitialised.**
+  The directory exists and is empty, git finds no repo there, walks up, and answers about the tree
+  above — so the engine-clean gate printed `clean` on a fresh clone with **no engine in it at all**.
+  Found by actually cloning this repo into `/tmp` and running `ci.sh`, not by reading it. Gate on
+  `git submodule status` instead: `-` means uninitialised, `+` means checked out at a commit the
+  parent does not record. Both defeat "the artifact under test is the committed source".
 - **"It compiled" is not evidence it shipped.** Assert the change reached the artifact:
   `grep gxTelemetry build/wasm-engine-release/GeneralsMD/*.js`, `strings -a … | grep opfs.read.count`.
   And after any engine rebuild, re-`ln -f` the `.js`/`.wasm` into `build/shrunk-audio-only` or the
