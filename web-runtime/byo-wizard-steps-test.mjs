@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Content tests for wizard steps 0-2. probeCapabilities and scanFolder are stubbed so each
+// branch can be forced -- the point is what the screen SAYS and whether it lets the player past,
+// not whether the real probe works (byo-probe-test covers that).
+//
+// The copy assertions are deliberate: D3 forbids claiming offline play, and a wizard that
+// promises it would be a licence-adjacent lie about where the player's data goes.
+//
+// Usage: node web-runtime/byo-wizard-steps-test.mjs
+import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
+const PORT = Number(process.env.PORT || 8178);
+const files = ['byo-groups.js', 'byo-wizard.js', 'byo-wizard-steps.js']
+  .map(f => readFileSync(join(repo, 'web', f), 'utf8'));
+
+const srv = createServer((q, s) => {
+  s.writeHead(200, { 'Content-Type': 'text/html' });
+  s.end(`<!doctype html><body>${files.map(f => `<script>${f}</script>`).join('')}`);
+});
+await new Promise(r => srv.listen(PORT, '127.0.0.1', r));
+
+const browser = await chromium.launch({ headless: true });
+const failures = [];
+const check = (ok, msg) => { console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${msg}`); if (!ok) failures.push(msg); };
+
+async function fresh(caps) {
+  const page = await browser.newPage();
+  await page.goto(`http://127.0.0.1:${PORT}/`);
+  await page.evaluate((c) => {
+    window.GXByo = {
+      probeCapabilities: async () => c,
+      scanFolder: async () => ({
+        groups: {
+          core: { id: 'core', label: 'Core and UI', required: true, found: ['INIZH.big'], missing: [], bytes: 345 * 1048576 },
+          ingame: { id: 'ingame', label: 'Maps and models', required: true, found: ['MapsZH.big'], missing: [], bytes: 822 * 1048576 },
+          music: { id: 'music', label: 'Music and sound effects', required: false, found: ['AudioZH.big'], missing: [], bytes: 512 * 1048576 },
+          speech: { id: 'speech', label: 'Voices', required: false, found: ['SpeechZH.big'], missing: [], bytes: 544 * 1048576 }
+        },
+        hasBase: true, bikCount: 70, bikBytes: 617 * 1048576,
+        totalRequiredBytes: (345 + 822) * 1048576
+      }),
+      ingest: async () => ({ files: [] })
+    };
+    window.GXByoWizard.run({ mode: 'first-run' });
+  }, caps);
+  return page;
+}
+
+const GOOD = { picker: true, secure: true, isolated: true, sharedMemory: true,
+  quotaBytes: 6 * 1073741824, usageBytes: 0, freeBytes: 6 * 1073741824,
+  opfsReads: true, blocking: null };
+
+// --- step 0: welcome ---
+let page = await fresh(GOOD);
+let text = await page.textContent('#gxw-host');
+check(/never (be )?uploaded|stay on this|never leave/i.test(text), 'welcome says the files are not uploaded');
+check(!/offline/i.test(text), 'welcome does NOT claim offline play (spec D3)');
+
+// --- step 1: compatible ---
+await page.click('#gxw-next');
+text = await page.textContent('#gxw-host');
+check(/storage/i.test(text), 'compatibility reports storage');
+check(await page.evaluate(() => !document.querySelector('#gxw-next').disabled),
+  'a capable browser can advance past compatibility');
+await page.close();
+
+// --- step 1: blocked browser ---
+page = await fresh({ ...GOOD, picker: false, opfsReads: false,
+  blocking: 'This browser cannot open a folder picker. Use Chrome or Edge on a computer.' });
+await page.click('#gxw-next');
+text = await page.textContent('#gxw-host');
+check(/Chrome or Edge/i.test(text), 'a blocked browser is told exactly why');
+check(await page.evaluate(() => document.querySelector('#gxw-next').disabled),
+  'a blocked browser CANNOT advance');
+await page.close();
+
+// --- step 1: isolation fallback is disclosed, not hidden ---
+page = await fresh({ ...GOOD, isolated: false, sharedMemory: false, opfsReads: false });
+await page.click('#gxw-next');
+text = await page.textContent('#gxw-host');
+check(/memory/i.test(text), 'the in-memory fallback is disclosed when on-demand reads are unavailable');
+check(await page.evaluate(() => !document.querySelector('#gxw-next').disabled),
+  'the fallback is a warning, not a block');
+await page.close();
+
+// --- step 2: after a scan ---
+page = await fresh(GOOD);
+await page.click('#gxw-next');
+await page.click('#gxw-next');
+check(await page.evaluate(() => document.querySelector('#gxw-next').disabled),
+  'the folder step cannot be passed before a folder is chosen');
+await page.evaluate(async () => {
+  const ctx = window.GXByoWizard.__ctx();
+  ctx.dirHandle = {};
+  ctx.scan = await window.GXByo.scanFolder();
+  window.GXByoWizard.__refresh();
+});
+text = await page.textContent('#gxw-host');
+check(/Core and UI/.test(text), 'the folder step lists what it found, by group');
+check(/Generals/i.test(text), 'the folder step reports the base-game folder');
+check(await page.evaluate(() => !document.querySelector('#gxw-next').disabled),
+  'a successful scan unlocks Next');
+await page.close();
+
+console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: wizard steps 0-2 — ${failures.length} failing check(s)`);
+await browser.close(); srv.close();
+process.exit(failures.length ? 1 : 0);
