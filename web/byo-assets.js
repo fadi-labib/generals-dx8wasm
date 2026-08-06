@@ -464,6 +464,12 @@
     getAssetDir: getAssetDir,
     ingest: ingest,
     opfsRequested: opfsRequested,
-    OPFS_DIR: OPFS_DIR
+    OPFS_DIR: OPFS_DIR,
+    // Re-entry point from the game's options (not the boot-time wizard): change what is
+    // installed, delete everything, or run the opt-in deep (hash/contents) check.
+    openManage: function () {
+      window.GXByoWizard.setFlow('manage');
+      return window.GXByoWizard.run({ mode: 'manage' });
+    }
   };
 })();

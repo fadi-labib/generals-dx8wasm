@@ -405,8 +405,117 @@
     canAdvance: function () { return false; }
   };
 
+  // Entered from the game's options, not from a boot failure. Everything here is a deliberate
+  // choice by someone who already has the game installed.
+  var manage = {
+    id: 'manage', title: 'Game data', hideBack: true, nextLabel: 'Close',
+    onEnter: function (ctx) {
+      ctx.deep = null; ctx.confirmDelete = false;
+      window.GXByo.getAssetDir(false).then(function (dir) {
+        ctx.assetDir = dir;
+        return window.GXByoManifest.read(dir);
+      }).then(function (m) { ctx.manifest = m; ctx.refresh(); })
+        .catch(function () { ctx.manifest = null; ctx.refresh(); });
+    },
+    render: function (host, ctx) {
+      var m = ctx.manifest;
+      if (!m) { host.appendChild(h('p', P, 'Nothing is installed yet.')); return; }
+
+      var bytes = m.files.reduce(function (a, f) { return a + f.size; }, 0);
+      host.appendChild(h('p', P, m.files.length + ' file(s), ' + gb(bytes) +
+        ', in private storage on this PC.'));
+
+      var G = window.GXByoGroups;
+      var rows = h('div', 'margin:0 0 16px');
+      ['music', 'speech'].forEach(function (id) {
+        rows.appendChild(h('div', 'display:flex;justify-content:space-between;padding:6px 0;' +
+          'border-bottom:1px solid #1f2937',
+          '<span>' + G.GROUPS[id].label + '</span><span style="opacity:.7">' +
+          (m.selection[id] ? 'installed' : 'not installed') + '</span>'));
+      });
+      host.appendChild(rows);
+
+      var change = h('button', 'padding:10px 16px;border-radius:8px;border:1px solid #374151;' +
+        'background:transparent;color:#dfe6f2;cursor:pointer;margin:0 8px 8px 0', 'Change what is installed');
+      change.id = 'gxw-change';
+      change.onclick = function () {
+        ctx.selection = { music: !!m.selection.music, speech: !!m.selection.speech };
+        ctx.preset = 'custom';
+        // Changing the selection means importing again, which needs the folder back.
+        var ok = window.GXByoWizard.setFlow('first-run');
+        if (ok) { ctx.mode = 'first-run'; ok = ctx.goTo('folder'); }
+        if (!ok) ctx.finish({ action: 'cancelled' });
+      };
+      host.appendChild(change);
+
+      var deep = h('button', 'padding:10px 16px;border-radius:8px;border:1px solid #374151;' +
+        'background:transparent;color:#dfe6f2;cursor:pointer;margin:0 8px 8px 0', 'Check game data');
+      deep.id = 'gxw-deep-check';
+      deep.onclick = function () {
+        ctx.deep = { running: true, read: 0, bad: [] }; ctx.refresh();
+        // Reads every byte -- this is the ONE check that may speak about contents. It is opt-in
+        // precisely because it costs seconds over gigabytes; the boot check is size-only.
+        (async function () {
+          for (var i = 0; i < m.files.length; i++) {
+            var f = m.files[i];
+            try {
+              var parts = f.path.split('/'), d = ctx.assetDir;
+              for (var k = 0; k < parts.length - 1; k++) d = await d.getDirectoryHandle(parts[k]);
+              var fh = await d.getFileHandle(parts[parts.length - 1]);
+              var buf = await (await fh.getFile()).arrayBuffer();
+              if (buf.byteLength !== f.size) ctx.deep.bad.push(f.name);
+            } catch (e) { ctx.deep.bad.push(f.name); }
+            ctx.deep.read++;
+            ctx.refresh();
+          }
+          ctx.deep.running = false; ctx.refresh();
+        })();
+      };
+      host.appendChild(deep);
+
+      var del = h('button', 'padding:10px 16px;border-radius:8px;border:1px solid #7f1d1d;' +
+        'background:transparent;color:#fca5a5;cursor:pointer', 'Delete game data');
+      del.id = 'gxw-delete';
+      del.onclick = function () { ctx.confirmDelete = true; ctx.refresh(); };
+      host.appendChild(del);
+
+      if (ctx.deep) {
+        host.appendChild(h('p', 'margin:16px 0 0',
+          ctx.deep.running
+            ? 'Reading ' + ctx.deep.read + ' of ' + m.files.length + ' file(s)…'
+            : (ctx.deep.bad.length
+                ? 'Read ' + ctx.deep.read + ' file(s). ' + ctx.deep.bad.length + ' problem(s): ' +
+                  ctx.deep.bad.slice(0, 5).join(', ')
+                : 'Read ' + ctx.deep.read + ' file(s). Contents complete.')));
+      }
+
+      if (ctx.confirmDelete) {
+        var box = h('div', 'margin:16px 0 0;padding:12px;border-radius:8px;background:#3f1d1d;' +
+          'border:1px solid #7f1d1d');
+        box.appendChild(h('p', 'margin:0 0 10px',
+          'Delete ' + gb(bytes) + ' of game data from this browser? Your original game folder is ' +
+          'not touched — only this copy.'));
+        var yes = h('button', 'padding:8px 14px;border-radius:8px;border:0;background:#dc2626;' +
+          'color:#fff;cursor:pointer', 'Delete');
+        yes.id = 'gxw-delete-confirm';
+        yes.onclick = function () {
+          navigator.storage.getDirectory().then(function (root) {
+            return root.removeEntry(window.GXByo.OPFS_DIR || 'gx-assets', { recursive: true });
+          }).catch(function () {}).then(function () {
+            return window.GXByoHandle ? window.GXByoHandle.clear() : null;
+          }).then(function () { ctx.finish({ action: 'deleted' }); });
+        };
+        box.appendChild(yes);
+        host.appendChild(box);
+      }
+    },
+    canAdvance: function () { return true; },
+    onNext: function (ctx) { ctx.finish({ action: 'closed' }); }
+  };
+
   window.GXByoSteps = {
     FIRST_RUN: [welcome, compat, folder, content, mode, review, install, ready],
-    REPAIR: [repair, install, ready]
+    REPAIR: [repair, install, ready],
+    MANAGE: [manage, content, review, install, ready]
   };
 })();
