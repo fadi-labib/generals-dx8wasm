@@ -192,4 +192,9 @@ fi
 BYO=1 node scripts/build-static.mjs
 node web-runtime/byo-packaging-test.mjs
 node web-runtime/byo-boot-test.mjs
+# Same prerequisites, and it was NOT in this list until 2026-08-06 -- which is how it sat red,
+# unnoticed, from the moment on-demand OPFS reads became the default (2fbbfb0) until the
+# whole-branch review. It covers the OPFS -> MEMFS copy that every non-isolated browser gets,
+# plus the placeholder shape of the default path. An ungated test is a test that rots.
+node web-runtime/byo-mount-test.mjs
 echo "ALL GREEN"
