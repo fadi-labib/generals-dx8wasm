@@ -178,12 +178,51 @@ const headerOf = (page) => page.evaluate(() => {
 // technique as scripts/mem-peak.mjs (Pss, not RSS, so shared pages are not double counted).
 // Reported for both paths because it is what a phone actually feels; asserted loosely, since
 // the two runs share one browser process tree and renderer teardown is not instantaneous.
+// Sum Pss across the WHOLE Chrome process tree, not just the processes whose cmdline happens to
+// repeat the profile path.
+//
+// The cmdline-substring version measured 2 of 22 processes and 3% of the memory (42 MiB of
+// 1325 MiB, probed 2026-08-07). Chrome does not pass --user-data-dir to its children, and the
+// wasm heap — the entire thing this test is about — lives in a RENDERER process. So the check
+// "the OPFS path uses less browser memory" was comparing two numbers that excluded the memory
+// under test: it reported 81 vs 82 MiB for two runs that differ by roughly 2 GB, and failed on
+// 1 MiB of noise. It worked when RESULTS-2026-08-05-opfs-ondemand-reads.md measured 1892 MiB, so
+// a Chrome change silently drained the oracle rather than breaking it loudly.
+//
+// Find the browser process by profile (it is the one that does carry the flag and has no
+// --type=), then walk its descendants through /proc PPIDs.
+function chromeTreePids() {
+  const read = (p) => { try { return readFileSync(p, 'utf8'); } catch { return ''; } };
+  const all = readdirSync('/proc').filter((d) => /^\d+$/.test(d)).map(Number);
+  const kids = new Map();
+  for (const pid of all) {
+    const stat = read(`/proc/${pid}/stat`);
+    // comm (field 2) is parenthesised and may contain spaces, so parse after the LAST ')'.
+    const i = stat.lastIndexOf(')');
+    if (i < 0) continue;
+    const ppid = Number(stat.slice(i + 2).split(' ')[1]);
+    if (!Number.isFinite(ppid)) continue;
+    if (!kids.has(ppid)) kids.set(ppid, []);
+    kids.get(ppid).push(pid);
+  }
+  const roots = all.filter((pid) => {
+    const cmd = read(`/proc/${pid}/cmdline`);
+    return cmd.includes(PROFILE) && !cmd.includes('--type=');
+  });
+  const seen = new Set(), stack = [...roots];
+  while (stack.length) {
+    const p = stack.pop();
+    if (seen.has(p)) continue;
+    seen.add(p);
+    for (const k of kids.get(p) || []) stack.push(k);
+  }
+  return [...seen];
+}
+
 function pssMiB() {
   const read = (p) => { try { return readFileSync(p, 'utf8'); } catch { return ''; } };
   let kb = 0;
-  for (const pid of readdirSync('/proc').filter((d) => /^\d+$/.test(d))) {
-    const cmd = read(`/proc/${pid}/cmdline`);
-    if (!cmd.includes(PROFILE)) continue;
+  for (const pid of chromeTreePids()) {
     const m = read(`/proc/${pid}/smaps_rollup`).match(/^Pss:\s+(\d+) kB/m);
     if (m) kb += Number(m[1]);
   }

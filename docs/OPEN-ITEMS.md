@@ -204,14 +204,19 @@ Everything it needs finally exists on one machine (Release engine, full 22-archi
 RTX 4080, retail folder). Two prior blockers are fixed — the `curl` squatter guard and 15 harnesses
 that could not start (`HP-05`). It now gets past the engine build and into the gates.
 
-- [ ] **Gate 1 of 10 fails: `options-roundtrip-test`, the "Alternate Mouse Setup" check box.**
-      `Options.ini` *does* change now, so the click sequence reaches the Options screen and ACCEPT
-      works — this is check-box-specific. The harness's own error names the two candidates: TOGGLE
-      (266,372) drifted off the gadget, or check-box gadgets stopped receiving synthetic clicks while
-      push buttons still work. **Pre-existing**, not caused by anything this session changed; it is
-      simply the first time anything ran far enough to see it.
-      (One regression *was* found and fixed here first — the backend hint overlay covering ACCEPT,
-      `GT-05`.)
+- [ ] **QUARANTINED 2026-08-07 — `options-roundtrip-test`'s check-box assertion is a REGRESSION.**
+      It passed on 2026-07-31 (`UseAlternateMouse no->yes`, native input — see
+      [INPUT-WALL-wasm.md](INPUT-WALL-wasm.md) "RESOLVED 2026-07-31: the cause was the event TYPE").
+      **Coordinate drift is ruled out:** the centre derived from the game's own layout
+      (`OptionsMenu.wnd:CheckAlternateMouse`, rect 160,302 → 352,326 @ 800×600 = **(410,373)** on a
+      1280×713 canvas) fails identically to the hardcoded (266,372). So it is the other branch —
+      check-box gadgets stopped receiving synthetic clicks while push buttons still work, which is
+      how this class hides: push buttons latch on DOWN.
+      The assertion now prints a loud `KNOWN REGRESSION` banner instead of failing, so the nine
+      gates behind it can run. **`GX_REQUIRE_CHECKBOX=1` restores it** — that flag going green is
+      the definition of fixed, and the quarantine block should be deleted then.
+      Next step when picked up: `TOGGLE_VIA=pointerevent` isolates native-CDP dispatch from in-page
+      dispatch, then bisect `scripts/cdp-input.mjs` and the engine against 2026-07-31.
 - [ ] **Nine gates after it have still never executed.** Including `mp-lobby-n` and
       `replay-determinism-test`, which have not run since their paths were fixed.
 - [ ] **Six harnesses remain unproven** — `mp-2p`, `mp-lobby-n`, `mp-nav`,
