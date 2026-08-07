@@ -26,6 +26,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // gpu: falsy uses SwiftShader (always works headless, ~5 FPS, hides GPU-only bugs);
 //      truthy (CAPGPU=1 convention) renders on the real GPU via ANGLE/GL.
 // windowSize: [width, height] for --window-size, default 1280x800.
+//
+// GX_CHROME_FLAGS: extra Chrome flags, space-separated, appended AFTER the standard set so
+// they win where Chrome takes the last occurrence. Exists because two measurement rigs kept
+// requiring a hand-edit of this shared file: the uncapped-frame runs
+// (`--disable-gpu-vsync --disable-frame-rate-limit`, AB-23/AB-24) and the ANGLE/Vulkan
+// backend (`--use-angle=vulkan`). A hand-edited shared launcher is exactly how a stray flag
+// leaks into every other harness in the same checkout; an env var scopes it to one command.
 export async function withSession(url, fn, { gpu, windowSize = [1280, 800] } = {}) {
   // Fail fast when nothing is serving `url`. Without this, a dead or never-started server looks
   // exactly like a slow boot: Chrome attaches fine, the page loads nothing, and the harness sits
@@ -61,11 +68,14 @@ export async function withSession(url, fn, { gpu, windowSize = [1280, 800] } = {
     ? ['--use-gl=angle', '--use-angle=gl', '--ignore-gpu-blocklist', '--enable-gpu']
     : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 
+  const extraFlags = (process.env.GX_CHROME_FLAGS || '').split(/\s+/).filter(Boolean);
+
   const chrome = spawn('google-chrome', [
     '--headless=new', '--no-sandbox', '--disable-dev-shm-usage',
     ...gpuFlags,
     '--autoplay-policy=no-user-gesture-required',
     `--window-size=${windowSize[0]},${windowSize[1]}`, `--remote-debugging-port=${port}`,
+    ...extraFlags,
     `--user-data-dir=${prof}`, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'ignore'] });
 
