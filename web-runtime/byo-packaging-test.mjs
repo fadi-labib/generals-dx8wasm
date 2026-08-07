@@ -36,5 +36,23 @@ for (const f of NEEDED)
   check(readFileSync(join(repo, 'web', f), 'utf8').startsWith('// SPDX-License-Identifier:'),
     `web/${f} carries an SPDX header (scripts/ci.sh requires it)`);
 
+// --- favicon: the game's own icon, and it must reach BOTH builds ---------------------------
+// The static build copies its own set while serve-game.mjs serves from an ALLOWLIST, so a new
+// page asset lands in one and 404s in the other (`GT-03` — gl-backend.js did exactly that, and
+// the failure is silent). Assert the dist copy here and the served copy in the bundled build,
+// and that the bytes are the engine's, not something regenerated or a placeholder.
+const ICO = join(repo, 'engine', 'GeneralsX', 'GeneralsMD', 'Code', 'Main', 'Generals.ico');
+check(existsSync(join(DIST, 'favicon.ico')), 'favicon.ico is in the build');
+check(/<link rel="icon" href="favicon\.ico">/.test(html),
+  'index.html links the favicon (the BYO page lives under /GeneralsMD/, not the site root, so a ' +
+  'browser would not find it by convention)');
+if (existsSync(ICO) && existsSync(join(DIST, 'favicon.ico'))) {
+  const a = readFileSync(ICO), b = readFileSync(join(DIST, 'favicon.ico'));
+  check(a.equals(b), 'the favicon is byte-identical to the GPL-3.0 engine icon');
+  // Sanity on the source itself: an .ico starts 00 00 01 00 and then a little-endian image count.
+  check(a[0] === 0 && a[1] === 0 && a[2] === 1 && a[3] === 0 && a.readUInt16LE(4) > 0,
+    `the engine icon is a real .ico with ${a.readUInt16LE(4)} image(s)`);
+}
+
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: byo packaging — ${failures.length} failing check(s)`);
 process.exit(failures.length ? 1 : 0);

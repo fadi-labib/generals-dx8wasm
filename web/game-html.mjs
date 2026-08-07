@@ -161,7 +161,14 @@ export function gameHtml(opts = {}) {
       : `<script>try{window.gxNetConfig.mqttBrokers.unshift(${u});}catch(e){}</script>\n`;
   }
 
+  // favicon.ico is the game's own icon, taken from the GPL-3.0 engine tree
+  // (engine/GeneralsX/GeneralsMD/Code/Main/Generals.ico) -- EA open-sourced Generals and Zero Hour
+  // under GPL v3 in 2025, and this project is GPL-3.0-only, so that art ships with us. It is NOT
+  // from the player's retail install: THAT is read-only source data and never redistributed.
+  // Browsers request /favicon.ico unprompted, so the link tag is belt-and-braces for the BYO build
+  // where the page lives under /GeneralsMD/ rather than at the site root.
   return `<!doctype html><meta charset=utf-8><title>GeneralsX (wasm)</title>
+<link rel="icon" href="favicon.ico">
 ${coiTag}<style>html,body{margin:0;height:100%;overflow:hidden;background:#111}
 /* touch-action:none stops mobile browsers from stealing touch for scroll/zoom/pull-to-refresh,
    so the game canvas actually receives touch (SDL3 emulates mouse from it). No tap highlight or

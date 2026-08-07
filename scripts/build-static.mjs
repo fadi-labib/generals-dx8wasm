@@ -86,6 +86,16 @@ copyFileSync(join(repo, 'web', 'telemetry.js'), join(out, 'telemetry.js'));
 // warns the player when it is the slow one (NVIDIA + OpenGL, worth ~2x here). Referenced by
 // game-html.mjs's script list, so a 404 would leave every frame-rate number unattributed.
 copyFileSync(join(repo, 'web', 'gl-backend.js'), join(out, 'gl-backend.js'));
+// The game's own icon as the browser-tab favicon, from the GPL-3.0 engine tree. EA open-sourced
+// Generals and Zero Hour under GPL v3 and this project is GPL-3.0-only, so this art ships with us --
+// unlike anything from the player's retail install, which is read-only source data and is never
+// redistributed. Missing submodule is a warning, not a failure: a favicon is cosmetic, and the
+// engine wasm has already failed louder by then if the submodule really is absent.
+{
+  const ico = join(repo, 'engine', 'GeneralsX', 'GeneralsMD', 'Code', 'Main', 'Generals.ico');
+  if (existsSync(ico)) copyFileSync(ico, join(out, 'favicon.ico'));
+  else console.warn('warn: no engine icon at ' + ico + ' — the page will have no favicon');
+}
 // Persistent user data (saves, replays, options) — IDBFS mount at /gxuser. Needed in both the
 // bundled and BYO builds; without it the engine writes to RAM and loses everything on reload.
 copyFileSync(join(repo, 'web', 'user-data.js'), join(out, 'user-data.js'));

@@ -85,7 +85,7 @@ on once it plays"*. Two things there are worth knowing before touching this:
 **The root `.ico` files.** `Generals.ico` (4 MB) and `GeneralsZH.ico` (410 KB) are *not* read by the
 engine: the cursor loader only ever builds `Data/Cursors/*.ani` paths
 (`SDL3Mouse.cpp:590-592`), and on wasm falls back to a system cursor when that fails. Nothing opens a
-root `.ico`. But see the open item below — they are still *useful*, just not *needed*.
+root `.ico`. They are still **useful** though: the page favicon now ships the GPL-3.0 engine icon (`engine/GeneralsX/GeneralsMD/Code/Main/Generals.ico`), which comes from EA's own open-source release rather than from anyone's retail install — see OPEN-ITEMS §0f and `BY-07`.
 
 ## Keeping it true
 

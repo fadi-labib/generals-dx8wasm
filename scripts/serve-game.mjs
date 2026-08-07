@@ -72,6 +72,15 @@ const server = createServer((q, s) => {
   // or it 404s in the bundled build only -- the static build copies its own set and would look fine.
   // gl-backend.js was exactly that: present in dist/, missing here, and its absence is silent
   // (the page just never learns which graphics backend it got).
+  // The game's own icon, from the GPL-3.0 engine tree. Browsers ask for /favicon.ico whether or
+  // not the page links it, so serving it here also stops a 404 in every dev session's log.
+  if (p === '/favicon.ico') {
+    const ico = join(repo, 'engine', 'GeneralsX', 'GeneralsMD', 'Code', 'Main', 'Generals.ico');
+    let ist; try { ist = statSync(ico); } catch { s.writeHead(404).end(); return; }
+    s.writeHead(200, { 'Content-Type': 'image/x-icon', 'Content-Length': ist.size,
+                       'Cache-Control': 'no-store' });
+    createReadStream(ico).pipe(s); return;
+  }
   if (p === '/user-data.js' || p === '/touch-controls.js' || p === '/telemetry.js' ||
       p === '/gl-backend.js' ||
       p === '/opfs-io-worker.js' || p === '/byo-assets.js' || p === '/byo-groups.js' ||

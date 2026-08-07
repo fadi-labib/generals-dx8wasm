@@ -300,7 +300,7 @@ placeholder row). They cost nothing next to the ~4-minute boot they save.
 | [`RESULTS-2026-08-07-frame-cost-and-platforms.md`](RESULTS-2026-08-07-frame-cost-and-platforms.md) | the 4× (31.5 → 7.7 ms), what is left, and what Windows/Android do and do not need |
 | [`NEXT-SESSION-2026-08-07.md`](NEXT-SESSION-2026-08-07.md) | **what to do next**, ordered, with the setup that invalidates measurements if skipped |
 | [`ASSET-COMPLETENESS.md`](ASSET-COMPLETENESS.md) | everything the game needs that is NOT in a `.big` — both asset paths have shipped missing part of it |
-| [`LESSONS-2026-08-06.md`](LESSONS-2026-08-06.md) | **index** of all 32 findings from 2026-08-06 — `HP`, `GT`, `BY`, `AB` — with the ledger of what shipped |
+| [`LESSONS-2026-08-06.md`](LESSONS-2026-08-06.md) | **index** of all 33 findings from 2026-08-06 — `HP`, `GT`, `BY`, `AB` — with the ledger of what shipped |
 | [`INPUT-WALL-wasm.md`](INPUT-WALL-wasm.md) | what CDP can and cannot drive; both input defects in full |
 | [`TELEMETRY.md`](TELEMETRY.md) | getting numbers out of a wasm build; the clock trap |
 | [`ASSET-SIZE.md`](ASSET-SIZE.md) | the asset-size problem, and the memory measurements |

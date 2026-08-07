@@ -272,25 +272,33 @@ Remaining items below are what the completed run leaves open, not what blocks it
       24 pixel smokes + determinism stable across 3 runs (`70f71745`). Ran only *after* committing,
       which is `GT-08`.
 
-## 0f. Use the game's own icon as the page favicon 💡 (2026-08-07)
+## 0f. The game's own icon as the page favicon ✅ (2026-08-07)
 
-The page has **no favicon at all** — no `<link rel="icon">`, no web manifest, so a browser tab shows
-a blank document icon. The retail install ships `GeneralsZH.ico` with **8 images, 16×16 → 256×256,
-all 32bpp**, which is a better icon set than anyone would hand-make, and browsers render `.ico`
-natively.
+**Done.** `engine/GeneralsX/GeneralsMD/Code/Main/Generals.ico` — 9 images at 16/32/48 px, 21630 bytes
+— now ships as `favicon.ico` in both builds and is linked from the page. Verified in a real browser:
+`status 200, image/vnd.microsoft.icon, 21630 bytes`.
 
-- [ ] **Serve it from the player's own install, never from the repo.** This is the constraint that
-      decides the design: the artwork is EA's, the retail tree is **read-only source data**
-      ([HARNESS-TRAPS.md](HARNESS-TRAPS.md) §5), and BYO's entire premise is that it **ships no game
-      data**. Committing `GeneralsZH.ico` would break that in the most visible file in the repo.
-      - **BYO**: import it alongside the archives (it is at the install ROOT, not under `Data/`, so
-        it needs its own case), keep it in OPFS, and set `<link rel="icon">` from a blob URL at boot.
-      - **packed**: `pack-assets.sh` emits it beside `assets.data`, page links it directly.
-- [ ] Same treatment would give a **web manifest** and an installable PWA icon for the static build,
-      which `DISTRIBUTION.md` would want anyway.
+**The licensing question turned out to be the opposite of what I assumed.** I had filed this as
+blocked because the artwork is EA's. It is not blocked: **EA open-sourced Generals and Zero Hour
+under GPL v3 in 2025**, that release *is* the engine submodule, and this project is `GPL-3.0-only`.
+So the icon was already in the tree, correctly licensed, needing no download and no import path.
 
-Cheap, self-contained, and entirely cosmetic — which is why it is filed here rather than done in the
-middle of a performance session.
+The rule that does still hold is narrower than "EA artwork is restricted": the **retail install** is
+read-only source data and is never redistributed; the **source tree EA published under GPL** ships
+with us. Those are two different things and conflating them cost a wrong answer.
+
+- Gated in `byo-packaging-test.mjs` — present in the build, linked from `index.html`, byte-identical
+  to the engine icon, and a real `.ico` header. Sabotage-verified.
+- Both paths wired (`GT-03`): `build-static.mjs` copies it, `serve-game.mjs` serves `/favicon.ico`
+  from the engine tree. Browsers request that path unprompted, so the bundled build also stops
+  logging a 404 every session.
+- EA's additional term — *"modified versions must be marked as such"* — means: if the icon is ever
+  rescaled or recoloured, say so. Shipping it unmodified needs nothing.
+
+- [ ] **Still open, optional:** a web manifest + installable PWA icon for the static build, which
+      [`DISTRIBUTION.md`](DISTRIBUTION.md) would want anyway. EA's `.ico` tops out at 48 px, so a
+      retina/PWA icon wants `engine/GeneralsX/flatpak/generalsx-zh_icon_512.png` — but note that is
+      **GeneralsX's own art, not EA's**, so it reads "GeneralsX" rather than "Zero Hour".
 
 ## 0d. Platform coverage — claimed, not measured ⚠️ (2026-08-07)
 
