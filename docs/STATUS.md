@@ -45,11 +45,17 @@ backend and runs a real, playable build.
   **4.1× in total**, no game code touched. The display caps at 60 Hz, so this is now ~2× headroom
   rather than 2× over budget. Buffer uploads are still 63% of what remains.
 
-  **2.3×, same hardware.** The port is CPU-bound in per-draw-call driver overhead, so a machine
-  with an integrated AMD GPU on Mesa beats a 4080 on NVIDIA's GL driver. The earlier flat "60 FPS"
-  claim here was true only on a cheap backend and made 30 FPS look like a regression it was not.
-  Full measurement and everything it rules out:
+  The port is **CPU-bound in the graphics layer, not GPU-bound** — under OpenGL the 4080 sat at
+  *idle clocks* (P8 / 210 MHz / 10 W) mid-skirmish, which is why a machine with an integrated AMD
+  GPU on Mesa beat it. The cost is **buffer uploads**: 60+ per frame, 88% of the slow frame. Draw
+  calls are **1.9%** — an earlier version of this line blamed per-draw-call overhead and was wrong
+  by an order of magnitude, which is recorded rather than quietly edited (`AB-05`). The flat
+  "60 FPS" claim that used to sit here was true only on a cheap backend and made 30 FPS look like a
+  regression it was not.
+  Measurements, and the six hypotheses eliminated on the way:
   **[RESULTS-2026-08-06-angle-backend.md](RESULTS-2026-08-06-angle-backend.md)**.
+  What is left, and what Windows/Android need:
+  **[RESULTS-2026-08-07-frame-cost-and-platforms.md](RESULTS-2026-08-07-frame-cost-and-platforms.md)**.
 - **Distribution** — static-host build (COI service worker supplies COOP/COEP) and
   **BYO-assets** (import your own install into OPFS; ships no game data). See **[DISTRIBUTION.md](DISTRIBUTION.md)**.
 - **On-demand OPFS reads** (`?opfs=1`, BYO path) — archives are read from storage instead of held in
