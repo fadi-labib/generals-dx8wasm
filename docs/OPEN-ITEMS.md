@@ -394,10 +394,32 @@ with us. Those are two different things and conflating them cost a wrong answer.
       asks that modified versions not be identified as the original program. The gate asserts the
       name too, so branding drift is a test failure rather than a licence question later.
 
-## 0g. `web/gl-backend.js` now tells players something false ⚠️ (2026-08-07)
+## 0h. The slowest player sets everyone's simulation rate — read from source, never measured ⚠️ (2026-08-07)
 
-The in-game banner says Chrome on OpenGL "costs about **2× the frame rate**" and tells the player to
-switch to Vulkan. That was true when it was written. After `Unlock` learned to honour the locked
+In a network game the common logic rate is `ConnectionManager::getMinimumFps()` — **the minimum
+across all connected slots** — clamped to `[MIN_LOGIC_FRAMES, m_framesPerSecondLimit]` and broadcast
+via `processRunAheadCommand`. A comment at the call site notes the average is fed by the **display**
+frame rate, not the logic rate. Full mechanism, with the other three brakes (lockstep barrier,
+run-ahead window, adaptive self-slowdown): [MULTIPLAYER.md](MULTIPLAYER.md).
+
+**Consequence, if the code does what it says:** one player's rendering performance degrades
+*everyone's* simulation. Before the 2026-08-07 buffer fix a client on Chrome's default ANGLE/OpenGL
+rendered at **33.8 fps** and would have dragged the whole match toward ~34 for every player; after it,
+59.3 puts the negotiation at the 60 clamp. That makes the buffer fix a multiplayer fix, and it means
+the ANGLE-backend banner was never only about the person reading it (`AB-27`).
+
+- [ ] **Nothing here has been measured.** No live match with a deliberately handicapped client has
+      been run. The obvious test: force one instance onto ANGLE/OpenGL (or otherwise cap its render
+      rate) and check whether the *other* instance's `logic.frame` rate drops to match.
+- [ ] **Needs two real machines**, or at least two instances with genuinely different render costs —
+      see [MANUAL-TESTS.md](MANUAL-TESTS.md). `mp-lobby-n.mjs` already drives the lobby chain into a
+      live match and asserts the lockstep spread, so it is the natural place to add this.
+
+## 0g. `web/gl-backend.js` told players something false — **FIXED**, one check still open ✅⚠️ (2026-08-07)
+
+The in-game banner **said** Chrome on OpenGL "costs about **2× the frame rate**" and tells the player to
+switch to Vulkan; it no longer quantifies the difference at all, and `gl-backend-test.mjs` asserts the
+claim cannot return. That was true when it was written. After `Unlock` learned to honour the locked
 range, `frame.client` is **5.43 ms on OpenGL vs 5.74 ms on Vulkan — a 1.06× gap**, because the
 backend-sensitive cost *was* the whole-buffer respecification (`AB-16`).
 
@@ -406,11 +428,14 @@ backend-sensitive cost *was* the whole-buffer respecification (`AB-16`).
       number. **`gl-backend-test.mjs` now asserts no performance multiplier can come back** — and
       that guard was itself verified against the historical `2×` string, because the first version of
       it matched `2x` and *missed* `2×` (`GT-15`).
-- [ ] **Re-measure on a second GPU vendor, and in a live skirmish.** Still open, and the reason the
-      banner was softened rather than deleted. The convergence is NVIDIA-only and menu-only;
-      `AB-04`'s original 2.3× was measured on a live skirmish. An integrated AMD/Mesa machine beat
-      the 4080 on the OpenGL path, so the vendor rule (`r.slow`) may still be right for reasons this
-      session did not test.
+- [ ] **Re-measure on a second GPU vendor.** Still open, and the reason the banner was softened
+      rather than deleted. An integrated AMD/Mesa machine beat the 4080 on the OpenGL path, so the
+      vendor rule (`r.slow`) may still be right for reasons this session did not test. **Needs
+      hardware this session did not have.**
+      ~~and in a live skirmish~~ — **the skirmish half is done**: measured under `-stress` with 400
+      units in combat, the port stays at the 60 cap using 23% of its frame budget (`AB-28`), so the
+      menu-only caveat no longer applies to the frame numbers. The *backend convergence* specifically
+      was still only measured on the menu, on NVIDIA.
 
 `AB-16` is the general lesson: **a conclusion can expire when its cause is fixed**, and this one had
 been shipped to players as an instruction. Findings that become UI need an owner and a re-check.

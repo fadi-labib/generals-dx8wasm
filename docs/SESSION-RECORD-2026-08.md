@@ -216,10 +216,67 @@ but nothing here claims to understand it.
 
 ---
 
+## 6b. 2026-08-07 — the buffer session, and what the method bought
+
+One rule, stated by the human at the outset: **always instrument before testing a hypothesis.** It
+shaped every result below, and twice it changed the answer. Full index of 54 findings:
+[LESSONS-2026-08-07.md](LESSONS-2026-08-07.md).
+
+**What shipped**
+
+| | |
+|---|---|
+| `GLBuffer::Unlock` honours the locked range | `frame.client` **24.96 → 5.43 ms** on ANGLE/OpenGL; buffer uploads 22.75 → 0.375 ms; bytes/frame 49.8 MB → 2.0 MB |
+| Dependency preflight ported to the SDK | `HP-09`, closed after costing twice |
+| `buffer_range_smoke` | the sub-range path had **no** cover; mutation-tested |
+| `pixel-proof.mjs` + `-noshellmap` | first deterministic in-game render comparison this project has had |
+| Client phase instrument (11 gauges) | the frame accounts for itself to **99.7%** |
+| `gl-backend.js` banner | stopped asserting a multiplier that had expired |
+| Three "harnesses" relabelled | they were viewers with zero assertions |
+
+**Three times the method changed the outcome**
+
+1. **`IM-04` — one condition would not have been enough.** A 28× waste ratio justified the buffer
+   fix on its own. The second condition (*does cost scale with bytes, or is it fixed per call?*) was
+   the one that could have killed it, because `AB-06` had shown the cost was once a pipeline stall.
+   Without it: a correctness-risky change that saved nothing, with a number that looked like proof.
+2. **`IM-16` — a three-minute experiment demoted hours of work.** Breaking down the remaining scene
+   work was the top performance item. Removing the browser's frame cap showed it is worth ~21% in
+   the best case and **0% in the common one**. Measure the *ceiling* on a win before chasing it.
+3. **`IM-17` — the obvious validation was weaker than the claim.** A real skirmish had **211 draws
+   against the menu's 531**; confirming against it would have proved nothing. `-stress` (400 units,
+   forced combat) was needed to make the falsification attempt exceed the original conditions.
+
+**Three things the instruments caught that reading would not**
+
+- A **negative residual** — impossible in a real accounting — exposed a denominator bug *in the
+  instrument itself* (`IM-11`). An unsigned residual would have shown a plausible 94%.
+- A capture carrying the **old gauge names** revealed a `git stash pop` without a rebuild, before its
+  numbers were published as an "after" (`IM-09`).
+- Two mechanisms predicted **exactly 60 fps** — rAF and the engine's own `FramePacer`. Reading the
+  code would have supported the wrong one; removing the browser cap settled it (`AB-23`).
+
+**What was corrected, not quietly edited**
+
+- **"184 fps" was wrong.** `1000/frame.client` is not the frame rate — true while uploads made
+  `frame.client` ~84% of the wall-clock frame, **3× wrong** once the fix made it 29%. Real: **33.8 →
+  59.3 fps**, which the game's own on-screen counter had been reporting all along (`IM-15`).
+- **"−98.4% on uploads" was true and misleading.** About a third of the saving relocated into
+  per-draw synchronisation; the net win is roughly two thirds of the headline (`AB-14`).
+- **`AB-04` largely dissolved.** The backend-sensitive cost *was* the whole-buffer respecification;
+  the two ANGLE backends now sit within 6%. A finding can expire when its cause is fixed — and this
+  one had shipped to players as an instruction (`AB-16`).
+
+**The one that surprised**
+
+A **400-unit battle costs less per client frame than the main menu** (3.766 vs 4.853 ms). The shell
+map is a fully detailed 3D scene behind the UI; a battle view is mostly terrain. Rendering work
+validated on the menu is conservative, not optimistic (`AB-29`).
+
 ## 7. Claims this month corrected
 
 Kept because each was load-bearing while it was believed, and because the pattern is the point: all
-four were plausible, repeated, and cheap to test.
+of them were plausible, repeated, and cheap to test.
 
 | claim | verdict | what settled it |
 |---|---|---|
@@ -227,6 +284,16 @@ four were plausible, repeated, and cheap to test.
 | "On-demand OPFS reads are blocked because FS ops are proxied to the main thread" | **half right** — the engine thread *can* use sync handles (capability), but a `read()` handler really does run on the main thread (placement), so a filesystem backend is impossible and the interception moved one layer up | two probes, `scripts/opfs-probe/` |
 | "The engine's frame loop uses the page's `requestAnimationFrame`" | **false** — it is the worker's, which is why a lifecycle test passed across nothing | rewriting the test to starve the right loop |
 | "A 30%-loss link was dead" | **false** — it was delivering traffic; the keepalive was declaring it dead | counters, not inference |
+| "The port runs at 184 fps after the buffer fix" (2026-08-07, *this session's own claim*) | **false** — `1000/frame.client` is not the frame rate; real is **33.8 → 59.3**, which the on-screen counter had said all along | counting `frame.client` spans per emission window |
+| "Buffer uploads −98.4%, so the frame win is 98.4%" | **misleading** — about a third relocated into per-draw synchronisation; net win ≈ two thirds of the headline | per-draw-call cost, on a backend pair with equal draw counts |
+| "Frame rate depends on Chrome's ANGLE backend more than on the GPU" (`AB-04`) | **expired** — the backend-sensitive cost *was* whole-buffer respecification; the two backends now sit within 6% | the fix that removed the cause |
+| "The 60 fps cap is the engine's `FramePacer`" | **false** — it is the browser's rAF; the engine's limiter is deliberately disabled under Emscripten because stacking it halved the rate | removing the browser cap: 60 → 88 |
+| "The scene work inside `DRAW()` is the next thing to optimise" | **false** — worth 0% at 60 Hz and ~21% uncapped as a ceiling | a three-minute experiment that bounded the payoff |
 
 The transferable form: **when a documented constraint blocks a whole tier, price the experiment that
 would disprove it before planning around it.**
+
+The 2026-08-07 additions sharpen that into a second rule, because five of them are *this session
+correcting itself within hours*: **a derived number, a headline percentage, and a conclusion whose
+cause you have just removed are all things that go stale silently.** None of the five announced
+itself. Each was caught by measuring one layer down from the number being quoted.
