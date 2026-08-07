@@ -33,9 +33,14 @@ if (!path || !existsSync(path)) {
 }
 
 const g = {};
+const clientSpans = [];
 for (const line of readFileSync(path, 'utf8').split('\n')) {
   const m = line.match(/"n":"(gl\.[a-z_]+)","v":([0-9.eE+-]+)/);
   if (m) (g[m[1]] ||= []).push(Number(m[2]));
+  // frame.client is a SPAN carrying "ms", not a gauge carrying "v" -- the exact shape a
+  // gauge-only parser silently reports as absent (AB-17). Matched separately on purpose.
+  const s = line.match(/"k":"span","n":"frame\.client","ms":([0-9.eE+-]+)/);
+  if (s) clientSpans.push(Number(s[1]));
 }
 const mean = (a) => (a && a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0);
 
@@ -72,6 +77,42 @@ check(ratio > 0 && ratio <= 1.5,
 // either of which would silently corrupt the ratio above and make this whole gate a liar.
 check(oob === 0, 'no out-of-range buffer locks', oob === 0 ? '0' : `${oob.toFixed(2)}/frame`);
 check(unmatched === 0, 'no unmatched Unlocks', unmatched === 0 ? '0' : `${unmatched.toFixed(2)}/frame`);
+
+// UPPER BOUND ON frame.client -- the broad net under the tight ratio above. The ratio catches one
+// specific regression (whole-buffer respecification); NOTHING until 2026-08-08 would have caught
+// any other way the client frame decays -- a new stall, pathological driver sync, a Debug engine
+// slipping into the Release tree (GT-23's residual hole: 5.4 ms could go back to 25 ms with every
+// gate green).
+//
+// THE THRESHOLD IS DELIBERATELY LOOSE, and hardware-dependent by nature (GT-24) -- acceptable
+// because CI_HEAVY only runs on known local hardware, never hosted runners. Measured basis, this
+// rig, 2026-08-08, on this exact -noshellmap capture: steady-state mean 1.38 ms (p50 1.12,
+// p90 1.45). Bound of 8 ms = ~5.8x headroom against machine load, catches a 10x regression.
+// NOTE what this deliberately does NOT catch: the pre-fix buffer regression only cost ~0.6 ms on
+// this light static scene (buf_upload_ms 0.761 vs 0.133, GT-18) -- the ratio above is the guard
+// for that. This bound exists for everything else.
+//
+// The first 200 spans are boot (map load, first-frame compiles, 20-45 ms spikes) and are skipped;
+// the MEAN of the remainder is bounded, never the max -- a single GC pause must not flake the
+// gate. Coverage first, as always: a capture with no frame.client spans at all must FAIL here,
+// not sail through on mean(0) -- that absence is exactly how a span-vs-gauge parser mismatch
+// (AB-17) or a renamed metric would present.
+//
+// gl.gpu_ms is deliberately NOT bounded: at a capped 60 fps the GPU parks at idle P-states and
+// the same scene legitimately reads 4x slower than uncapped (13.1 ms here vs 2.0 uncapped,
+// AB-32) -- any bound tight enough to mean something would flake on power policy.
+const steady = clientSpans.slice(200);
+const clientMean = mean(steady);
+check(steady.length > 500, 'the capture carries frame.client spans past boot',
+  `${clientSpans.length} spans` + (steady.length > 500 ? '' :
+    ' — too few to bound; a missing/renamed span or a truncated capture looks exactly like this'));
+check(steady.length > 500 && clientMean <= 8.0,
+  'frame.client steady-state mean is bounded — no order-of-magnitude client regression',
+  clientMean > 8.0
+    ? `${clientMean.toFixed(2)} ms — REGRESSED (measured 1.38 ms on this rig 2026-08-08; ` +
+      `the pre-buffer-fix frame was ~25 ms on the animated menu). If gl.buf_waste_ratio above ` +
+      `is also failing, start there; otherwise this is a NEW cost.`
+    : `${clientMean.toFixed(2)} ms over ${steady.length} frames`);
 
 console.log(failures
   ? `\nFAIL: perf-guard — ${failures} failing check(s)`

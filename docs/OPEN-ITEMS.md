@@ -424,11 +424,18 @@ because nothing reads it (`GT-23`).
       one, and it checks coverage first so a capture that drives no uploads fails instead of passing
       vacuously (`GT-24`). Also watches `buf_lock_oob` and `buf_unlock_unmatched`, either of which
       would silently corrupt the ratio and make the gate a liar.
-- [ ] **Assert an upper bound on `gl.buf_upload_ms` or `frame.client`.** It does not need to be tight
-      to be worth having — one that catches an order of magnitude beats none.
-- [ ] Obstacle, stated: both need a real GPU and a Release engine, so they belong in `CI_HEAVY`,
-      which never runs on the hosted path. A bound that only ever runs locally is still better than
-      a comment claiming a detector exists.
+- [x] ~~**Assert an upper bound on `gl.buf_upload_ms` or `frame.client`.**~~ — **DONE 2026-08-09.**
+      `perf-guard.mjs` now bounds `frame.client`'s steady-state mean at 8 ms (measured basis:
+      1.38 ms on this rig's `-noshellmap` capture — ~5.8× headroom, catches 10×). Parses the SPAN
+      shape explicitly (`AB-17`), skips the 200 boot spans, bounds the mean never the max, and
+      fails on span *absence* rather than sailing through on mean(0). **Verified in all three
+      directions** (`GT-12`): real capture passes, ×10-inflated spans fail with the diagnostic,
+      stripped spans fail on coverage. Deliberately NOT bounded: `gl.gpu_ms` — idle-P-state
+      inflation makes any meaningful bound flake on power policy (`AB-32`). Also stated in the
+      guard: the pre-fix *buffer* regression only costs ~0.6 ms on this light scene, so the waste
+      ratio stays the guard for that; this bound exists for every OTHER way the frame decays.
+- [x] ~~Obstacle, stated~~ — unchanged and accepted: the bound runs only under `CI_HEAVY` on known
+      local hardware, which is also what makes a wall-clock threshold safe to carry (`GT-24`).
 
 ## 0j. The client-phase instrument is resolution-limited ⚠️ (2026-08-07)
 
