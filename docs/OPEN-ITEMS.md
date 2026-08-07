@@ -280,9 +280,22 @@ Remaining items below are what the completed run leaves open, not what blocks it
       as predicted — `npm test` runs `gaxd.test.mjs` first, which imports only node built-ins and so
       *passes* with nothing installed, surfacing the error one file later at
       `loader.browser.test.mjs`.
-- [ ] **Three harnesses have still never run at all** — `mp-2p`, `mp-nav`, `video-test`. They are
-      deliberately not in `ci.sh` (`GT-04`), but "not gated" was recorded as the *reason*, not as
-      evidence they work. Run each once by hand and record the result.
+- [x] ~~**Three harnesses have still never run at all**~~ — **run 2026-08-07, and the framing was
+      wrong.** `mp-2p`, `mp-nav` and `video-test` have **zero assertions** and unconditional
+      `process.exit(0)`: they are **viewers, not tests**, so "run them to see if they are red" was
+      never possible and gating them would only have made them permanently green (`GT-20`). All
+      three now carry a header saying so.
+      - `video-test`: captured the **menu**, zero video/FFmpeg lines — confirms §2 "cinematics do
+        not reach the player" (`GT-22`).
+      - `mp-2p`: **stops at the ONLINE/NETWORK submenu**, never reaches the LAN lobby, and names its
+        screenshots for stages that never happened; documented healthy signature `sentDst` on 8086
+        and 8088 came back **empty** (`GT-21`). **Not evidence multiplayer is broken** —
+        `mp-lobby-n.mjs` asserts that chain and is gated under `CI_HEAVY`.
+      - `mp-nav`: reports the MP overlay and gxNet objects exist, then stops. That is all it claims.
+- [ ] **Decide what to do with the three viewers** (2026-08-07). They are now labelled, but
+      `mp-2p`'s navigation is stale and misleading. Options: fix its menu walk, delete it as
+      superseded by `mp-lobby-n`, or keep it purely as a screenshot tool with the stage names
+      corrected. Cheapest honest option is probably renaming its outputs to match what it reaches.
 - [x] ~~`scratch-capture` never run~~ — **run 2026-08-07, and it works** — but **only with
       `GX_BUILD_DIR` set**. Its usage comment says `node scratch-capture.mjs`; with the default it
       dies `build not found`, because `serve-game.mjs` defaults to `build/wasm-engine` while the

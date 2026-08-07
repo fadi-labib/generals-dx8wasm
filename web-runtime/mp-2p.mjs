@@ -1,4 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
+// ⚠️ THIS IS A VIEWER, NOT A TEST. It has no assertions and ends in an unconditional
+// process.exit(0), so it cannot report a verdict and gating it would only make it permanently
+// green. Listing it among "harnesses that have never run" implied a verification it can never
+// give (GT-20).
+//
+// STATE, first execution 2026-08-07: it does NOT reach the LAN lobby. Both instances stop at the
+// ONLINE/NETWORK submenu — the exact trap mp-lobby-n v1 fell into (HARNESS-TRAPS.md §1) — while
+// the screenshots are still named for stages that never happened (A-hostgame, B-gamelist,
+// B-joined). Its own documented healthy signature, "sentDst on ports 8086 AND 8088", came back
+// EMPTY on both sides. Nothing noticed because it cannot fail (GT-21).
+//
+// THE CAPABILITY IS COVERED ELSEWHERE, with assertions and a gate: web-runtime/mp-lobby-n.mjs
+// runs the lobby GUI chain into a live match and asserts the frame-counter reset, match-port
+// traffic and lockstep spread. It is in scripts/ci.sh under CI_HEAVY. So this file being stuck is
+// a stale viewer, NOT evidence that multiplayer is broken.
 // 2-instance in-game LAN test: host + joiner share a mesh room, both enter the LAN
 // LOBBY, host CREATE GAME, then check the joiner's game list for the host's game
 // (in-game LAN discovery over gxNet broadcast). Screenshots both.

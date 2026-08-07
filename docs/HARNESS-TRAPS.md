@@ -82,6 +82,28 @@ can. Four rules, earned during the buffer-upload investigation
   the shell map's panning camera; both frames were correct. Without a deterministic scene, neither a
   large nor a small pixel diff carries information. Pin the animation or drive a replay.
 
+### 1c. Count the assertions before calling something a test (2026-08-07)
+
+Four files were tracked for months as "harnesses that have never run", and `GT-04` recorded them as
+*ungated by decision*. On first execution all four — `mp-2p`, `mp-nav`, `video-test`,
+`scratch-capture` — turned out to have **zero assertions and an unconditional `process.exit(0)`**.
+
+- **They cannot be red** (`GT-20`). The plan to "run each once and record the result" had no possible
+  outcome; gating them would only have made them permanently green. Their absence from `ci.sh` was
+  never a coverage gap, because there was no verdict to gate.
+- **A viewer will happily narrate a journey it did not take** (`GT-21`). `mp-2p` writes
+  `A-hostgame.png`, `B-gamelist.png` and `B-joined.png` while both instances sit at the
+  ONLINE/NETWORK submenu — the same place `mp-lobby-n` v1 got stuck (§1). Its own documented healthy
+  signature, `sentDst` on ports 8086 and 8088, came back empty. **Filenames are not evidence.**
+- **But keep them, labelled** (`GT-22`). `video-test` captured the menu instead of the logo/sizzle
+  and printed zero video/FFmpeg lines, confirming a real defect (`OPEN-ITEMS.md` §2, cinematics never
+  reach the player) that **no gate covers**. A human looking at output found what no automated check
+  reports.
+
+**The rule:** `grep -c 'assert\|exit(1)\|throw'` before reasoning about what a file's CI status
+means. A test that cannot fail and a tool that was never meant to fail look identical from the
+outside — and only one of them is a gap.
+
 ### Oracles that were measuring nothing
 
 - `lifecycle-test.mjs` v1 withheld the **page's** `requestAnimationFrame` and asserted "no catch-up

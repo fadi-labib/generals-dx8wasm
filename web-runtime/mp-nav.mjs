@@ -1,4 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
+// ⚠️ THIS IS A VIEWER, NOT A TEST. No assertions, unconditional process.exit(0) — it cannot
+// report a verdict, and gating it would only make it permanently green (GT-20).
+//
+// First execution 2026-08-07: reports the MP overlay and gxNet objects exist, then stops. That is
+// all it claims. The asserted, gated coverage of the lobby path is web-runtime/mp-lobby-n.mjs
+// (CI_HEAVY in scripts/ci.sh).
 // Navigate the menu by clicking a sequence and screenshotting after each step.
 // CLICKS='823,221,4000;x,y,wait' — canvas-relative coords (auto-scaled to backing).
 import { spawn } from 'node:child_process';

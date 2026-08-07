@@ -1,4 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
+// ⚠️ THIS IS A VIEWER, NOT A TEST. No assertions, unconditional process.exit(0) (GT-20).
+//
+// And it earns its keep exactly as a viewer: first execution 2026-08-07 captured the MENU rather
+// than the logo/sizzle frames, and printed ZERO video/FFmpeg console lines — which by this file's
+// own criterion below means the cinematics never played. That confirms OPEN-ITEMS.md §2
+// ("Cinematics do not reach the player"), a defect no gate covers. A human looking at its output
+// found a real bug that no automated check would have reported (GT-22).
 // Verify Bink cinematics decode + render on wasm. Boots the game with NO -file MAP
 // so m_playIntro fires the EA logo -> sizzle before the menu, then captures a burst
 // of screenshots across the window the movie plays in, plus every video/FFmpeg

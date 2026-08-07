@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 # Next session plan — after the 2026-08-07 buffer-upload session
 
-**Read first:** [`LESSONS-2026-08-07.md`](LESSONS-2026-08-07.md) (48 findings, indexed) and
+**Read first:** [`LESSONS-2026-08-07.md`](LESSONS-2026-08-07.md) (51 findings, indexed) and
 [`OPEN-ITEMS.md`](OPEN-ITEMS.md), which stays the authority on *what* is open. This file is the
 *ordering*. Supersedes [`NEXT-SESSION-2026-08-07.md`](NEXT-SESSION-2026-08-07.md), which is history.
 
@@ -111,10 +111,14 @@ menu-only**; `AB-04`'s original 2.3× was a **live skirmish**. An integrated AMD
 If the gap is gone in a skirmish on two vendors, delete the banner and the `slow` classification with
 it.
 
-### 5. Run the three harnesses that have still never executed
-`mp-2p`, `mp-nav`, `video-test`. Ungated by decision (`GT-04`), but "not gated" was recorded as the
-*reason*, not as evidence they work. `scratch-capture` — the fourth — ran on 2026-08-07 and works,
-but only with `GX_BUILD_DIR`; expect the others to have similar undocumented preconditions.
+### 5. ~~Run the three harnesses that have never executed~~ — **DONE** ✅, and they are not tests
+All three have **zero assertions** and unconditional `exit(0)` — viewers, not harnesses (`GT-20`).
+`video-test` confirms cinematics never play (`GT-22`); `mp-2p` **stops at the ONLINE/NETWORK
+submenu** and labels screenshots for stages it never reached (`GT-21`); `mp-nav` reports two objects
+exist. All three now carry a header saying what they are.
+
+**Left open:** decide whether `mp-2p` gets its menu walk fixed, gets deleted as superseded by the
+asserting-and-gated `mp-lobby-n`, or stays as a screenshot tool with honest stage names.
 
 ### 6. Fix `scratch-capture`'s own defects (`HP-10`, `HP-11`)
 Its usage comment omits `GX_BUILD_DIR`, and its full console log goes to a hardcoded
