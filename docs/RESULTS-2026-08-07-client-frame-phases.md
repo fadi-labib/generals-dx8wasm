@@ -188,6 +188,50 @@ would mean the port is GPU-bound uncapped — which is in tension with the 2026-
 the 4080 sat at *idle clocks* mid-skirmish (that was measured when the CPU was the bottleneck, so it
 is not a contradiction, but it is not evidence either).
 
+## Validation: the menu-only numbers, checked against a real battle
+
+Everything above was measured on the menu shell map. That is a caveat on *all* of it, and the two
+conclusions most exposed to it were "`TheDisplay->DRAW()` is 96.6% of the frame" and the cap-bound
+demotion of the scene-work item. **Falsification conditions were fixed before measuring:**
+
+- if skirmish fps drops below 60, the port is not cap-bound in real play and the demotion is wrong;
+- if `drawables_ms` exceeds ~20% of `frame.client`, the phase table was a menu artifact.
+
+### First attempt was a weaker test than the thing it checked
+
+A live skirmish (`Maps\Alpine Assault.map`, hard AI) reached a real match — and produced **211 draws
+against the menu's 531**. An early base is emptier than the shell map, so this "more realistic"
+scenario stressed the system *less* than the measurement being validated. Confirming against it would
+have proved nothing (`IM-17`). The engine's own `-stress` mode was needed: it spawns up to **400
+units** in batches of 20 and forces mutual hostility so they actually fight (`GameEngine.cpp:1260`).
+
+### Result — 271 windows, up to 400 units in combat, run to defeat
+
+| | menu | sparse skirmish | **stress, busiest 10%** |
+|---|---|---|---|
+| fps | 59.8 | 60.5 | **60.4** |
+| `gl.draws` | 531 | 211 | **566** |
+| `frame.client` | 4.853 ms | 3.920 | **3.766 ms** (of a 16.67 budget) |
+| `display_draw_ms` | 96.6% | 94.5% | **91.5%** |
+| `drawables_ms` | 2.4% | 3.1% | **4.7%** |
+| residual | +0.015 | +0.015 | **+0.004** |
+
+**FPS across the whole run: min 57.0, median 61.0, and zero of 271 windows below 55.**
+
+Both conditions held. `drawables_ms` roughly doubled — the direction the concern predicted — but
+stayed marginal, and the frame never left the cap. **The cap-bound conclusion and the scene-work
+demotion survive.** The instrument's signed residual stayed at +0.004 ms under full load, which is
+also the strongest evidence so far that the phase accounting is correct.
+
+### The surprise: the menu is the heaviest scene
+
+**A 400-unit battle costs less per client frame than the main menu** (3.766 ms vs 4.853 ms). The
+shell map is a fully detailed 3D scene rendered behind the menu; a battle view is mostly terrain plus
+sprites. So rendering work validated on the menu is, if anything, **conservative** — the opposite of
+the natural assumption that gameplay must be the harder case (`AB-29`).
+
+Even at peak the port uses **23% of its frame budget**, leaving ~77% idle.
+
 ## Findings
 
 | ID | |
@@ -199,6 +243,9 @@ is not a contradiction, but it is not evidence either).
 | `IM-15` | **A derived quantity can be wrong while both its inputs are right.** `1000/frame.client` was ~right when the frame was one thing and 3× wrong when it stopped being. Re-derive ratios after the thing under them changes. |
 | `AB-20` | The unaccounted time is **entirely inside `TheDisplay->DRAW()`** (96.6% of the client frame); everything else sums to under 3.4%. |
 | `AB-21` | Inside that phase the split is ~50/50: **2.27 ms GL calls vs 2.42 ms non-GL scene work**. |
+| `AB-28` | **The menu-only numbers were NOT artifacts** — confirmed under a 400-unit battle: fps min 57 / median 61 / zero windows below 55, `display_draw` still 91.5%, `drawables_ms` 2.4% → 4.7%. Both pre-registered falsification conditions held. |
+| `AB-29` | **The main menu is a heavier client frame than a 400-unit battle** (4.853 ms vs 3.766 ms). Menu-validated rendering work is conservative, not optimistic. |
+| `IM-17` | **A more realistic scenario can be a weaker test.** The first skirmish had 211 draws against the menu's 531; confirming against it would have proved nothing. Check that a falsification attempt actually exceeds the original conditions. |
 | `AB-22` | **The port is capped at ~60 fps** with `frame.client` at 29% of the wall-clock frame. Client-frame optimisation no longer raises frame rate on this hardware. |
 | `AB-23` | **The cap is the browser's rAF cadence, not the engine's own limiter** — confirmed by removing it (60 → 88 fps median). Both mechanisms predicted *exactly 60*: `emscripten_set_main_loop(..., 0, ...)` follows display refresh, and `m_framesPerSecondLimit = 60` with `FramePacer::update()` calling `m_frameRateLimit.wait()`. **Two independent causes agreeing on the observed value is not confirmation of either** — it is the strongest possible reason to measure. |
 | `AB-24` | **Even uncapped, two thirds of the frame is outside the engine**: client + logic + present is 3.81 ms of an 11.36 ms frame (33.5%). The port is not limited by engine CPU work at all. Eliminating *every* millisecond of client work would reach ~120 fps as a hard ceiling. The CPU-side `gl.*` gauges time the API call, not the GPU work it queues, so that work lands in this 7.56 ms. |

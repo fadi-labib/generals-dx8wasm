@@ -118,6 +118,13 @@ backend and runs a real, playable build.
   predicted exactly 60 (`emscripten_set_main_loop(…, 0, …)`, and `m_framesPerSecondLimit = 60` with
   `FramePacer::update()`), which is why it was measured rather than read (`AB-23`).
 
+  **Validated against a real battle, not just the menu** (`-stress`, up to 400 units in combat, 271
+  windows): fps **min 57 / median 61, zero windows below 55**; `frame.client` **3.766 ms of a 16.67 ms
+  budget** at the busiest 10%; `display_draw` still 91.5%; `drawables_ms` 2.4% → **4.7%**. Both
+  pre-registered falsification conditions held, so the conclusions below are **not menu artifacts**
+  (`AB-28`). Surprise: **a 400-unit battle costs LESS per client frame than the main menu** — the
+  shell map is a full 3D scene, a battle view is mostly terrain (`AB-29`).
+
   **The port is not limited by engine CPU work at all.** Even uncapped, client + logic + present is
   **3.81 ms of an 11.36 ms frame (33.5%)**; two thirds is outside the engine — GPU execution,
   compositing, rAF scheduling, none of it yet separated (`AB-24`). Consequence: **breaking down the

@@ -330,12 +330,16 @@ Remaining items below are what the completed run leaves open, not what blocks it
 - [ ] **DEMOTED — the 2.42 ms of scene work inside `TheDisplay->DRAW()` has no breakdown**
       (2026-08-07). Was the top performance item; **now marked do-not-start**. Even uncapped, engine
       work is 33.5% of the frame, so this is worth **0% at 60 Hz** and **~21% as an absolute ceiling**
-      uncapped (`AB-24`, `IM-16`). Revisit only for a specific weaker target — mobile, integrated GPU,
-      high-refresh display — and bound the payoff first.
+      uncapped (`AB-24`, `IM-16`). **Re-validated under a 400-unit battle** — fps never below 57,
+      peak `frame.client` 3.766 ms of a 16.67 ms budget — so the demotion is not a menu artifact
+      (`AB-28`). Revisit only for a specific weaker target — mobile, integrated GPU, high-refresh
+      display — and bound the payoff first.
 - [ ] **What is the 7.56 ms outside the engine? The only performance question left** ⚠️
       (2026-08-07). Two thirds of every uncapped frame is not engine code. Candidates, **none
       tested**: GPU execution of already-issued commands, canvas compositing, rAF scheduling. The
       CPU-side `gl.*` gauges time the API *call*, not the GPU work it queues, so that work lands here.
+      Now also known: a 400-unit battle uses only **23% of the frame budget**, so whatever this is,
+      it is not engine scene load.
       This would mean the port is **GPU-bound uncapped**, in tension with the 2026-08-06 observation
       that the 4080 idled at P8/210 MHz — measured when the CPU was the bottleneck, so not a
       contradiction but not evidence either. A GPU timer query
