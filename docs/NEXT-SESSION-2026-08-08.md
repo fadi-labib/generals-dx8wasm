@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 # Next session plan — after the 2026-08-07 buffer-upload session
 
-**Read first:** [`LESSONS-2026-08-07.md`](LESSONS-2026-08-07.md) (59 findings, indexed) and
+**Read first:** [`LESSONS-2026-08-07.md`](LESSONS-2026-08-07.md) (60 findings, indexed) and
 [`OPEN-ITEMS.md`](OPEN-ITEMS.md), which stays the authority on *what* is open. This file is the
 *ordering*. Supersedes [`NEXT-SESSION-2026-08-07.md`](NEXT-SESSION-2026-08-07.md), which is history.
 

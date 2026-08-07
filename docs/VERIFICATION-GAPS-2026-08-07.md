@@ -2,7 +2,7 @@
 # What the 2026-08-07 session did NOT establish
 
 A deliberate inventory of the gaps, written because the session produced a 4.6× frame improvement
-and 59 findings, and a result of that size invites more confidence than the evidence supports. Every
+and 60 findings, and a result of that size invites more confidence than the evidence supports. Every
 item below is something a reader could reasonably assume was covered and is not.
 
 Companion to [`LESSONS-2026-08-07.md`](LESSONS-2026-08-07.md) (what *was* found) and

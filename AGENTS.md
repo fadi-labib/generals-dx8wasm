@@ -24,6 +24,12 @@ Integration project: **C&C Generals: Zero Hour in the browser via the clean-room
   gitignored and the lockfile pins the Chromium build, so **both** installs are required — skipping
   them fails three gates in with an `ERR_MODULE_NOT_FOUND` naming an unrelated file
   ([`docs/RESULTS-2026-08-06-hardcoded-paths.md`](docs/RESULTS-2026-08-06-hardcoded-paths.md)).
+- **Committing to the engine?** `engine/GeneralsX` checks out **detached**, so you need
+  `git checkout -B wasm-build` first — and that leaves the branch with **no upstream**, which makes
+  `git rev-parse @{u}` fail in a way that looks like the fork is missing. It is not: the fork is
+  `fadi-labib/GeneralsX` and `origin/wasm-build` exists. Run `git push -u origin wasm-build` once
+  (`HP-15`). **Push the submodule before the parent**, or the parent publishes a pointer to a commit
+  nobody else can fetch.
 - **Layout**: `engine/GeneralsX/` (the GeneralsX engine submodule, `wasm-build` branch — the actual
   game tree), `web-mp/` (multiplayer JS bridge + signaling broker), `bringup/` (the standalone SDK
   harness), `cmake/`, `docs/`, `scripts/`, `PLAN.md`.
