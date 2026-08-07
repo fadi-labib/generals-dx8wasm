@@ -134,7 +134,33 @@ rises the limit was H1, if it stays at 60 it was H2.
 | default (rAF) | **60** | 59.8 | 59 | 61 | 4.84 ms |
 | `--disable-gpu-vsync --disable-frame-rate-limit` | **88** | 92.4 | 85 | 90 | 3.06 ms |
 
-**H1. The cap is the browser's rAF cadence.** The engine's `FramePacer` is not what holds it at 60.
+**H1. The cap is the browser's rAF cadence.** The engine's `FramePacer` is not what holds it at 60 —
+and the reason turns out to be recorded, in a code comment and nowhere else (`AB-26`).
+`FrameRateLimit.cpp:52-58` short-circuits the limiter under `__EMSCRIPTEN__`:
+
+> *"never limit on the browser. requestAnimationFrame already paces the engine loop to the display
+> refresh; an extra sleep + busy-wait here spins each frame out to the full frame budget, which
+> pushes it past the vsync window so the compositor locks to half-rate (60 -> 30 fps), AND it burns
+> the engine thread."*
+
+So the alternative was already tried: **stacking the engine's limiter on top of rAF halved the frame
+rate**, because the inner limiter converts slack into missed vsync deadlines. Two frame limiters in
+series are worse than one (`AB-25`).
+
+### So why is there a cap at all?
+
+Because rAF *is* the browser's frame contract, and it is the right default:
+
+- it fires **once per display refresh**, so there is no tearing and no frame rendered that nobody
+  sees;
+- hidden and background tabs are throttled automatically, which is free power saving;
+- the alternative measured here (`--disable-gpu-vsync --disable-frame-rate-limit`) burns CPU and GPU
+  producing invisible frames.
+
+**And the cap is the display's, not the number 60.** rAF follows refresh rate: on a 144 Hz monitor it
+fires at 144, and since measured capability is ~88 fps the port would be **capability-bound there,
+not cap-bound** — which is exactly the case where the demoted scene-work breakdown would start to
+pay (`AB-22`).
 
 ### The part that changes the roadmap
 
