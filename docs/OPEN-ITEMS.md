@@ -295,10 +295,16 @@ with us. Those are two different things and conflating them cost a wrong answer.
 - EA's additional term — *"modified versions must be marked as such"* — means: if the icon is ever
   rescaled or recoloured, say so. Shipping it unmodified needs nothing.
 
-- [ ] **Still open, optional:** a web manifest + installable PWA icon for the static build, which
-      [`DISTRIBUTION.md`](DISTRIBUTION.md) would want anyway. EA's `.ico` tops out at 48 px, so a
-      retina/PWA icon wants `engine/GeneralsX/flatpak/generalsx-zh_icon_512.png` — but note that is
-      **GeneralsX's own art, not EA's**, so it reads "GeneralsX" rather than "Zero Hour".
+- [x] ~~web manifest + installable PWA icon~~ — **done 2026-08-07.** `web/manifest.webmanifest`
+      plus `engine/GeneralsX/flatpak/generalsx-zh_icon_512.png` as `icon-512.png`; `display:
+      fullscreen`, `orientation: landscape`.
+      **Every URL in it is relative**, which is the load-bearing part: one file serves both builds,
+      and `start_url` was verified to resolve to `/GeneralsMD/` in the BYO build and `/` in the
+      bundled one. An absolute `"start_url": "/"` would install an app that opens the wrong page for
+      BYO — that is what the gate asserts.
+      The app is named **GeneralsX**, deliberately: it uses GeneralsX's art, and EA's licence term
+      asks that modified versions not be identified as the original program. The gate asserts the
+      name too, so branding drift is a test failure rather than a licence question later.
 
 ## 0d. Platform coverage — claimed, not measured ⚠️ (2026-08-07)
 

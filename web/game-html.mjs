@@ -167,8 +167,19 @@ export function gameHtml(opts = {}) {
   // from the player's retail install: THAT is read-only source data and never redistributed.
   // Browsers request /favicon.ico unprompted, so the link tag is belt-and-braces for the BYO build
   // where the page lives under /GeneralsMD/ rather than at the site root.
+  // The web manifest makes this installable. Everything in it is RELATIVE ("start_url": ".") so one
+  // file serves both builds: the bundled page sits at the site root, the BYO page under
+  // /GeneralsMD/, and an absolute start_url would send the installed app to the wrong one.
+  //
+  // The PWA icon is GeneralsX's own 512px art, NOT EA's. EA's .ico tops out at 48px and would look
+  // soft as an app icon, and EA's licence term says modified versions must not be identified as the
+  // original program -- so the installed app is honestly named "GeneralsX", which is what it is.
   return `<!doctype html><meta charset=utf-8><title>GeneralsX (wasm)</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0f17">
 <link rel="icon" href="favicon.ico">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-512.png">
 ${coiTag}<style>html,body{margin:0;height:100%;overflow:hidden;background:#111}
 /* touch-action:none stops mobile browsers from stealing touch for scroll/zoom/pull-to-refresh,
    so the game canvas actually receives touch (SDL3 emulates mouse from it). No tap highlight or

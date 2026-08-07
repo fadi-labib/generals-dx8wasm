@@ -54,5 +54,29 @@ if (existsSync(ICO) && existsSync(join(DIST, 'favicon.ico'))) {
     `the engine icon is a real .ico with ${a.readUInt16LE(4)} image(s)`);
 }
 
+// --- PWA: installable, and pointing at the right page --------------------------------------
+// The manifest MUST use relative URLs. One file serves both builds — the bundled page is at the
+// site root, the BYO page under /GeneralsMD/ — so an absolute "start_url": "/" would install an
+// app that opens the wrong one (or nothing) for BYO. That is the failure this asserts.
+check(existsSync(join(DIST, 'manifest.webmanifest')), 'manifest.webmanifest is in the build');
+check(existsSync(join(DIST, 'icon-512.png')), 'icon-512.png is in the build');
+check(/<link rel="manifest" href="manifest\.webmanifest">/.test(html), 'index.html links the manifest');
+if (existsSync(join(DIST, 'manifest.webmanifest'))) {
+  const mf = JSON.parse(readFileSync(join(DIST, 'manifest.webmanifest'), 'utf8'));
+  check(!String(mf.start_url).startsWith('/') && !String(mf.scope).startsWith('/'),
+    `start_url and scope are relative, so the same manifest works at / and at /GeneralsMD/ ` +
+    `(got ${JSON.stringify(mf.start_url)} / ${JSON.stringify(mf.scope)})`);
+  const icons = mf.icons || [];
+  check(icons.length > 0 && icons.every((i) => !String(i.src).startsWith('/')),
+    'icon srcs are relative too');
+  check(icons.some((i) => i.sizes === '512x512'), 'ships a 512px icon (installable on Android/desktop)');
+  for (const i of icons)
+    check(existsSync(join(DIST, i.src)), `the manifest's icon "${i.src}" actually exists in the build`);
+  // Honesty, not branding: EA's licence asks that modified versions not be identified as the
+  // original program, and this is a port using GeneralsX's art. The installed app says so.
+  check(/generalsx/i.test(mf.name) || /generalsx/i.test(mf.short_name),
+    'the installed app is named as GeneralsX, not as the original game');
+}
+
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: byo packaging — ${failures.length} failing check(s)`);
 process.exit(failures.length ? 1 : 0);

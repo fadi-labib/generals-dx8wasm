@@ -74,12 +74,21 @@ const server = createServer((q, s) => {
   // (the page just never learns which graphics backend it got).
   // The game's own icon, from the GPL-3.0 engine tree. Browsers ask for /favicon.ico whether or
   // not the page links it, so serving it here also stops a 404 in every dev session's log.
-  if (p === '/favicon.ico') {
-    const ico = join(repo, 'engine', 'GeneralsX', 'GeneralsMD', 'Code', 'Main', 'Generals.ico');
-    let ist; try { ist = statSync(ico); } catch { s.writeHead(404).end(); return; }
-    s.writeHead(200, { 'Content-Type': 'image/x-icon', 'Content-Length': ist.size,
-                       'Cache-Control': 'no-store' });
-    createReadStream(ico).pipe(s); return;
+  // Icons and the web manifest. The .ico and the 512px PNG come from the GPL-3.0 engine tree; the
+  // manifest is ours. Same allowlist hazard as the scripts below -- these have to be served here as
+  // well as copied by build-static.mjs, or they exist in dist/ and 404 in the bundled build.
+  {
+    const assets = {
+      '/favicon.ico':          [join(repo, 'engine', 'GeneralsX', 'GeneralsMD', 'Code', 'Main', 'Generals.ico'), 'image/x-icon'],
+      '/icon-512.png':         [join(repo, 'engine', 'GeneralsX', 'flatpak', 'generalsx-zh_icon_512.png'), 'image/png'],
+      '/manifest.webmanifest': [join(repo, 'web', 'manifest.webmanifest'), 'application/manifest+json'],
+    };
+    if (assets[p]) {
+      const [file, type] = assets[p];
+      let ist; try { ist = statSync(file); } catch { s.writeHead(404).end(); return; }
+      s.writeHead(200, { 'Content-Type': type, 'Content-Length': ist.size, 'Cache-Control': 'no-store' });
+      createReadStream(file).pipe(s); return;
+    }
   }
   if (p === '/user-data.js' || p === '/touch-controls.js' || p === '/telemetry.js' ||
       p === '/gl-backend.js' ||

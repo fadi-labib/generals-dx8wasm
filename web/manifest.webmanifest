@@ -1,0 +1,22 @@
+{
+  "name": "GeneralsX — Zero Hour in the browser",
+  "short_name": "GeneralsX",
+  "description": "Command & Conquer Generals: Zero Hour, compiled to WebAssembly and rendered through WebGL2. Bring your own copy of the game files.",
+  "id": "./",
+  "start_url": ".",
+  "scope": ".",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#111111",
+  "theme_color": "#0b0f17",
+  "categories": ["games"],
+  "icons": [
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

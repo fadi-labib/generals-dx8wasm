@@ -96,6 +96,17 @@ copyFileSync(join(repo, 'web', 'gl-backend.js'), join(out, 'gl-backend.js'));
   if (existsSync(ico)) copyFileSync(ico, join(out, 'favicon.ico'));
   else console.warn('warn: no engine icon at ' + ico + ' — the page will have no favicon');
 }
+// PWA: web manifest + a 512px app icon, so the static build can be installed. The manifest uses
+// relative URLs throughout, so this same file works whether the page is served from the site root
+// (bundled build) or from /GeneralsMD/ (BYO). The icon is GeneralsX's own art rather than EA's --
+// EA's .ico stops at 48px, and naming the installed app "GeneralsX" is both accurate and what EA's
+// licence term about not identifying modified versions as the original asks for.
+copyFileSync(join(repo, 'web', 'manifest.webmanifest'), join(out, 'manifest.webmanifest'));
+{
+  const png = join(repo, 'engine', 'GeneralsX', 'flatpak', 'generalsx-zh_icon_512.png');
+  if (existsSync(png)) copyFileSync(png, join(out, 'icon-512.png'));
+  else console.warn('warn: no 512px icon at ' + png + ' — the app will install without an icon');
+}
 // Persistent user data (saves, replays, options) — IDBFS mount at /gxuser. Needed in both the
 // bundled and BYO builds; without it the engine writes to RAM and loses everything on reload.
 copyFileSync(join(repo, 'web', 'user-data.js'), join(out, 'user-data.js'));
