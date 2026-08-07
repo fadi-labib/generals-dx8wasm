@@ -256,6 +256,59 @@ const desyncs = inst.flatMap((s) => s.bad);
 check(desyncs.length === 0, `no desync/mismatch reports (${desyncs.length})`);
 if (desyncs.length) console.log('    ' + desyncs.slice(0, 3).join('\n    '));
 
+// ---- 7. OPT-IN measurement: does one slow client drag everyone's simulation? (OPEN-ITEMS §0h)
+// THROTTLE=<rate> CPU-throttles the LAST instance via CDP and measures every instance's
+// logic.frame rate before and during. Read from source but never measured until now:
+// ConnectionManager::getMinimumFps() takes the minimum across all slots (fed by DISPLAY rate)
+// and broadcasts it via processRunAheadCommand, so one slow renderer should pull every peer's
+// simulation down toward its own rate (AB-27).
+//
+// DECISION RULE, fixed before the first run (IM-03), for THROTTLE=8:
+//   instrument validity FIRST (IM-05): the throttled instance's own rate must drop >= 25%,
+//     or the throttle never bit and the run says NOTHING about coupling either way.
+//   un-throttled instances drop >= 30%  -> coupling CONFIRMED, §0h's mechanism is live.
+//   un-throttled instances stay within 10% -> coupling REFUTED for this scenario; §0h and
+//     MULTIPLAYER.md's framing need correcting rather than repeating.
+//   in between -> inconclusive; report the numbers and say so.
+// This is a MEASUREMENT mode, not a gate: CI runs without THROTTLE and none of this executes.
+const THROTTLE = Number(process.env.THROTTLE || 0);
+if (THROTTLE > 1) {
+  const rateOver = async (ms) => {
+    const t0 = inst.map((s) => s.frames.at(-1) ?? 0);
+    await sleep(ms);
+    return inst.map((s, k) => ((s.frames.at(-1) ?? 0) - t0[k]) / (ms / 1000));
+  };
+  console.log(`\n7. THROTTLE=${THROTTLE}: logic-rate coupling measurement (§0h)`);
+  const base = await rateOver(20000);
+  console.log(`    baseline logic rates: [${base.map((r) => r.toFixed(1))}] frames/s`);
+  const victim = inst.length - 1;
+  const cdp = await inst[victim].p.context().newCDPSession(inst[victim].p);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: THROTTLE });
+  await sleep(5000);                              // let the run-ahead negotiation react
+  const during = await rateOver(25000);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  console.log(`    throttled(i${victim}) rates: [${during.map((r) => r.toFixed(1))}] frames/s`);
+  const drop = base.map((b, k) => (b > 0 ? 1 - during[k] / b : 0));
+  console.log(`    drop: [${drop.map((d) => (d * 100).toFixed(0) + '%')}]`);
+  if (drop[victim] < 0.25) {
+    console.log(`    VERDICT: instrument invalid — the throttled instance only dropped ` +
+      `${(drop[victim] * 100).toFixed(0)}% (<25%), the throttle never bit; this run says ` +
+      `nothing about coupling.`);
+  } else {
+    const others = drop.filter((_, k) => k !== victim);
+    const maxOther = Math.max(...others);
+    const verdict = others.every((d) => d >= 0.30)
+      ? `coupling CONFIRMED — every un-throttled instance lost >=30% of its simulation rate ` +
+        `(getMinimumFps() is live; AB-27 upgraded from read-from-source to measured)`
+      : others.every((d) => d <= 0.10)
+        ? `coupling REFUTED for this scenario — un-throttled instances stayed within 10% ` +
+          `(max drop ${(maxOther * 100).toFixed(0)}%); correct §0h and MULTIPLAYER.md`
+        : `INCONCLUSIVE — un-throttled drops [${others.map((d) => (d * 100).toFixed(0) + '%')}] ` +
+          `sit between the 10% and 30% bars; re-run with a longer window or higher THROTTLE`;
+    console.log(`    VERDICT: ${verdict}`);
+  }
+}
+
 await browser.close();
 srv.kill('SIGKILL');
 console.log(`\nscreenshots: ${OUT}/`);

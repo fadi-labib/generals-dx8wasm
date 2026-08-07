@@ -204,6 +204,14 @@ ANGLE/OpenGL backend rendered at **33.8 fps**, which would drag the whole match'
 So the ANGLE-backend warning in `web/gl-backend.js` was never only about the person reading it, and
 the buffer fix is a multiplayer fix as much as a rendering one.
 
+**Measured 2026-08-08 — the coupling is real and ~1:1.** `mp-lobby-n.mjs` with `THROTTLE=50`
+(opt-in mode: CPU-throttles the last instance via CDP mid-match): the throttled instance fell
+30.3 → 15.3 logic fps and the **un-throttled** peer fell 30.3 → 15.9 alongside it. The match
+converges on the slowest player's rate, exactly as read from source above. Note `THROTTLE=8`
+produced a 0% drop even on the throttled instance — a throttle below the logic tick's budget never
+bites — so the mode carries an instrument-validity gate (throttled must drop ≥25%) that refuses to
+interpret such runs.
+
 ⚠️ **Read from source, not measured.** No live match with an asymmetric client has been run to
 confirm this behaves as the code says. That is a good candidate for the next multiplayer session,
 and it needs two real machines — see [MANUAL-TESTS.md](MANUAL-TESTS.md).

@@ -471,12 +471,19 @@ rendered at **33.8 fps** and would have dragged the whole match toward ~34 for e
 59.3 puts the negotiation at the 60 clamp. That makes the buffer fix a multiplayer fix, and it means
 the ANGLE-backend banner was never only about the person reading it (`AB-27`).
 
-- [ ] **Nothing here has been measured.** No live match with a deliberately handicapped client has
-      been run. The obvious test: force one instance onto ANGLE/OpenGL (or otherwise cap its render
-      rate) and check whether the *other* instance's `logic.frame` rate drops to match.
-- [ ] **Needs two real machines**, or at least two instances with genuinely different render costs —
-      see [MANUAL-TESTS.md](MANUAL-TESTS.md). `mp-lobby-n.mjs` already drives the lobby chain into a
-      live match and asserts the lockstep spread, so it is the natural place to add this.
+- [x] ~~**Nothing here has been measured.**~~ — **MEASURED 2026-08-08: coupling CONFIRMED, ~1:1.**
+      `mp-lobby-n.mjs` grew an opt-in measurement mode (`THROTTLE=<rate>` CPU-throttles the last
+      instance via CDP mid-match), decision rule fixed before the first number. At `THROTTLE=50`:
+      the throttled instance fell 30.3 → 15.3 logic fps (−49%) and the **un-throttled** peer fell
+      30.3 → 15.9 (−48%) — the match converges on the slowest player's rate, so
+      `getMinimumFps()` is live and `AB-27` upgrades from read-from-source to measured.
+      Two method notes: `THROTTLE=8` produced a 0% drop on the *throttled* instance itself — the
+      instrument-validity gate (throttled must drop ≥25% or the run says nothing) correctly
+      refused to interpret it; a throttle below the logic tick's budget never bites, which is why
+      `lifecycle-test` had needed 50×. And this is headless SwiftShader on one machine — the
+      mechanism is proven; absolute rates on real hardware may differ.
+- [ ] **A real-network variant still needs two machines** — see
+      [MANUAL-TESTS.md](MANUAL-TESTS.md). The coupling mechanism itself no longer depends on it.
 
 ## 0g. `web/gl-backend.js` told players something false — **FIXED**, one check still open ✅⚠️ (2026-08-07)
 

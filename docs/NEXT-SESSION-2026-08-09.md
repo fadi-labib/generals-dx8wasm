@@ -23,24 +23,29 @@ vanishing) and both are stuck as correlations forever because nobody wrote the b
 
 ## Do these in order
 
-### 1. Assert an upper bound on `frame.client` in CI_HEAVY (§0i)
+> **Update, later the same day (2026-08-08):** items 1–3 were closed in the continuation of the
+> same session that wrote this plan (`27e7c2e`, `9ead103`, `cb6af2a` — see OPEN-ITEMS for each),
+> and item 4's measurement mode was built into `mp-lobby-n.mjs` (`THROTTLE=<rate>`). Only item
+> 4's *verdict* and the human-only list below remain.
+
+### 1. ~~Assert an upper bound on `frame.client` in CI_HEAVY (§0i)~~ — **DONE** ✅
 The only remaining hole from `GT-23`: the waste ratio is gated, but a change could still take the
 frame from 5.4 ms back to 25 ms with every gate green. It does not need to be tight — one that
 catches an order of magnitude beats none. It can ride the pixel-proof capture the way `perf-guard`
 does. Gate the hardware-independent number where possible; a loose time bound is acceptable here
 because CI_HEAVY only runs on known hardware anyway (`GT-24` discusses the trade).
 
-### 2. The replay menu UI harness (§1, fully specified)
+### 2. ~~The replay menu UI harness (§1, fully specified)~~ — **DONE** ✅
 The expensive analysis is already done — `SESSION-RECORD-2026-08.md` §4 has the control flow,
 the oracle (`replay.crc_compared`), the coordinates, and the four dialog dead-ends. Read
 `HARNESS-TRAPS.md` §1 first. This is the last untested UI surface an agent can drive.
 
-### 3. Fix `replay-determinism-test.mjs`'s out-of-repo import (§0c)
+### 3. ~~Fix `replay-determinism-test.mjs`'s out-of-repo import (§0c)~~ — **DONE** ✅
 It imports `../../dx8wasm/web-runtime/otel/ndjson-to-otel.mjs` — the `HP-05` class, surviving only
 because a sibling checkout sits at the right depth. Vendor it, submodule it, or make it a soft
 dependency.
 
-### 4. Measure the multiplayer logic-rate coupling (§0h)
+### 4. ~~Measure the multiplayer logic-rate coupling (§0h)~~ — **DONE: coupling CONFIRMED ~1:1** ✅
 `getMinimumFps()` says the slowest player sets everyone's simulation rate — read from source,
 never measured. `mp-lobby-n` already drives a live match and asserts lockstep spread; add a
 handicapped instance (`GX_CHROME_FLAGS` can now throttle one side cleanly) and check whether the
