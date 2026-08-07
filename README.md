@@ -172,8 +172,10 @@ cd dist && python3 -m http.server 8200
 # open http://127.0.0.1:8200/GeneralsMD/ and select your Zero Hour folder
 ```
 
-Chrome or Edge only — the File System Access API this relies on is absent in Firefox and Safari.
-The page detects that and says so rather than failing silently.
+Chrome or Edge only — the File System Access API this relies on is absent in Firefox and Safari
+by deliberate vendor policy, not lag (see [Troubleshooting](#troubleshooting) and
+[`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md) §4f). The page detects that and says so rather than
+failing silently.
 
 ---
 
@@ -422,8 +424,13 @@ long-standing wrong diagnosis (a 256 MB heap runs the game fine). Two real cause
 **A rebuild seems not to apply.** The dev server sends `no-store` for `.js`/`.wasm` so this
 shouldn't happen — check you're serving the tree you actually built (`GX_BUILD_DIR`).
 
-**Firefox or Safari.** Only Chrome and Edge are tested, and the browser asset import needs the
-File System Access API, which neither has.
+**Firefox or Safari.** Two different facts hide in "Chrome or Edge required". The browser asset
+import (Option B) calls `showDirectoryPicker`, which Firefox and Safari lack **by vendor
+decision** — both have published standards positions against letting a page open local folders —
+so the import wizard can never work there and says so up front. Everything else the game needs
+(`SharedArrayBuffer`, OPFS, WebGL2) those browsers do have, so the packed-bundle path (Option A)
+is merely **untested**, not impossible. Why it stays this way — and what a fix would cost — is in
+[`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md) §4f.
 
 ---
 

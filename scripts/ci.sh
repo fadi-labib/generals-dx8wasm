@@ -233,6 +233,17 @@ node scripts/cap-shot.mjs http://127.0.0.1:8193/ /tmp/ci-pixel-a.png 40000
 node scripts/cap-shot.mjs http://127.0.0.1:8193/ /tmp/ci-pixel-b.png 40000
 node web-runtime/pixel-proof.mjs /tmp/ci-pixel-a.png /tmp/ci-pixel-b.png /tmp/ci-pixel-a.otel.ndjson
 
+# The performance regression gate, riding the capture above rather than paying for its own.
+# Until this existed, the 2026-08-07 buffer fix -- frame.client 24.96 -> 5.43 ms -- had NOTHING
+# guarding it: frame.client was asserted only for presence and count, and gl.buf_waste_ratio
+# nowhere at all, so a change could put the frame back to 25 ms with every gate green (GT-23).
+#
+# It asserts the RATIO rather than a time on purpose. gl.buf_waste_ratio is bytes-uploaded over
+# bytes-actually-locked: pure CPU-side accounting, independent of GPU, driver, ANGLE backend and
+# machine load, so it carries a tight threshold without flaking. Fixed reads 1.00; whole-buffer
+# respecification reads 28-128. Verified against a real pre-fix build, not a synthetic one.
+node web-runtime/perf-guard.mjs /tmp/ci-pixel-a.otel.ndjson
+
 node web-runtime/mp-mesh-n.mjs
 # Static export + a broker YOU run: builds dist/ with BROKER_ONLY=1, serves it with NO COOP/COEP
 # (the condition the COI service worker exists for), and asserts a rendezvous happened through

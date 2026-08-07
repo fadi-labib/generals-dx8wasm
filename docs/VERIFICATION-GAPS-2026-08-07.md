@@ -2,7 +2,7 @@
 # What the 2026-08-07 session did NOT establish
 
 A deliberate inventory of the gaps, written because the session produced a 4.6× frame improvement
-and 56 findings, and a result of that size invites more confidence than the evidence supports. Every
+and 59 findings, and a result of that size invites more confidence than the evidence supports. Every
 item below is something a reader could reasonably assume was covered and is not.
 
 Companion to [`LESSONS-2026-08-07.md`](LESSONS-2026-08-07.md) (what *was* found) and
@@ -10,7 +10,13 @@ Companion to [`LESSONS-2026-08-07.md`](LESSONS-2026-08-07.md) (what *was* found)
 
 ---
 
-## 1. Nothing anywhere asserts a performance number ⚠️ **the biggest gap**
+## 1. Performance regression gating — ~~absent~~ **partly closed same day** ✅⚠️
+
+> **Update:** `web-runtime/perf-guard.mjs` now asserts `gl.buf_waste_ratio` under `CI_HEAVY`
+> (threshold 1.5; fixed 1.004, regressed 128.16), verified against a real pre-fix build and
+> coverage-checked so it cannot pass vacuously. **A time bound on `frame.client` is still absent**,
+> so a regression that keeps the ratio at 1.0 but doubles the frame some other way remains
+> undetected. The section below is kept as written, because the reasoning is the point.
 
 The session made the frame **4.6× faster**, built instruments that measure it precisely, and left
 **no gate that would notice it regressing**. Verified by search: across `scripts/ci.sh` and every
@@ -25,8 +31,7 @@ guard that describes a protection it does not provide (`GT-23`).
 
 A change could take the frame from 5.4 ms back to 25 ms and every gate stays green.
 
-- [ ] Assert `gl.buf_waste_ratio` in a CI_HEAVY capture — it should sit at 1.0 and a regression to
-      whole-buffer respecification takes it to ~28.
+- [x] ~~Assert `gl.buf_waste_ratio` in a CI_HEAVY capture~~ — **done**, see the update above.
 - [ ] Assert an upper bound on `gl.buf_upload_ms` or `frame.client`. A loose bound that catches an
       order of magnitude is worth far more than none; it does not need to be tight to be useful.
 - [ ] Note the obstacle honestly: these need a real GPU and a Release engine, so they belong in

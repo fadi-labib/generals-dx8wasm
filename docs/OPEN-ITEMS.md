@@ -407,7 +407,7 @@ with us. Those are two different things and conflating them cost a wrong answer.
       asks that modified versions not be identified as the original program. The gate asserts the
       name too, so branding drift is a test failure rather than a licence question later.
 
-## 0i. Nothing asserts a performance number — the 4.6× has no regression gate ⚠️ (2026-08-07)
+## 0i. Performance regression gate — **the waste ratio is now gated** ✅, a time bound is not ⚠️ (2026-08-07)
 
 Full gap inventory: [VERIFICATION-GAPS-2026-08-07.md](VERIFICATION-GAPS-2026-08-07.md).
 
@@ -419,8 +419,13 @@ This also **retracts a claim made earlier the same day**: `gl.buf_waste_ratio` s
 written up as "a permanent regression detector … in every ordinary capture". It detects nothing,
 because nothing reads it (`GT-23`).
 
-- [ ] **Assert `gl.buf_waste_ratio` ≈ 1.0** in a CI_HEAVY capture. A regression to whole-buffer
-      respecification takes it to ~28, so the signal is enormous and the threshold can be loose.
+- [x] ~~**Assert `gl.buf_waste_ratio` ≈ 1.0** in a CI_HEAVY capture~~ — **DONE 2026-08-07**.
+      `web-runtime/perf-guard.mjs`, gated in `scripts/ci.sh` under `CI_HEAVY`, riding the pixel-proof
+      capture rather than paying for its own. Threshold 1.5; fixed reads **1.004**, whole-buffer
+      respecification reads **128.16**. **Verified against a real pre-fix build**, not a synthetic
+      one, and it checks coverage first so a capture that drives no uploads fails instead of passing
+      vacuously (`GT-24`). Also watches `buf_lock_oob` and `buf_unlock_unmatched`, either of which
+      would silently corrupt the ratio and make the gate a liar.
 - [ ] **Assert an upper bound on `gl.buf_upload_ms` or `frame.client`.** It does not need to be tight
       to be worth having — one that catches an order of magnitude beats none.
 - [ ] Obstacle, stated: both need a real GPU and a Release engine, so they belong in `CI_HEAVY`,
@@ -1354,6 +1359,63 @@ else was still in the middle of creating.**
   other's half-written clone. Disk, inodes, `git` and the network were all clean; the same full
   clone into the same path succeeded once only one build was running. The error names `git` and a
   missing pack file, so it sends you everywhere except the actual cause.
+
+---
+
+## 4f. Firefox / Safari — one hard blocker by vendor policy, everything else merely untested ⚠️ (2026-08-07)
+
+**Known limitation, accepted.** The README says "Chrome or Edge required", but that sentence
+bundles two very different facts, and only one of them is structural. Recorded here so the next
+person doesn't either (a) assume the whole engine is Chrome-locked, or (b) burn a session
+discovering the picker can never work.
+
+**The hard blocker: the BYO import wizard, and nothing else.** The wizard's folder-selection
+step calls `showDirectoryPicker` (`web/byo-wizard-steps.js:167`), and the capability probe
+refuses to proceed without it (`web/byo-assets.js:311`, surfaced as "Use Chrome or Edge on a
+computer"). That API — the local-disk half of the File System Access API — is absent in Firefox
+and Safari **by explicit vendor decision, not by lag**: Mozilla and WebKit have both published
+negative standards positions on letting a web page open local directories, on security grounds.
+This is a "won't", not a "not yet". No amount of waiting fixes it.
+
+**Everything else is ⚠️ untested, not blocked.** Worth spelling out because the two get
+conflated:
+
+- **`SharedArrayBuffer` + pthreads** (the engine itself) — supported by Firefox 79+ and
+  Safari 15.2+ when the page is cross-origin isolated, which `web/coi-serviceworker.js`
+  provides client-side and which is browser-neutral (a service worker over HTTPS/localhost).
+- **OPFS + `createSyncAccessHandle`** (on-demand archive reads) — supported by Firefox 111+
+  and Safari 15.2+. The I/O worker even anticipates the one engine-difference that matters:
+  if a sync handle refuses to read into a SAB-backed view it falls back to a scratch buffer
+  and one memcpy (`web/opfs-io-worker.js:28-34`). OPFS itself is origin-private browser
+  storage — it never needed the picker; the picker is only how bytes get *into* it.
+- **WebGL2, Web Audio, IndexedDB** — standard everywhere.
+
+So the **packed-bundle path (Option A) has no known reason not to boot in Firefox** — it is a
+plain HTTP fetch plus the above. Nobody has tried. Until someone does, per this file's own
+rule, "works in Firefox" must not be claimed either.
+
+**Why this stays parked rather than fixed.** The import step is one API call away from
+portable — `<input type="file" webkitdirectory>` (which Firefox and Safari support despite the
+prefix) or drag-and-drop (`DataTransferItem.webkitGetAsEntry`) yields the same file list, and
+since the wizard copies everything into OPFS anyway, a one-shot read-only listing is all the
+import actually needs. Two touchpoints: the probe (`byo-assets.js:311`) and the pick step
+(`byo-wizard-steps.js:167`). What it would cost, and why it hasn't been paid:
+
+- **The repair flow degrades.** Chrome's picker hands back a durable handle, so the boot-time
+  manifest check can re-read damaged files after one permission click. A `webkitdirectory`
+  import has no handle to keep — every repair means asking the player to re-pick the folder.
+- **Safari brings a real storage hazard.** Its origin quota is tighter, and WebKit's
+  ~7-days-unused eviction can silently delete a ~2 GB OPFS install. The manifest verifier
+  would *detect* the loss, but "reinstall the game because you went on holiday" is a support
+  burden Chrome users don't have.
+- **The actual cost is the test matrix, not the code.** Two more engines' worth of rendering,
+  audio, input and storage behaviour to keep honest — against a repo whose harnesses have been
+  burned by oracle drift six times (`HARNESS-TRAPS.md`). Adopting a browser is a commitment,
+  not a patch.
+
+- [ ] Cheap first step if ever revisited: one `CAPGPU=1 cap-shot` of the packed-bundle build in
+      Firefox — answers "does the engine even boot there" in minutes, and turns the ⚠️ above
+      into a fact either way.
 
 ---
 
