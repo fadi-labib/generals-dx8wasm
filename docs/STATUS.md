@@ -36,10 +36,14 @@ backend and runs a real, playable build.
 - **Frame rate depends on Chrome's ANGLE backend, not on the GPU** ⚠️ — measured 2026-08-06 on an
   RTX 4080 SUPER + i9-14900K, live skirmish, full 22-archive bundle:
 
-  | ANGLE backend | `frame.client` mean | fps | GPU state |
+  | Step | `frame.client` | fps | GPU state |
   |---|---|---|---|
-  | OpenGL (Chrome's Linux default) | 32.8 ms | **30** | P8, 210 MHz, 10 W — *idle* |
-  | **Vulkan** (`--use-angle=vulkan`) | 14.0 ms | **71** | P0, 2715 MHz, 55 W |
+  | OpenGL (Chrome's Linux default) | 31.5 ms | **32** | P8, 210 MHz, 10 W — *idle* |
+  | **+ `--use-angle=vulkan`** | 11.2 ms | 89 | P0, 2715 MHz, 55 W |
+  | **+ `GL_DYNAMIC_DRAW`** (dx8wasm `7755c29`) | **7.7 ms** | **130** | |
+
+  **4.1× in total**, no game code touched. The display caps at 60 Hz, so this is now ~2× headroom
+  rather than 2× over budget. Buffer uploads are still 63% of what remains.
 
   **2.3×, same hardware.** The port is CPU-bound in per-draw-call driver overhead, so a machine
   with an integrated AMD GPU on Mesa beats a 4080 on NVIDIA's GL driver. The earlier flat "60 FPS"
