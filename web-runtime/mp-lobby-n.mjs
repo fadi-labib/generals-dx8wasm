@@ -3,8 +3,9 @@
 //
 // OPEN-ITEMS §3's last multiplayer gap: "the transport is proven; driving four instances through the
 // lobby GUI into a live match is not." `mp-mesh-n.mjs` proves the transport (26/26) without the
-// engine; `mp-2p.mjs` drives the GUI for two but verifies by screenshot and peer count, so nothing
-// asserted that N engines ended up simulating one match.
+// engine; `mp-2p.mjs` (deleted 2026-08-08 — it was a zero-assertion viewer stuck at the
+// ONLINE/NETWORK submenu, GT-20/GT-21) drove the GUI for two but verified by screenshot and peer
+// count, so nothing asserted that N engines ended up simulating one match.
 //
 // TWO TRAPS THAT ATE THE FIRST VERSION OF THIS FILE — both worth reading before editing it.
 //

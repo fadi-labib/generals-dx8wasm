@@ -1,10 +1,13 @@
 # Multiplayer (WebRTC LAN over the browser)
 
-**Status: working and verified.** A full 2-player LAN match runs browser↔browser —
-host creates a game, the joiner discovers and joins it, both reach the shared game
+**Status: working and verified.** A full N-player LAN match runs browser↔browser —
+host creates a game, joiners discover and join it, all reach the shared game
 lobby, and `PLAY GAME` launches a clock-synced lockstep match with no misrouted
-packets. Verified headless (two SwiftShader instances) via
-[`../web-runtime/mp-2p.mjs`](../web-runtime/mp-2p.mjs) — see
+packets. Verified headless via [`../web-runtime/mp-lobby-n.mjs`](../web-runtime/mp-lobby-n.mjs)
+(asserting, gated under `CI_HEAVY`: frame-counter reset, match-port traffic, lockstep spread,
+3- and 4-player runs). The original 2026-07-20 verification used `mp-2p.mjs`, which was later
+found to be a zero-assertion viewer stuck at the ONLINE/NETWORK submenu (`GT-20`/`GT-21`,
+deleted 2026-08-08) — the historical record is
 [RESULTS-2026-07-20-multiplayer-and-video.md](RESULTS-2026-07-20-multiplayer-and-video.md).
 
 This document is the durable reference for how it works, how to use it, and how to test it.
@@ -153,11 +156,11 @@ cd ~/projects/personal/generals/generals-dx8wasm/web-runtime
 # Broker unit test (fast, no engine boot): subscribe/publish fan-out + 4KB payload.
 node broker-test.mjs                       # -> BROKER TEST: PASS
 
-# Full 2-instance path: host a room, join, discover + join the in-game game.
-node mp-2p.mjs                             # lobby join
-LAUNCH=1 node mp-2p.mjs                    # + click PLAY GAME -> in-match
-# screenshots -> /tmp/mp2p-*.png ; a healthy run prints sentDst on ports 8086 AND
-# 8088 with undeliverable == {} (zero misrouted datagrams).
+# Full N-instance path: lobby GUI into a live lockstep match, with assertions.
+# (mp-2p.mjs, the old 2-instance viewer, was deleted 2026-08-08 — it had no
+# assertions and never actually reached the LAN lobby, GT-21.)
+node mp-lobby-n.mjs                        # default N; screenshots at every asserted stage
+N=4 node mp-lobby-n.mjs                    # 4-player
 ```
 
 ## What keeps players in step (and what deliberately does not)
@@ -221,5 +224,5 @@ and it needs two real machines — see [MANUAL-TESTS.md](MANUAL-TESTS.md).
 | `scripts/serve-game.mjs` | serves the game + attaches the broker + overlay |
 | `engine/.../GameNetwork/WebUDP.cpp` | engine UDP → gxNet seam |
 | `engine/.../GameNetwork/LANAPI.cpp` | LAN lobby; advertises the mesh VIP (fix) |
-| `web-runtime/mp-2p.mjs` | headless 2-instance match test |
+| `web-runtime/mp-lobby-n.mjs` | headless N-instance lobby→match harness (asserting, `CI_HEAVY`) |
 | `web-runtime/broker-test.mjs` | broker unit test |
