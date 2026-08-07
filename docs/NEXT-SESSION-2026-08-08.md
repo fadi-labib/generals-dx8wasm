@@ -28,6 +28,8 @@ it nearly let through a fix that would have been worthless (`IM-04`).
 6. ✅ Corrected a published fps figure: the port runs at ~60 fps, not 184 (`IM-15`).
 7. ✅ Confirm what the cap is — the browser's rAF, not the engine's `FramePacer` (`AB-23`) — which
    demoted the scene-work breakdown to "do not start" (`IM-16`).
+8. ✅ Deterministic in-game pixel proof — `-noshellmap` + `pixel-proof.mjs`; baseline and fixed
+   builds render identically (`GT-16`…`GT-19`).
 
 ## Setup, once per checkout
 
@@ -55,17 +57,18 @@ measuring** (`HP-12`); and `cap-shot`'s `CAPGPU=1` selects ANGLE/OpenGL — Vulk
 
 ## Do these in order
 
-### 1. A deterministic in-game pixel proof ⚠️
-Still the only place the current state could be silently *wrong* rather than merely unknown.
-`buffer_range_smoke` proves the mechanism on a synthetic scene; it does **not** prove the game
-renders identically. No two menu captures share a camera because the shell map animates — a matched
-attempt differed in **86% of pixels** purely from the panning camera (`GT-10`).
+### 1. ~~A deterministic in-game pixel proof~~ — **DONE** ✅
+The obstacle was a missing *scene*, not a missing tool. `-noshellmap` (a flag the engine already had)
+kills the animated backdrop; two runs of the same build then differ in **297 of 912640 pixels**, all
+in the FPS-counter/clock strip, which `web-runtime/pixel-proof.mjs` masks.
 
-Cheapest first: pin the shell map animation behind a debug flag; or drive a **replay** and compare
-frames — `replay.crc_compared` is the honest oracle, and `ReplaySimulation.cpp` ignores
-`playbackFile()`'s return value, so frame counts are **not** (see `HARNESS-TRAPS.md` §1).
+**Baseline vs fixed render pixel-identically**, and the builds are provably different — waste ratio
+**128.16 vs 1.00**. Coverage checked first: 49.4 uploads/frame, `gl.buf_whole_locks` = 0, so every
+upload took the path under test (`GT-16`…`GT-18`).
 
-This also unlocks every future rendering change, which currently has the same problem.
+CI_HEAVY gates determinism + coverage. It cannot gate the comparison itself: a reference PNG is EA
+artwork and this repo ships no game data, so before/after stays a **manual** procedure, documented in
+`pixel-proof.mjs`'s header (`GT-19`).
 
 ### 2. ~~Confirm the 60 fps cap~~ — **DONE** ✅, and it demoted item 3
 Removing the browser's cap (`--disable-gpu-vsync --disable-frame-rate-limit`) took the port from

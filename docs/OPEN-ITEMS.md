@@ -294,9 +294,16 @@ Remaining items below are what the completed run leaves open, not what blocks it
       `90a1e6f`). `runtime/test/buffer_range_smoke.cpp` drives a non-zero-offset partial lock and
       asserts both halves of the result; **mutation-tested** by replacing `up_off` with `0`, which
       fails it (`GT-13`). Gated via `phase2.gpu.test.mjs` in `dx8wasm/scripts/ci.sh`.
-- [ ] **Still no frame-matched *in-game* pixel proof** (2026-08-07). The smoke covers the mechanism
-      on a synthetic scene; it does not prove the *game* renders identically. Needs a deterministic
-      capture — replay-driven, or the shell map animation pinned (`GT-10`).
+- [x] ~~**Still no frame-matched *in-game* pixel proof**~~ — **PROVEN 2026-08-07**. `-noshellmap`
+      makes the menu static; two runs of the same build then differ in 297 of 912640 pixels, all in
+      the FPS-counter/clock strip, which `web-runtime/pixel-proof.mjs` masks. **Baseline vs fixed
+      builds render pixel-identically**, and the two builds are provably different — waste ratio
+      **128.16 vs 1.00**, `buf_upload_ms` 0.761 vs 0.133 (`GT-16`…`GT-18`). Coverage verified from
+      the same run: 49.4 uploads/frame with `gl.buf_whole_locks` = 0, so *every* upload took the
+      partial-range path.
+      **Limit:** the before/after comparison is a **manual** procedure — a reference PNG is EA
+      artwork and can never be committed. CI_HEAVY gates the *preconditions* (determinism +
+      coverage), which is what makes the manual run trustworthy (`GT-19`).
 - [x] ~~**~45% of the frame is unaccounted for**~~ — **instrumented and answered 2026-08-07**
       (engine `0bc86c21a`). Eleven per-second phase gauges around `GameClient::update()`; **99.7%
       accounted, residual +0.3%**. It was never spread across the client frame: **`TheDisplay->DRAW()`

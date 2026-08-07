@@ -82,9 +82,15 @@ backend and runs a real, playable build.
   mapping and emscripten's `glMapBufferRange` rejects `GL_MAP_UNSYNCHRONIZED_BIT` (`AB-14`,
   `AB-18`). The sub-range path is now covered by a mutation-tested smoke (`buffer_range_smoke`).
 
-  ⚠️ **What this did NOT establish**: no frame-matched *in-game* pixel proof (the shell map animates,
-  so no two captures share a camera), and the backend convergence is NVIDIA-only and menu-only, where
-  `AB-04`'s original 2.3× was a live skirmish.
+  ✅ **The in-game render is now proven identical.** `-noshellmap` gives a static, deterministic menu;
+  `web-runtime/pixel-proof.mjs` masks the FPS/clock strip and compares. Baseline and fixed builds —
+  provably different, waste ratio **128.16 vs 1.00** — render **pixel-identically**, with coverage
+  checked from the same run (49.4 uploads/frame, `gl.buf_whole_locks` = 0, so every upload took the
+  path under test). CI_HEAVY gates determinism and coverage; the before/after comparison itself stays
+  **manual**, because a reference PNG is EA artwork and this repo ships no game data (`GT-16`…`GT-19`).
+
+  ⚠️ Still unestablished: the backend convergence is NVIDIA-only and menu-only, where `AB-04`'s
+  original 2.3× was a live skirmish.
 
 - **The frame accounts for itself again — and the port is browser-rAF-capped, not CPU-bound** ✅ — **2026-08-07**
   (engine `0bc86c21a`). Eleven per-second gauges around the phases of `GameClient::update()`, which

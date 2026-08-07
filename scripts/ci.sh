@@ -216,6 +216,23 @@ node web-runtime/user-data-test.mjs
 # assertScenarioSane() gate a live capture passes and carries a provenance note into the doc.
 serve_on 8190
 MENU_URL=http://127.0.0.1:8190/ SCENARIOS=menu node web-runtime/coverage-dump-test.mjs
+# The deterministic in-game render check. Every other capture gate here renders over the ANIMATED
+# shell map, so no two of its frames share a camera: a before/after attempt on 2026-08-07 differed
+# in 86% of pixels purely from the panning camera, with both frames correct (GT-10). `-noshellmap`
+# makes the menu static, and two runs of the same build then differ only in the FPS counter and the
+# clock, which pixel-proof masks.
+#
+# WHAT THIS GATES, precisely: the RIG, not a golden image. A rendered frame contains EA artwork and
+# this repo ships no game data, so a reference PNG can never be committed -- which means the
+# before/after comparison itself is a documented MANUAL procedure (see pixel-proof.mjs's header),
+# not something CI can run. What CI can prove is that the scene is still deterministic and still
+# drives the partial-range upload path, and those two properties are exactly what make the manual
+# procedure trustworthy when someone runs it. Without them it could go green over nothing.
+EXTRA='-noshellmap' serve_on 8193
+node scripts/cap-shot.mjs http://127.0.0.1:8193/ /tmp/ci-pixel-a.png 40000
+node scripts/cap-shot.mjs http://127.0.0.1:8193/ /tmp/ci-pixel-b.png 40000
+node web-runtime/pixel-proof.mjs /tmp/ci-pixel-a.png /tmp/ci-pixel-b.png /tmp/ci-pixel-a.otel.ndjson
+
 node web-runtime/mp-mesh-n.mjs
 # Static export + a broker YOU run: builds dist/ with BROKER_ONLY=1, serves it with NO COOP/COEP
 # (the condition the COI service worker exists for), and asserts a rendezvous happened through
