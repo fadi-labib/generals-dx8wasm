@@ -272,6 +272,26 @@ Remaining items below are what the completed run leaves open, not what blocks it
       24 pixel smokes + determinism stable across 3 runs (`70f71745`). Ran only *after* committing,
       which is `GT-08`.
 
+## 0f. Use the game's own icon as the page favicon 💡 (2026-08-07)
+
+The page has **no favicon at all** — no `<link rel="icon">`, no web manifest, so a browser tab shows
+a blank document icon. The retail install ships `GeneralsZH.ico` with **8 images, 16×16 → 256×256,
+all 32bpp**, which is a better icon set than anyone would hand-make, and browsers render `.ico`
+natively.
+
+- [ ] **Serve it from the player's own install, never from the repo.** This is the constraint that
+      decides the design: the artwork is EA's, the retail tree is **read-only source data**
+      ([HARNESS-TRAPS.md](HARNESS-TRAPS.md) §5), and BYO's entire premise is that it **ships no game
+      data**. Committing `GeneralsZH.ico` would break that in the most visible file in the repo.
+      - **BYO**: import it alongside the archives (it is at the install ROOT, not under `Data/`, so
+        it needs its own case), keep it in OPFS, and set `<link rel="icon">` from a blob URL at boot.
+      - **packed**: `pack-assets.sh` emits it beside `assets.data`, page links it directly.
+- [ ] Same treatment would give a **web manifest** and an installable PWA icon for the static build,
+      which `DISTRIBUTION.md` would want anyway.
+
+Cheap, self-contained, and entirely cosmetic — which is why it is filed here rather than done in the
+middle of a performance session.
+
 ## 0d. Platform coverage — claimed, not measured ⚠️ (2026-08-07)
 
 [RESULTS-2026-08-07-frame-cost-and-platforms.md](RESULTS-2026-08-07-frame-cost-and-platforms.md)

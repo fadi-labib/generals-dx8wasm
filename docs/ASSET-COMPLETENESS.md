@@ -58,6 +58,25 @@ while saying nothing about the state that matters. The cursors were found by a *
 the screen** — *"the pointer shapes are not matching the original"* — and the water was found only
 because that prompted this audit.
 
+## Two deliberate exclusions, and why
+
+**Cinematics (`Data/Movies`, `Data/English/Movies` — 41 `.bik`, ~282 MB).** Not an oversight and not
+my call: it is the shipped design decision. The wizard's cinematics group and its "Everything" preset
+were **cut before they were built**, because cinematics do not reach the player at all
+([RESULTS-2026-08-06-byo-wizard-and-findings.md](RESULTS-2026-08-06-byo-wizard-and-findings.md) §2b —
+real-GPU captures at seven times from 7 s to 30 s all show the shell menu). The design treats that as
+a gate rather than a caveat: the point of showing the player a size number is that they can trust it,
+and *"2.65 GB, but 589 MB of it might not do anything"* spends that trust. `pack-assets.sh` keeps
+`MOVIES=1` for whoever debugs the cinematics path.
+
+**Unpark when cinematics play.** At that point the group goes back into the wizard and this line
+changes — that is the whole condition.
+
+**The root `.ico` files.** `Generals.ico` (4 MB) and `GeneralsZH.ico` (410 KB) are *not* read by the
+engine: the cursor loader only ever builds `Data/Cursors/*.ani` paths
+(`SDL3Mouse.cpp:590-592`), and on wasm falls back to a system cursor when that fails. Nothing opens a
+root `.ico`. But see the open item below — they are still *useful*, just not *needed*.
+
 ## Keeping it true
 
 - `byo-ingest-test.mjs` asserts Cursors and WaterPlane arrive and Movies does not, and is
