@@ -212,6 +212,10 @@ that could not start (`HP-05`). It now gets past the engine build and into the g
       1280×713 canvas) fails identically to the hardcoded (266,372). So it is the other branch —
       check-box gadgets stopped receiving synthetic clicks while push buttons still work, which is
       how this class hides: push buttons latch on DOWN.
+      **Severity is LOWER than it first looked, and this correction matters.** `touch-gadget-test`
+      gates the *same* check box via a touch tap and **passes** in the same run. So the gadget works
+      and real players — real mouse, real pointer events — are almost certainly unaffected. What
+      regressed is the harness's native-CDP mouse path, not the game.
       The assertion now prints a loud `KNOWN REGRESSION` banner instead of failing, so the nine
       gates behind it can run. **`GX_REQUIRE_CHECKBOX=1` restores it** — that flag going green is
       the definition of fixed, and the quarantine block should be deleted then.
@@ -227,6 +231,22 @@ that could not start (`HP-05`). It now gets past the engine build and into the g
       `dx8wasm/` checkout happens to sit at the right depth — the same class as `HP-05`, surviving
       the sweep only because it is a *relative* path. Vendor it, submodule it, or make it a soft
       dependency.
+
+## 0e. Verification gaps found by auditing this session ⚠️ (2026-08-07)
+
+- [ ] **Port the dependency preflight to `dx8wasm/scripts/ci.sh`** (`HP-09`). The SDK has the same
+      gitignored `web-runtime/node_modules` and no check, so its CI dies with the identical
+      `ERR_MODULE_NOT_FOUND` naming an innocent file. This repo's `ci.sh` gained that preflight
+      hours earlier and the finding was never carried across.
+- [ ] **Four harnesses have still never run at all** — `mp-2p`, `mp-nav`, `scratch-capture`,
+      `video-test`. They are deliberately not in `ci.sh` (`GT-04`), but "not gated" was recorded as
+      the *reason*, not as evidence they work. Run each once by hand and record the result.
+- [ ] **Nothing was verified by a human.** Everything green tonight is machine-verified. Still
+      unanswered: T7's judgment questions (does the wizard read as trustworthy?), audio, a real
+      second player for multiplayer, and whether the game *feels* right at the new frame rate.
+- [x] ~~SDK rendering tests after the buffer change~~ — **done**: `dx8wasm/scripts/ci.sh` ALL GREEN,
+      24 pixel smokes + determinism stable across 3 runs (`70f71745`). Ran only *after* committing,
+      which is `GT-08`.
 
 ## 0d. Platform coverage — claimed, not measured ⚠️ (2026-08-07)
 
