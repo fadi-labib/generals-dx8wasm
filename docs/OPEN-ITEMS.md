@@ -713,6 +713,41 @@ path passes its headless test, so this is a "works in isolation, absent in the p
 than a broken decoder. Consequence for distribution: the BYO onboarding wizard does **not** offer
 cinematics ([`superpowers/specs/2026-08-06-byo-onboarding-wizard-design.md`](superpowers/specs/2026-08-06-byo-onboarding-wizard-design.md) D6).
 
+#### Turning the movies back on once it plays — the exact recipe (written 2026-08-07)
+
+Recorded now, while the reasons are fresh, so whoever fixes the decoder does not have to
+re-derive the design. **Players will not need to re-import everything**: the wizard's Manage screen
+already offers "Change what is installed", and `ingest()` already merges into an existing manifest
+rather than replacing it (the repair path uses exactly that). So this can be a later, additive step.
+
+- [ ] **Do NOT simply add the movie directories to `LOOSE_DATA_DIRS`** in `web/byo-assets.js`. That
+      list is copied **unconditionally, on every run including every repair** — which is correct for
+      Cursors/WaterPlane/Scripts at ~700 KB combined, and would drag **282 MB through every repair**
+      for movies. This is the trap; it looks like a one-line change and is not.
+- [ ] Make cinematics a **selectable group** instead, alongside `music` and `speech`
+      (`web/byo-groups.js`). Groups currently list `.big` archive names and movies are loose
+      directories, so `GROUPS` needs a `loose: [...]` field (or equivalent) and `archivesFor()` a
+      matching accessor.
+- [ ] Gate the copy on the selection in `ingest()`, and extend `opts.only` to understand loose
+      entries — today it filters archive **names** only, which is why an incremental "just add the
+      movies" cannot be expressed yet.
+- [ ] The size arithmetic is already done: `scanFolder()` counts `bikCount` / `bikBytes` today
+      precisely "so a later step can tell the player what was found". Wire those into the content
+      step's total.
+- [ ] **Flip the assertion.** `web-runtime/byo-ingest-test.mjs` currently asserts
+      `Data/Movies` is **not** imported. That check is the thing that will notice if this is
+      half-done, so change it deliberately rather than deleting it.
+- [ ] `scripts/pack-assets.sh` needs nothing — `MOVIES=1` already preloads `Data/Movies` and
+      `Data/English/Movies`.
+- [ ] Re-check the size claim in the wizard copy: with cinematics the "Full game" preset grows by
+      ~282 MB, and [`ASSET-COMPLETENESS.md`](ASSET-COMPLETENESS.md) plus the design's honesty rules
+      (D6) both need updating in the same commit.
+
+**Why it was cut rather than shipped with a warning:** the wizard's whole proposition is that the
+size it quotes can be trusted. An option costing 282 MB that does nothing makes every other number
+on that screen less believable, so the group was removed rather than footnoted. That reasoning
+expires the moment the videos play.
+
 ### Mobile / touch controls (part of task #26)
 - ✅ **Built** — `web/touch-controls.js`, a port of the device-tuned iOS/Android translator
   (`Generals-Android` fork: `SDL3GameEngine.cpp` + `docs/port/TOUCH_CONTROLS.md`). The engine

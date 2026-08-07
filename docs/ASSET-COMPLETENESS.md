@@ -69,8 +69,18 @@ a gate rather than a caveat: the point of showing the player a size number is th
 and *"2.65 GB, but 589 MB of it might not do anything"* spends that trust. `pack-assets.sh` keeps
 `MOVIES=1` for whoever debugs the cinematics path.
 
-**Unpark when cinematics play.** At that point the group goes back into the wizard and this line
-changes — that is the whole condition.
+**Unpark when cinematics play.** The exact recipe is written down —
+[`OPEN-ITEMS.md`](OPEN-ITEMS.md) → *"Cinematics do not reach the player"* → *"Turning the movies back
+on once it plays"*. Two things there are worth knowing before touching this:
+
+- **Players will not need to re-import everything.** Manage → "Change what is installed" exists, and
+  `ingest()` already merges into an existing manifest rather than replacing it (the repair path uses
+  exactly that). Cinematics can be added later as an additive step.
+- **Do NOT just add the movie directories to `LOOSE_DATA_DIRS`.** That list is copied
+  *unconditionally, on every run including every repair* — fine for the ~700 KB of
+  Cursors/WaterPlane/Scripts, catastrophic for 282 MB of video. Movies must be a **selectable
+  group**, which needs `GROUPS` to grow a `loose:` field since groups currently name `.big` archives
+  only. It looks like a one-line change and is not.
 
 **The root `.ico` files.** `Generals.ico` (4 MB) and `GeneralsZH.ico` (410 KB) are *not* read by the
 engine: the cursor loader only ever builds `Data/Cursors/*.ani` paths
