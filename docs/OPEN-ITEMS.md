@@ -170,8 +170,15 @@ staging vector, every Unlock, 60× a frame, with a STATIC hint on something rewr
 buffer before overwriting it. `Lock(off, size)` already knows the changed range and the code discards
 it.
 
-- [ ] **Fix `GLBuffer::Unlock`** — `glBufferSubData` over the locked range, a `DYNAMIC`/`STREAM`
-      usage hint, or orphan-then-write. Each changes buffer semantics enough to want its own change
+- [x] ~~usage hint~~ — **done** (`dx8wasm` `7755c29`): promote to `GL_DYNAMIC_DRAW` after the first
+      upload. **1.5× on ANGLE/Vulkan** (11.23 → 7.70 ms, 89 → 130 fps); nothing on NVIDIA GL, which
+      ignores the hint.
+- [x] ~~orphan-then-write~~ — **tried, reverted, worse** (726 µs vs 462 on GL; 31.8 → 20.5 fps).
+- [ ] **Honour the locked range** — `Lock(off, size)` receives it and `Unlock` discards it, uploading
+      the whole staging vector every time. Correct per the D3D8 contract, but a genuine behaviour
+      change rather than a hint, so run dx8wasm's pixel smokes against it.
+- [ ] **NVIDIA GL's 460 µs stall is still unexplained.** It ignores the usage hint and got worse with
+      orphaning, so it is not memory placement and not the discard signal. Each changes buffer semantics enough to want its own change
       with dx8wasm's pixel smokes run against it. **This is worth more than the browser flag:**
       `--use-angle=vulkan` rescues NVIDIA only, this is the cost every vendor pays — including the
       Mesa machines that were already "fast".

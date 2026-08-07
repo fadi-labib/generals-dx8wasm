@@ -433,6 +433,37 @@ usage hint; or orphan-then-write.
 the cost *every* vendor pays — including the Mesa machines that were already "fast" and are still
 spending 70% of their frame here.
 
+### The fix, measured (`AB-07`)
+
+`GLBuffer::Unlock` now promotes a buffer to `GL_DYNAMIC_DRAW` after its first upload — a buffer
+unlocked more than once is being rewritten, whatever it was created as. **The uploaded bytes are
+identical**; only the hint changes, which is why it was tried first.
+
+| | per buffer upload | `frame.client` | fps |
+|---|---|---|---|
+| ANGLE=**vulkan** before | 131 µs | 11.23 ms | 89 |
+| ANGLE=**vulkan** after | **77 µs** | **7.70 ms** | **130** |
+| ANGLE=opengl before | 461 µs | 31.51 ms | 31.7 |
+| ANGLE=opengl after | 459 µs | 31.40 ms | 31.8 |
+
+**1.5× on Vulkan. Nothing on NVIDIA's GL driver**, which ignores the hint — so its 460 µs stall is
+not about memory placement and remains unexplained.
+
+**Also tried, and reverted: explicit orphaning.** `glBufferData(size, NULL, hint)` then
+`glBufferSubData` is the textbook fix for precisely this stall. It made things **worse** — 726 µs per
+upload on GL (from 462; frame 31.6 → 48.7 ms, 20.5 fps) and slightly worse on Vulkan (77 → 82 µs).
+Two calls plus a discard signal cost more than the single respecify ANGLE already lowers to whatever
+it prefers. Recorded at the call site as well as here, so the next person does not re-derive it from
+first principles and re-land it.
+
+**AB-07. The textbook fix can be the wrong fix, and only measurement tells you which.** The hint was
+the timid change and won 1.5×; orphaning was the "correct" one and lost 1.5×. Neither could have been
+predicted from the GL specification — both depend on what ANGLE and a specific driver do underneath.
+
+Still open: honouring the **locked range**. `Lock(off, size)` receives it and the code discards it.
+That one stops uploading bytes outside the lock — correct per the D3D8 contract, but a genuine
+behaviour change rather than a hint, so it wants dx8wasm's pixel smokes run against it.
+
 ### The scoreboard of dead hypotheses
 
 Each was plausible, each explained the symptoms, each was killed by a measurement rather than an
@@ -459,5 +490,6 @@ thing that separated them was instrumentation.
 | **AB-02** | The WebGL renderer string names the **backend API**, not only the GPU. `ANGLE (…, OpenGL 4.5.0)` is a finding, not a reassurance. |
 | **AB-03** | A performance comparison is only valid if both sides carry the same content. `pack-assets.sh` defaults to a menu-only bundle and briefly "proved" the wrong conclusion. |
 | **AB-04** | On Linux, per-draw-call driver cost can matter more than the GPU. An integrated AMD part on Mesa beat an RTX 4080 on NVIDIA GL by 2×. |
+| **AB-07** | The textbook fix can be the wrong fix. Promoting the usage hint won 1.5× on Vulkan; textbook orphaning (`glBufferData(NULL)` + `SubData`) *lost* 1.5× on OpenGL. Neither was predictable from the spec — both depend on the driver underneath. |
 | **AB-06** | It was `GLBuffer::Unlock` re-uploading the whole staging vector with a `STATIC_DRAW` hint, 60×/frame at 461 µs — a pipeline stall, 88% of the frame. Fixing it helps every vendor; the browser flag helps only NVIDIA. |
 | **AB-05** | A mechanism that explains every symptom can still be false. Draw calls were 264/frame and 0.79 ms — under 3% — and Vulkan issued *more* of them while running twice as fast. Instrument before optimising; the negative result killed three plans in one rebuild. |
