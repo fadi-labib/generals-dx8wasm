@@ -51,7 +51,13 @@ handicapped instance (`GX_CHROME_FLAGS` can now throttle one side cleanly) and c
 Unchanged from the last plan, still true:
 - **A second GPU vendor** for the banner rule (§0g) — the one reason the banner survives.
 - **One capture on Windows, one on Android** (§0d) — both platform claims are still predictions.
-- **The judgment questions** — audio, a real second player, whether the game *feels* right.
+- **The judgment questions** — audio in a live tab, and whether the game *feels* right at the new
+  frame rate.
+- **A real second player is NOT verified** — and this is a verification gap, not a judgment
+  question (corrected 2026-08-08, user). Every piece of multiplayer evidence is machine-driven
+  headless instances on ONE machine (`mp-lobby-n`). No match with a second human on a second
+  machine over a real network has ever been run. [`MANUAL-TESTS.md`](MANUAL-TESTS.md) — start
+  with the secure-context trap.
 
 ## The habit worth keeping from 2026-08-08
 
