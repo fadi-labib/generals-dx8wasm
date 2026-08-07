@@ -1,6 +1,14 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 # Next session plan — after the 2026-08-06/07 performance + verification session
 
+> **The ORDERING below is superseded by**
+> [`superpowers/specs/2026-08-07-buffer-upload-investigation-design.md`](superpowers/specs/2026-08-07-buffer-upload-investigation-design.md),
+> which re-ranks by impact and inserts a measurement step ahead of every hypothesis. The two biggest
+> changes: **items 3 and 4 swap** (instrument the buffer uploads *before* changing `Unlock`, because
+> the fix rests on an untested assumption the investigation exists to test), and the dependency
+> preflight moves first because the risk gate for item 3 depends on it. The reasoning in *this* file
+> is kept as the record of what was believed on 2026-08-07.
+
 **Read first:** [`LESSONS-2026-08-06.md`](LESSONS-2026-08-06.md) (31 findings, indexed) and
 [`OPEN-ITEMS.md`](OPEN-ITEMS.md) §0b/§0d/§0e, which are the authority. This file is only the
 *ordering* — what to pick up, in what sequence, and why that sequence.
