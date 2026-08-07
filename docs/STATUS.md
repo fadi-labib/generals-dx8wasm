@@ -114,9 +114,12 @@ backend and runs a real, playable build.
   (`IM-15`).
 
   **The cap is the browser's rAF cadence, not the engine's own limiter** — removing it
-  (`--disable-gpu-vsync --disable-frame-rate-limit`) gives **88 fps median**. Both mechanisms
+  (`--disable-gpu-vsync --disable-frame-rate-limit`) raises the rate. Both mechanisms
   predicted exactly 60 (`emscripten_set_main_loop(…, 0, …)`, and `m_framesPerSecondLimit = 60` with
   `FramePacer::update()`), which is why it was measured rather than read (`AB-23`).
+  ⚠️ The uncapped *number* moved between sessions: **88 fps on 2026-08-07, 199–202 fps on
+  2026-08-08** on the same machine and scene; the 08-07 rig was unrecorded and Chrome updated in
+  between (`AB-30`, `IM-19`). The 08-08 runs are the reproducible ones.
 
   **Validated against a real battle, not just the menu** (`-stress`, up to 400 units in combat, 271
   windows): fps **min 57 / median 61, zero windows below 55**; `frame.client` **3.766 ms of a 16.67 ms
@@ -125,12 +128,18 @@ backend and runs a real, playable build.
   (`AB-28`). Surprise: **a 400-unit battle costs LESS per client frame than the main menu** — the
   shell map is a full 3D scene, a battle view is mostly terrain (`AB-29`).
 
-  **The port is not limited by engine CPU work at all.** Even uncapped, client + logic + present is
-  **3.81 ms of an 11.36 ms frame (33.5%)**; two thirds is outside the engine — GPU execution,
-  compositing, rAF scheduling, none of it yet separated (`AB-24`). Consequence: **breaking down the
-  remaining scene work is worth 0% at 60 Hz and ~21% uncapped as a hard ceiling, and is marked
-  do-not-start** (`IM-16`). The only performance question left is what that 7.56 ms is.
-  Full evidence: **[RESULTS-2026-08-07-client-frame-phases.md](RESULTS-2026-08-07-client-frame-phases.md)**.
+  **The port is not GPU-bound — measured on the GPU itself (2026-08-08).** The `gl.gpu_ms` timer
+  gauge (`EXT_disjoint_timer_query_webgl2`) puts GPU execution at **2.0 ms of a ~5.0 ms uncapped
+  frame at 21–46% utilization**. Engine CPU is **67%** of the uncapped frame (client 2.87 + logic
+  0.45 + present 0.03 of 5.03 ms) — the *inverse* of `AB-24`'s 33.5%, whose 7.56 ms out-of-engine
+  gap and 120 fps ceiling were derived from the unreproducible 88 and are dead (`AB-31`, `AB-30`).
+  The out-of-engine residual is ~1.7 ms of browser scheduling/compositing. Capped, the same scene
+  costs 8.67 ms of GPU time — idle-clock inflation, 4×, compare like-for-like rates only
+  (`AB-32`). Consequence: **the scene-work breakdown stays do-not-start at 60 Hz** (`IM-16`), and
+  becomes the *first* item only if a high-refresh target ever exists. **No open performance
+  question remains on this rig.**
+  Full evidence: **[RESULTS-2026-08-08-gpu-frame-time.md](RESULTS-2026-08-08-gpu-frame-time.md)**,
+  building on **[RESULTS-2026-08-07-client-frame-phases.md](RESULTS-2026-08-07-client-frame-phases.md)**.
   ⚠️ **What none of this establishes** — including two claims from that session that did not hold up:
   **[VERIFICATION-GAPS-2026-08-07.md](VERIFICATION-GAPS-2026-08-07.md)**.
 

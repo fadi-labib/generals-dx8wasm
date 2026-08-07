@@ -234,23 +234,18 @@ because the first failure masks the second.
 
 Remaining items below are what the completed run leaves open, not what blocks it.
 
-- [ ] **QUARANTINED 2026-08-07 — `options-roundtrip-test`'s check-box assertion is a REGRESSION.**
-      It passed on 2026-07-31 (`UseAlternateMouse no->yes`, native input — see
-      [INPUT-WALL-wasm.md](INPUT-WALL-wasm.md) "RESOLVED 2026-07-31: the cause was the event TYPE").
-      **Coordinate drift is ruled out:** the centre derived from the game's own layout
-      (`OptionsMenu.wnd:CheckAlternateMouse`, rect 160,302 → 352,326 @ 800×600 = **(410,373)** on a
-      1280×713 canvas) fails identically to the hardcoded (266,372). So it is the other branch —
-      check-box gadgets stopped receiving synthetic clicks while push buttons still work, which is
-      how this class hides: push buttons latch on DOWN.
-      **Severity is LOWER than it first looked, and this correction matters.** `touch-gadget-test`
-      gates the *same* check box via a touch tap and **passes** in the same run. So the gadget works
-      and real players — real mouse, real pointer events — are almost certainly unaffected. What
-      regressed is the harness's native-CDP mouse path, not the game.
-      The assertion now prints a loud `KNOWN REGRESSION` banner instead of failing, so the nine
-      gates behind it can run. **`GX_REQUIRE_CHECKBOX=1` restores it** — that flag going green is
-      the definition of fixed, and the quarantine block should be deleted then.
-      Next step when picked up: `TOGGLE_VIA=pointerevent` isolates native-CDP dispatch from in-page
-      dispatch, then bisect `scripts/cdp-input.mjs` and the engine against 2026-07-31.
+- [x] ~~**QUARANTINED 2026-08-07 — `options-roundtrip-test`'s check-box assertion is a
+      REGRESSION.**~~ — **UN-QUARANTINED 2026-08-08.** The assertion passed **4/4 consecutive
+      runs** (one unflagged, three with `GX_REQUIRE_CHECKBOX=1` — the quarantine's own restore
+      condition), so per its instruction the block deleted itself and the assertion is
+      unconditional again. **The 08-07 failure's root cause was never established** — the defect
+      stopped reproducing before it could be bisected. On record: the failures happened
+      mid-CI_HEAVY under GPU contention with an unrecorded Chrome version; the same day boundary
+      saw the uncapped-fps shift (88 → ~200,
+      [RESULTS-2026-08-08-gpu-frame-time.md](RESULTS-2026-08-08-gpu-frame-time.md)); Chrome is
+      151.0.7922.75 today. Both anomalies point at the browser changing underneath the project,
+      neither is proven (`IM-19`). If it fails again, the assertion message says to record
+      `google-chrome --version` first. The `TOGGLE_VIA` A/B rig remains in the gate.
 - [x] ~~Nine gates after it have never executed~~ — **all pass**.
 - [x] ~~Six harnesses unproven~~ — `mp-lobby-n` and `replay-determinism-test` now pass in CI. The
       other four (`mp-2p`, `mp-nav`, `scratch-capture`, `video-test`) are ungated by decision and
@@ -292,10 +287,12 @@ Remaining items below are what the completed run leaves open, not what blocks it
         and 8088 came back **empty** (`GT-21`). **Not evidence multiplayer is broken** —
         `mp-lobby-n.mjs` asserts that chain and is gated under `CI_HEAVY`.
       - `mp-nav`: reports the MP overlay and gxNet objects exist, then stops. That is all it claims.
-- [ ] **Decide what to do with the three viewers** (2026-08-07). They are now labelled, but
-      `mp-2p`'s navigation is stale and misleading. Options: fix its menu walk, delete it as
-      superseded by `mp-lobby-n`, or keep it purely as a screenshot tool with the stage names
-      corrected. Cheapest honest option is probably renaming its outputs to match what it reaches.
+- [x] ~~**Decide what to do with the three viewers**~~ — **DECIDED 2026-08-08: `mp-2p` deleted,
+      the other two stay.** The deciding fact: `mp-lobby-n` already screenshots every stage it
+      *asserts* (i0-hosted, i*-joined, i0-lobby-full), so `mp-2p` had no unique capability — even
+      renamed, it would be a worse screenshot tool than the gated harness. `MULTIPLAYER.md` no
+      longer cites it as the verifier. `video-test` stays (it documents the real ungated
+      cinematics defect, `GT-22`) and `mp-nav` stays (trivial, honestly labelled).
 - [x] ~~`scratch-capture`'s own defects~~ — **FIXED 2026-08-07** (`HP-10`, `HP-11`, and two more
       found while fixing them). It now preflights the build directory and names `GX_BUILD_DIR` with a
       copy-paste command listing the trees that *do* exist; polls for server readiness instead of
@@ -347,25 +344,26 @@ Remaining items below are what the completed run leaves open, not what blocks it
       peak `frame.client` 3.766 ms of a 16.67 ms budget — so the demotion is not a menu artifact
       (`AB-28`). Revisit only for a specific weaker target — mobile, integrated GPU, high-refresh
       display — and bound the payoff first.
-- [ ] **What is the 7.56 ms outside the engine? The only performance question left** ⚠️
-      (2026-08-07). Two thirds of every uncapped frame is not engine code. Candidates, **none
-      tested**: GPU execution of already-issued commands, canvas compositing, rAF scheduling. The
-      CPU-side `gl.*` gauges time the API *call*, not the GPU work it queues, so that work lands here.
-      Now also known: a 400-unit battle uses only **23% of the frame budget**, so whatever this is,
-      it is not engine scene load.
-      This would mean the port is **GPU-bound uncapped**, in tension with the 2026-08-06 observation
-      that the 4080 idled at P8/210 MHz — measured when the CPU was the bottleneck, so not a
-      contradiction but not evidence either. A GPU timer query
-      (`EXT_disjoint_timer_query_webgl2`) would separate execution from compositing; **check it is
-      available before designing around it**, the way `glMapBufferRange` was (`AB-18`).
-- [ ] **No gated test covers the buffer-upload *instrument*** (2026-08-07). The
-      Stage A gauges were validated *in situ* — 93% of uploads carried a lock flag, which cannot
-      happen if the flags plumbing is broken; `buf_lock_oob`/`buf_unlock_unmatched` both 0; and
-      `gl.buf_waste_ratio` landing on **exactly** 1.000 after the fix. That is strong evidence but
-      it is not a test, and nothing in `ci.sh` would catch a regression in either. The planned
-      synthetic smoke — `Lock(0,0)` → ratio 1.0, `Lock(0,n/2)` → ratio 2.0, an oracle the wrong
-      state cannot produce — was **not written**. It is also the natural place to cover the
-      `glBufferSubData` path the 24 pixel smokes miss, since they lock whole buffers.
+- [x] ~~**What is the 7.56 ms outside the engine? The only performance question left**~~ —
+      **CLOSED 2026-08-08, by falsifying its premise.** The GPU timer instrument was built
+      (`gl.gpu_ms` via `EXT_disjoint_timer_query_webgl2`, probed available+functional first,
+      `dx8wasm` `728ee05`) and its first captures showed the 7.56 ms does not exist on this rig:
+      **uncapped runs at 199–202 fps, not 88** — the out-of-engine gap is ~1.7 ms, engine CPU is
+      **67%** of the uncapped frame (the inverse of `AB-24`'s 33.5%), and the port is **not
+      GPU-bound** (GPU execution 2.0 ms of a 5.0 ms frame at 21–46% utilization). The capped run's
+      8.67 ms of GPU time vs 2.02 uncapped is idle-clock inflation (`AB-32`) and resolves the P8
+      tension in the other direction. Yesterday's 88 fps does not reproduce and its rig was never
+      recorded; Chrome updated to 151.0.7922.75 in between — correlation, not proven cause
+      (`IM-19`). [RESULTS-2026-08-08-gpu-frame-time.md](RESULTS-2026-08-08-gpu-frame-time.md).
+- [x] ~~**No gated test covers the buffer-upload *instrument***~~ — **CLOSED 2026-08-08**
+      (`dx8wasm` `ebbeb69`). `runtime/test/buffer_gauge_smoke.cpp` drains a real once-per-second
+      emission in-process and asserts two exact values: a correct whole+sub-range window reads
+      `gl.buf_waste_ratio` exactly **1.0**, and a fresh buffer whose *first* lock is a sub-range
+      reads exactly **2.0** — pinned by the first-upload-is-whole-buffer correctness rule
+      (`AB-13`), so the "gauge can report waste" half cannot rot into vacuity. **Mutation-tested**
+      (`GT-13`): forcing whole-buffer respecification fails it at exactly 4/3 while
+      `buffer_range_smoke` stays green — pixel-identical output is why the pixel smoke could never
+      gate this. Gated via `phase2.gpu.test.mjs` in `dx8wasm/scripts/ci.sh`.
 - [ ] **Nothing was verified by a human.** Everything green tonight is machine-verified. Still
       unanswered: T7's judgment questions (does the wizard read as trustworthy?), audio, a real
       second player for multiplayer, and whether the game *feels* right at the new frame rate.
