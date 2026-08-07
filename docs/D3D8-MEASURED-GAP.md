@@ -8,7 +8,7 @@ exercises. `web-runtime/coverage-dump-test.mjs` boots three scenarios, reads the
 token the SDK does not implement that the game actually asked for, with an occurrence
 count. Re-run it to regenerate this file — it is not a one-shot transcript.
 
-Generated 2026-08-07T20:23:52.711Z. Live-captured this pass: menu. Not measured at all: skirmish, campaign (see the run's own report for why).
+Generated 2026-08-07T22:35:06.351Z. Live-captured this pass: menu. Not measured at all: skirmish, campaign (see the run's own report for why).
 
 Each scenario section below is either a fresh capture from this run, or explicitly marked as
 reused from an earlier one, carrying that capture's own timestamp and a provenance note saying
@@ -107,7 +107,7 @@ _Every unhandled token measured this pass has a name in `d3d8.h`._
 
 ## Scenario 1: shell menu (2D/UI path)
 
-records=17928, seq 0..17926 (contiguous: true), malformed=0, distinct unhandled tokens=0
+records=17721, seq 0..17719 (contiguous: true), malformed=0, distinct unhandled tokens=0
 
 _No unhandled D3D8 tokens were recorded in this scenario._ (This is a legitimate result, not a failure, provided the spine-alive checks above passed for this run.)
 
