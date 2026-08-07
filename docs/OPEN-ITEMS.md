@@ -124,7 +124,22 @@ six hours the one time nobody did, so close items in the same commit that fixes 
 
 ---
 
-## 0b. Frame cost: where the other 97% goes — open ⚠️ (2026-08-06)
+## 0b. Frame cost: where the other 97% goes — **CLOSED 2026-08-07** ✅
+
+> **Resolved.** `Unlock` now honours the locked range (`dx8wasm` `a17be3e`):
+> `gl.buf_upload_ms` **22.75 → 0.375 ms** on ANGLE/OpenGL (−98.4%) and **5.25 → 0.379 ms** on
+> ANGLE/Vulkan (−92.8%); bytes/frame 49.8 MB → 2.0 MB; menu FPS 37 → 58 on the slow backend.
+> Measured *before* it was acted on, against a decision rule fixed in advance — see
+> [RESULTS-2026-08-07-buffer-upload-ranges.md](RESULTS-2026-08-07-buffer-upload-ranges.md).
+> `gl.buf_waste_ratio` now sits at 1.0 in every capture and is a standing regression detector.
+>
+> **Still open from this section:** no frame-matched pixel proof covers the new sub-range path (the
+> pixel smokes lock whole buffers; the shell map animates so no two in-game captures share a
+> camera), and `gl.draw_ms` roughly doubled on both backends for reasons not yet measured. Both are
+> recorded in the results doc.
+
+### Original entry (2026-08-06), kept as the record of what was believed
+
 
 Chrome's ANGLE backend is worth **2.3×** on this port (30 → 71 FPS; `--use-angle=vulkan`), and the
 game now detects and warns about the slow one (`web/gl-backend.js`). Full measurement, and the eight
@@ -258,13 +273,23 @@ Remaining items below are what the completed run leaves open, not what blocks it
       missing water textures while BYO had them — the cursors defect in mirror image, found only
       because someone asked "is anything else missed, like the cursors were?".
 
-- [ ] **Port the dependency preflight to `dx8wasm/scripts/ci.sh`** (`HP-09`). The SDK has the same
-      gitignored `web-runtime/node_modules` and no check, so its CI dies with the identical
-      `ERR_MODULE_NOT_FOUND` naming an innocent file. This repo's `ci.sh` gained that preflight
-      hours earlier and the finding was never carried across.
-- [ ] **Four harnesses have still never run at all** — `mp-2p`, `mp-nav`, `scratch-capture`,
-      `video-test`. They are deliberately not in `ci.sh` (`GT-04`), but "not gated" was recorded as
-      the *reason*, not as evidence they work. Run each once by hand and record the result.
+- [x] ~~**Port the dependency preflight to `dx8wasm/scripts/ci.sh`**~~ (`HP-09`) — **done
+      2026-08-07** (`dx8wasm` `ba57dce`). Verified in both directions: with
+      `node_modules/playwright` moved aside the run stops at the new gate with the install command,
+      and with it present the full run is ALL GREEN. The failure it prevents was confirmed exactly
+      as predicted — `npm test` runs `gaxd.test.mjs` first, which imports only node built-ins and so
+      *passes* with nothing installed, surfacing the error one file later at
+      `loader.browser.test.mjs`.
+- [ ] **Three harnesses have still never run at all** — `mp-2p`, `mp-nav`, `video-test`. They are
+      deliberately not in `ci.sh` (`GT-04`), but "not gated" was recorded as the *reason*, not as
+      evidence they work. Run each once by hand and record the result.
+- [x] ~~`scratch-capture` never run~~ — **run 2026-08-07, and it works** — but **only with
+      `GX_BUILD_DIR` set**. Its usage comment says `node scratch-capture.mjs`; with the default it
+      dies `build not found`, because `serve-game.mjs` defaults to `build/wasm-engine` while the
+      Release tree is `build/wasm-engine-release`. It also writes its full console log to a
+      hardcoded `/tmp/gx-console.log` while stdout carries only the last 40 "interesting" lines,
+      which silently truncates any telemetry analysis done from stdout. It was the measurement rig
+      for the whole buffer investigation.
 - [ ] **Nothing was verified by a human.** Everything green tonight is machine-verified. Still
       unanswered: T7's judgment questions (does the wizard read as trustworthy?), audio, a real
       second player for multiplayer, and whether the game *feels* right at the new frame rate.
