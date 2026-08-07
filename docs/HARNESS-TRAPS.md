@@ -58,6 +58,17 @@ can. Four rules, earned during the buffer-upload investigation
 - **The instrument tells you which binary you measured** (`IM-09`). A capture came back carrying the
   *old* gauge names, which is how a `git stash pop` without a rebuild was caught before its numbers
   were published as an "after". Artifacts do not follow source (`HP-12`).
+- **Give a breakdown a SIGNED completeness check, and emit the denominator** (`IM-11`, `IM-12`). A
+  phase breakdown of `GameClient::update()` emitted `accounted_ms` next to the phases, so
+  `frame.client − accounted` is what is still un-timed. The residual came out **negative** — which is
+  impossible, and therefore reported a bug in the instrument (the intro early return was counted by
+  the span but not by the gauges) rather than a fact about the frame. An unsigned residual would have
+  shown a plausible ~94% and been believed. Count from a **destructor** so every exit path counts
+  (`IM-13`), and emit the divisor: an average whose denominator is invisible cannot be checked.
+- **Do not compare a median against a mean** (`IM-14`), and **re-derive a ratio after the thing under
+  it changes** (`IM-15`). `1000/frame.client` was read as fps: ~right while buffer uploads made
+  `frame.client` ~84% of the wall-clock frame, and **3× wrong** once a fix made it 29%. The published
+  figure said 184 fps; the game's own on-screen counter said 58, and had been right all along.
 
 ### Two ways a pixel comparison lied (2026-08-07)
 

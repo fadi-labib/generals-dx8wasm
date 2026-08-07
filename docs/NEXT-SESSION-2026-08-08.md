@@ -11,7 +11,7 @@ it nearly let through a fix that would have been worthless (`IM-04`).
 
 ## Where things were left
 
-- **`frame.client` 24.96 → 5.43 ms on ANGLE/OpenGL (40 → 184 fps)**, 8.69 → 5.74 on Vulkan
+- **`frame.client` 24.96 → 5.43 ms on ANGLE/OpenGL (33.8 → 59.3 fps, vsync-capped)**, 8.69 → 5.74 on Vulkan
   (`dx8wasm` `a17be3e`). The two ANGLE backends converged to within 6%; `AB-04` largely dissolved.
 - **About a third of that saving relocated into draws** rather than vanishing (`AB-14`), and the
   remainder is not recoverable in a browser (`AB-18`).
@@ -23,7 +23,9 @@ it nearly let through a fix that would have been worthless (`IM-04`).
 1. ✅ Cover the sub-range upload path — `buffer_range_smoke`, mutation-tested, gated.
 2. ✅ Correct `web/gl-backend.js` — multiplier removed, and a gate stops it returning (`GT-15`).
 3. ✅ Explain the `gl.draw_ms` doubling — per-draw sync cost, not scene volume.
-4. ✅ Re-measure the frame — and it produced the new headline question, item 2 below.
+4. ✅ Re-measure the frame — and it produced the new headline question, since answered.
+5. ✅ Instrument the unaccounted 45% — it is all inside `TheDisplay->DRAW()`; 99.7% accounted.
+6. ✅ Corrected a published fps figure: the port is vsync-capped at ~60, not 184 (`IM-15`).
 
 ## Setup, once per checkout
 
@@ -63,21 +65,31 @@ frames — `replay.crc_compared` is the honest oracle, and `ReplaySimulation.cpp
 
 This also unlocks every future rendering change, which currently has the same problem.
 
-### 2. Instrument the ~45% of the frame nobody can see
-The new headline question, and it exists *because* of the last one: `frame.client` is 5.43 ms while
-every timed GL call sums to 2.88 ms. The remaining ~2.5 ms is engine CPU work outside any GL
-call — scene traversal, culling, render-list building. It was always there; removing the dominant
-term merely made it visible.
+### 2. Confirm the 60 fps cap outside a headless capture ⚠️
+`AB-22`: the port renders 4.85 ms of client work into a 16.7 ms budget and then waits — **it is
+vsync-limited, not CPU-limited**. If that holds in a real browser, then item 2 *does not raise the
+frame rate on this hardware* and is only worth doing for weak GPUs, mobile and high-refresh displays.
+Headless Chrome's rAF cadence may not match a normal window.
 
-**Instrument before hypothesising.** The accounted/unaccounted split is the measurement, and the
-first instrument should be the cheapest one that can *kill* candidate explanations, not one that
-confirms a favourite. There is no shortlist worth writing down yet — that is the point.
+**This is a ~10-minute check that decides whether the next several hours are worth spending**, which
+is why it sits above the work it gates.
 
-**Do NOT start batching or a WebGPU backend** — draws are ~37% of a 5.43 ms frame and dominated by
-driver sync that neither addresses; both carry an explicit do-not-start (`AB-05`, §0b, SDK roadmap
-Phase 5).
+### 3. Break down the 2.42 ms of scene work inside `TheDisplay->DRAW()`
+The ~45% is no longer unaccounted — it was instrumented (`0bc86c21a`) and the answer is that **it is
+all in one place**: `TheDisplay->DRAW()` is 96.6% of `frame.client`, and inside it the split is
+2.27 ms of GL calls against **2.42 ms of non-GL scene work**. Everything else in the client frame
+sums to under 3.4%.
 
-### 3. Re-test the backend claim on a second vendor and in a skirmish
+That 2.42 ms — W3D traversal, culling, sorting, render-list building — is now the **largest single
+unexplained cost in the frame** and has no breakdown. Same rule as last time: the cheapest instrument
+that can *kill* a candidate, and the numeric bar written down first.
+
+**Item 2 above decides whether this is worth doing at all — do it first.**
+
+**Do NOT start batching or a WebGPU backend** — both carry an explicit do-not-start (`AB-05`, §0b,
+SDK roadmap Phase 5).
+
+### 4. Re-test the backend claim on a second vendor and in a skirmish
 The banner is no longer *wrong*, but the vendor rule (`r.slow` for NVIDIA-on-OpenGL) rests on a
 finding whose cause has been removed. The convergence measured this session is **NVIDIA-only and
 menu-only**; `AB-04`'s original 2.3× was a **live skirmish**. An integrated AMD/Mesa machine beat the
@@ -86,25 +98,25 @@ menu-only**; `AB-04`'s original 2.3× was a **live skirmish**. An integrated AMD
 If the gap is gone in a skirmish on two vendors, delete the banner and the `slow` classification with
 it.
 
-### 4. Run the three harnesses that have still never executed
+### 5. Run the three harnesses that have still never executed
 `mp-2p`, `mp-nav`, `video-test`. Ungated by decision (`GT-04`), but "not gated" was recorded as the
 *reason*, not as evidence they work. `scratch-capture` — the fourth — ran on 2026-08-07 and works,
 but only with `GX_BUILD_DIR`; expect the others to have similar undocumented preconditions.
 
-### 5. Fix `scratch-capture`'s own defects (`HP-10`, `HP-11`)
+### 6. Fix `scratch-capture`'s own defects (`HP-10`, `HP-11`)
 Its usage comment omits `GX_BUILD_DIR`, and its full console log goes to a hardcoded
 `/tmp/gx-console.log` while stdout carries only `interesting.slice(-40)` — which silently truncated a
 telemetry analysis to 3 windows out of 65. Ten-minute fixes in what is now the project's main
 measurement rig.
 
-### 6. Gate the buffer instrument itself
+### 7. Gate the buffer instrument itself
 `buffer_range_smoke` covers the upload *path*; nothing covers the *gauges*. The planned synthetic
 oracle — `Lock(0,0)` → `gl.buf_waste_ratio == 1.0`, `Lock(0, n/2)` → `2.0` — is still unwritten.
 Note the obstacle honestly: those gauges emit **once per second from `Present`**, so a one-frame
 smoke would assert across an emission that never happened. It needs either a multi-second harness or
 a test hook that drains the accumulators directly.
 
-### 7. Un-quarantine the Options check box
+### 8. Un-quarantine the Options check box
 Low severity — `touch-gadget-test` gates the same gadget via a touch tap and passes. **Instrument
 first:** `TOGGLE_VIA=pointerevent` isolates native-CDP dispatch from in-page dispatch and says *which
 side* regressed, before bisecting two repos against 2026-07-31. `GX_REQUIRE_CHECKBOX=1` going green
@@ -116,7 +128,7 @@ is the definition of fixed, and the quarantine block says to delete itself then.
   [`RESULTS-2026-08-07-frame-cost-and-platforms.md`](RESULTS-2026-08-07-frame-cost-and-platforms.md)
   are predictions, explicitly unmeasured — and the Android one predicted the buffer work would matter
   *more* there, which is now testable and much more interesting.
-- **A second GPU vendor** for item 3.
+- **A second GPU vendor** for item 4.
 - **The judgment questions.** Everything green is machine-verified. Audio, a real second player, T7's
   trustworthiness items, and whether the game *feels* right at the new frame rate.
 

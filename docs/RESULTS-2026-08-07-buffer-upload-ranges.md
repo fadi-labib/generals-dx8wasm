@@ -77,7 +77,8 @@ GPU instead of the zeros the staging vector holds.
 
 | metric | ANGLE/GL before | ANGLE/GL after | ANGLE/Vulkan before | ANGLE/Vulkan after |
 |---|---|---|---|---|
-| **`frame.client` median** | **24.96 ms (40 fps)** | **5.43 ms (184 fps)** | **8.69 ms (115 fps)** | **5.74 ms (174 fps)** |
+| **`frame.client` median** | **24.96 ms** | **5.43 ms** | **8.69 ms** | **5.74 ms** |
+| **frames/sec (measured)** | **33.8** | **59.3** (60 cap) | — | — |
 | `gl.buf_upload_ms` | 22.749 | **0.375** (−98.4%) | 5.247 | **0.379** (−92.8%) |
 | `gl.buf_uploads` | 73.1 | 75.9 | 73.5 | 75.1 |
 | bytes/frame | 49.8 MB | **2.0 MB** (−96%) | — | — |

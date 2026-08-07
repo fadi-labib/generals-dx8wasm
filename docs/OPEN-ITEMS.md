@@ -297,11 +297,21 @@ Remaining items below are what the completed run leaves open, not what blocks it
 - [ ] **Still no frame-matched *in-game* pixel proof** (2026-08-07). The smoke covers the mechanism
       on a synthetic scene; it does not prove the *game* renders identically. Needs a deterministic
       capture — replay-driven, or the shell map animation pinned (`GT-10`).
-- [ ] **~45% of the frame is unaccounted for** (2026-08-07). `frame.client` 5.43 ms against a
-      measured GL subtotal of 2.88 ms. Engine CPU work outside any timed GL call — scene traversal,
-      culling, render-list building. It was always there; removing the dominant term made it visible.
-      **Needs its own instrument before anyone reasons about it.** This is where the next performance
-      question lives.
+- [x] ~~**~45% of the frame is unaccounted for**~~ — **instrumented and answered 2026-08-07**
+      (engine `0bc86c21a`). Eleven per-second phase gauges around `GameClient::update()`; **99.7%
+      accounted, residual +0.3%**. It was never spread across the client frame: **`TheDisplay->DRAW()`
+      is 96.6% of `frame.client`** and everything else sums to under 3.4%. Inside that phase, GL calls
+      are 2.27 ms and **non-GL scene work is 2.42 ms** (`AB-20`, `AB-21`).
+      [RESULTS-2026-08-07-client-frame-phases.md](RESULTS-2026-08-07-client-frame-phases.md).
+- [ ] **The 2.42 ms of scene work inside `TheDisplay->DRAW()` has no breakdown** (2026-08-07). W3D
+      traversal, culling, sorting, render-list building are one undivided phase. **This is now the
+      largest single unexplained cost in the frame** and is the next layer to instrument — cheapest
+      instrument that can kill a candidate first (`IM-02`).
+- [ ] **The 60 fps cap is unconfirmed outside a headless capture** (2026-08-07). `AB-22` says the port
+      is vsync-limited — 4.85 ms of client work in a 16.7 ms budget — which if true means client-frame
+      optimisation no longer raises frame rate on this hardware. Headless Chrome's rAF cadence may not
+      match a real window. **Confirm in a normal browser before treating it as settled**, because it
+      changes what performance work is worth doing at all.
 - [ ] **No gated test covers the buffer-upload *instrument*** (2026-08-07). The
       Stage A gauges were validated *in situ* — 93% of uploads carried a lock flag, which cannot
       happen if the flags plumbing is broken; `buf_lock_oob`/`buf_unlock_unmatched` both 0; and
