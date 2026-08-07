@@ -198,11 +198,26 @@ it.
       draws are 1.9% of the frame (`AB-05`), and the cost is a per-upload stall that neither
       addresses. `dx8wasm`'s ROADMAP Phase 5 carries the same precondition.
 
-## 0c. `CI_HEAVY=1` — reached the capture gates for the first time, still red ⚠️ (2026-08-07)
+## 0c. `CI_HEAVY=1` — **completed end to end for the first time** ✅ (2026-08-07)
 
-Everything it needs finally exists on one machine (Release engine, full 22-archive 1.92 GB bundle,
-RTX 4080, retail folder). Two prior blockers are fixed — the `curl` squatter guard and 15 harnesses
-that could not start (`HP-05`). It now gets past the engine build and into the gates.
+**`ALL GREEN`, 381 checks, every gate** — on an RTX 4080 + i9-14900K with the full 22-archive
+1.92 GB bundle and the retail folder. It had never run to completion before.
+
+| | |
+|---|---|
+| `replay-determinism` | **0 mismatches over 3798 logic frames**, 7 real CRC comparisons, contiguous seq, no `tel.dropped` |
+| `audio-decode` | **ran rather than skipping** — `maxRms=0.41851`, 63 of 64 sources non-silent |
+| `opfs-archive` | 0 failures, with the repaired Pss oracle (`GT-07`) |
+| `mp-lobby-n`, `lifecycle`, `user-data` | first execution since their paths were fixed (`HP-05`) |
+
+**It took five attempts, and three of the four blockers were introduced this session** — an overlay
+covering ACCEPT (`GT-05`), a telemetry flood (`AB-09`), and a rendering change committed without
+running the rendering tests (`GT-08`). Only the check-box regression pre-dated it. Two *original*
+blockers had already been cleared before anyone tried: the `curl` squatter guard, and 15 harnesses
+that could not start on any machine but one (`HP-05`) — neither of which running it would have found,
+because the first failure masks the second.
+
+Remaining items below are what the completed run leaves open, not what blocks it.
 
 - [ ] **QUARANTINED 2026-08-07 — `options-roundtrip-test`'s check-box assertion is a REGRESSION.**
       It passed on 2026-07-31 (`UseAlternateMouse no->yes`, native input — see
@@ -221,11 +236,10 @@ that could not start (`HP-05`). It now gets past the engine build and into the g
       the definition of fixed, and the quarantine block should be deleted then.
       Next step when picked up: `TOGGLE_VIA=pointerevent` isolates native-CDP dispatch from in-page
       dispatch, then bisect `scripts/cdp-input.mjs` and the engine against 2026-07-31.
-- [ ] **Nine gates after it have still never executed.** Including `mp-lobby-n` and
-      `replay-determinism-test`, which have not run since their paths were fixed.
-- [ ] **Six harnesses remain unproven** — `mp-2p`, `mp-lobby-n`, `mp-nav`,
-      `replay-determinism-test`, `scratch-capture`, `video-test`. Each drives the shell menu or loads
-      a map, so each needs this path to work.
+- [x] ~~Nine gates after it have never executed~~ — **all pass**.
+- [x] ~~Six harnesses unproven~~ — `mp-lobby-n` and `replay-determinism-test` now pass in CI. The
+      other four (`mp-2p`, `mp-nav`, `scratch-capture`, `video-test`) are ungated by decision and
+      tracked in §0e; they still have never run.
 - [ ] **`replay-determinism-test.mjs:85` imports from OUTSIDE the repo**
       (`../../dx8wasm/web-runtime/otel/ndjson-to-otel.mjs`). It resolves here only because a sibling
       `dx8wasm/` checkout happens to sit at the right depth — the same class as `HP-05`, surviving

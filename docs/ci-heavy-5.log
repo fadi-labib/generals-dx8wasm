@@ -1,0 +1,636 @@
+== engine submodule is clean ==
+  clean
+== commit author guardrail ==
+  ok
+== SPDX headers ==
+  ok
+== no hardcoded absolute paths ==
+  ok
+== harness dependencies ==
+  ok
+== unit suites (no browser, no engine) ==
+cdp-input-test.mjs: PASS (25/25)
+  ok    seeded T.big (3000000 bytes)
+  ok    worker signalled ready ({"type":"ready","sync":1,"async":0,"files":1})
+  ok    first tab got a sync access handle (sync=1 async=0)
+  ok    list replied (state=2 err=0)
+  ok    list payload is "T.big|3000000|" (got "T.big|3000000|")
+  ok    read(off=7,len=300) returned 300 (got 300, state=2)
+  ok    bytes match the pattern at offset 7 (first mismatch: -1)
+  ok    read(off=1024,len=2000000) returned 2000000
+  ok    2 MB of bytes match the pattern at offset 1024 (first mismatch: -1)
+  ok    read straddling EOF is short, not an error (result=100 err=0)
+  ok    read past EOF returns 0 bytes, no error (result=0 err=0)
+  ok    bad index sets ERR=1 without hanging (err=1, timeout=false)
+  ok    a good read after an error still works (result=16)
+  ok    epoch advances on every reply (6 -> 7)
+  ok    second tab's worker signalled ready ({"type":"ready","sync":0,"async":1,"files":1})
+  ok    second tab is on the async fallback (sync=0 async=1)
+  ok    second tab reports the real size without a handle (got "T.big|3000000|")
+  ok    async fallback read returned 300 (got 300)
+  ok    async fallback bytes are correct too (first mismatch: -1)
+PASS: opfs-worker-test — 0 failure(s)
+  ok    exposes GROUPS, PRESETS, archivesFor, groupOf
+  ok    core is a required group
+  ok    speech is an optional group
+  ok    archivesFor returns no duplicate names
+  ok    INIZH.big belongs to core
+  ok    SpeechEnglishZH.big belongs to speech
+  ok    an unknown archive has no group
+  ok    skirmish preset includes the required archives
+  ok    skirmish preset excludes speech
+  ok    full preset includes speech
+  ok    full is a superset of skirmish
+
+PASS: byo-groups — 0 failing check(s)
+  ok    write then read returns the same manifest
+  ok    a matching install verifies ok
+  ok    a matching install reports nothing wrong
+  ok    a truncated file fails verification
+  ok    the truncated file is named, with want and got
+  ok    a truncated OPTIONAL group does not flag requiredAffected
+  ok    a missing file is reported
+  ok    the affected group is reported
+  ok    a missing REQUIRED archive flags requiredAffected
+  ok    a nested-path file at the right size verifies clean (getDirectoryHandle traversal)
+  ok    a truncated nested-path file is caught via the same directory traversal
+  ok    read() returns null when there is no manifest
+  ok    adopt() marks the manifest inferred
+  ok    adopt() finds both archives on disk
+  ok    adopt() excludes the .gx-complete marker from files
+  ok    adopt() assigns each archive its group
+  ok    an adopted manifest verifies clean against the same directory
+  ok    adopt() returns null for archives WITHOUT .gx-complete — an interrupted import is not a legacy install
+  ok    adopt() returns null when there is nothing installed
+
+PASS: byo-manifest — 0 failing check(s)
+  ok    reports picker support as a boolean
+  ok    detects cross-origin isolation when the headers are sent
+  ok    detects the ABSENCE of cross-origin isolation
+  ok    on-demand reads are available when isolated
+  ok    on-demand reads are unavailable without isolation
+  ok    reports a storage quota
+  ok    reports free bytes
+  ok    free never exceeds quota
+  ok    blocking is null when usable, a reason string when not
+
+PASS: byo probe — 0 failing check(s)
+  ok    core group finds all six root archives
+  ok    core group sums the right byte total
+  ok    in-game group finds root and ZH_Generals archives together
+  ok    in-game group sums across both folders
+  ok    speech reports nothing found when absent
+  ok    speech names the archives it could not find
+  ok    an absent group sizes to zero
+  ok    detects the ZH_Generals base-game subfolder
+  ok    counts the .bik cinematics
+  ok    sums the .bik bytes
+  ok    required total is core + in-game
+  ok    an empty folder scans to nothing rather than throwing
+
+PASS: byo scan — 0 failing check(s)
+  ok    a required archive is written to OPFS
+  ok    a base-game archive from the subfolder is written
+  ok    a DESELECTED archive is not written
+  ok    a deselected music archive is not written
+  ok    the manifest lists only what was imported
+  ok    the manifest records the skirmish-only choice
+  ok    the manifest is written to OPFS, not just returned
+  ok    the freshly written install verifies clean
+  ok    loose Data/Scripts is imported
+  ok    loose Data/Cursors is imported — without it the game silently uses system pointers
+  ok    loose Data/WaterPlane is imported
+  ok    Data/Movies is deliberately NOT imported (~282 MB of Bink for a path that does not play)
+  ok    progress never goes backwards
+  ok    progress ends at exactly 1
+  ok    repair imports the requested archive
+  ok    repair imports ONLY the requested archive
+  ok    repair merges into the existing manifest rather than replacing it
+  ok    a repair of ONLY Data/Scripts files does not throw "no game files found" (I4)
+  ok    the scripts-only repair still copies the loose scripts and writes the manifest (I4)
+  ok    the scripts-only repair merges into the manifest instead of dropping the archives
+  ok    a genuinely wrong folder still fails on a first run
+  ok    a genuinely wrong folder still fails on a repair too — the error moved, it did not go away
+
+PASS: byo ingest — 0 failing check(s)
+  ok    save() reports success
+  ok    load() returns a handle in a fresh page of the same partition
+  ok    the loaded handle is the folder that was saved
+  ok    permission() reports granted for a handle that needs no prompt
+  ok    the loaded handle can still read a file — it is live, not a husk
+  ok    clear() removes the stored handle
+
+PASS: byo handle — 0 failing check(s)
+  ok    starts on the first step
+  ok    Back is hidden on the first step
+  ok    Next advances
+  ok    onEnter fires for the step entered
+  ok    Next is disabled while canAdvance is false
+  ok    Next enables when canAdvance turns true
+  ok    Back returns to the previous step
+  ok    reaches the last step
+  ok    re-entering run() does not stack a second overlay
+  ok    the refused run() still resolves, with action "cancelled"
+  ok    the live wizard is left on the step it was on
+  ok    run() resolves with the finishing action
+  ok    the overlay is removed on finish
+
+PASS: wizard nav — 0 failing check(s)
+  ok    welcome says the files are not uploaded
+  ok    welcome does NOT claim offline play (spec D3)
+  ok    compatibility reports storage
+  ok    a capable browser can advance past compatibility
+  ok    a blocked browser is told exactly why
+  ok    a blocked browser CANNOT advance
+  ok    the in-memory fallback is disclosed when on-demand reads are unavailable
+  ok    the fallback is a warning, not a block
+  ok    a capable, opted-in page does promise on-disk reads
+  ok    ?opfs=0 says the data is held in memory instead of claiming it stays on disk (I5)
+  ok    ?opfs=0 is still not a block
+  ok    the folder step cannot be passed before a folder is chosen
+  ok    the folder step lists what it found, by group
+  ok    the folder step reports the base-game folder
+  ok    a successful scan unlocks Next
+  ok    the content step shows a size per preset
+  ok    the content step offers a customise disclosure
+  ok    choosing a different preset changes the total
+  ok    full is larger than skirmish
+  ok    toggling a group updates the running total
+  ok    an over-quota selection is called out
+  ok    an over-quota selection cannot advance
+  ok    the mode step states that the choice does not change the size (spec D2)
+  ok    choosing skirmish-only records it on the context
+  ok    the review shows the total size
+  ok    the review restates that nothing is uploaded
+  ok    the review does NOT claim offline play (spec D3)
+  ok    the review's action button says Install
+  ok    the content step is entered with no capabilities probed yet
+  ok    the content step probes capabilities itself and shows the real free space, not 0.00 GB (C1)
+  ok    Next is enabled on the content step even though compat never ran (C1)
+  ok    the install step shows a progress bar
+  ok    Next is unavailable while installing
+  ok    Back is unavailable while installing
+  ok    the current file is named
+  ok    the progress bar reflects the reported fraction
+  ok    the install step warns against closing the tab
+  ok    the ready step says where the data went
+  ok    the ready step does NOT claim offline play (spec D3)
+  ok    finishing resolves run() with action "installed"
+  ok    a malicious filename does not execute script
+  ok    a malicious filename creates no element
+  ok    the malicious filename is shown to the player as plain text
+
+PASS: wizard steps 0-2 — 0 failing check(s)
+  ok    names the file that is missing
+  ok    offers a repair
+  ok    offers play-without when only optional groups are affected
+  ok    play-without resolves with that action
+  ok    does NOT offer play-without when required data is missing
+  ok    still offers repair
+  ok    repair passes only the damaged files to the install step
+  ok    install calls ingest with only: the repaired file names (finding b, previously unexercised)
+  ok    no repair button when the folder can no longer be reached
+  ok    directs the player to pick the folder again
+  ok    onEnter seeds ctx.skirmishOnly from the existing manifest, not the ctx default
+  ok    a repair preserves a manifest whose skirmishOnly is true (finding a)
+  ok    a repair preserves the existing manifest selection rather than the ctx default
+  ok    the failed repair really was scoped to the damaged file
+  ok    "Start over" clears ctx.repairOnly (C2)
+  ok    the re-install after "Start over" calls ingest with only: null — a full import, not one file (C2)
+
+PASS: byo repair — 0 failing check(s)
+  ok    shows what is currently installed
+  ok    offers a deep check
+  ok    offers to change the selection
+  ok    offers to delete everything
+  ok    the MANAGE flow is a single step, with no unreachable tail (I6)
+  ok    the Manage crumb is honest about how many steps there are (I6)
+  ok    the deep check reports how many files it read
+  ok    the deep check does not use the bare word "verified"
+  ok    the deep check says each file was read and was the expected length, not that contents are complete
+  ok    the deep check no longer claims completeness
+  ok    deleting removes the installed data
+  ok    deleting resolves run() with action "deleted"
+
+PASS: byo manage — 0 failing check(s)
+  ok    on-demand reads are ON with no query string
+  ok    on-demand reads stay ON with the old ?opfs=1
+  ok    ?opfs=0 turns them off
+  ok    an unrelated query parameter does not turn them off
+  ok    ?opfs=0 is honoured mid-query-string
+  ok    a browser that cannot do on-demand reads records __gxOpfs.on === false (I5)
+  ok    the downgrade carries a reason, so the state is inspectable and not merely logged (I5)
+  ok    the in-RAM fallback still mounted the archive (the downgrade is a downgrade, not a failure)
+
+PASS: opfs default — 0 failing check(s)
+A hosts, B joins WXYZ-2345
+  t=2s peers A=1 B=1
+PEER LINK UP. Now datagram round-trip (WebUDP Bind/Write/Read)...
+  B received: {"text":"GX-HELLO-FROM-HOST","srcIP":172818433,"srcPort":8088}
+  A received: {"text":"GX-REPLY-FROM-JOINER","srcIP":172818434,"srcPort":8088}
+
+*** SUCCESS: full transport verified — peer link + bidirectional datagrams ***
+  ok    backend=opengl for ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 4080 S…
+  ok    vendor=nvidia for ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 4080 S…
+  ok    slow=true for ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 4080 S…
+  ok    backend=vulkan for ANGLE (NVIDIA, Vulkan 1.4.312 (NVIDIA NVIDIA GeForce…
+  ok    vendor=nvidia for ANGLE (NVIDIA, Vulkan 1.4.312 (NVIDIA NVIDIA GeForce…
+  ok    slow=false for ANGLE (NVIDIA, Vulkan 1.4.312 (NVIDIA NVIDIA GeForce…
+  ok    backend=opengl for ANGLE (AMD, AMD Radeon Graphics (radeonsi, renoir, L…
+  ok    vendor=amd for ANGLE (AMD, AMD Radeon Graphics (radeonsi, renoir, L…
+  ok    slow=false for ANGLE (AMD, AMD Radeon Graphics (radeonsi, renoir, L…
+  ok    backend=opengl for ANGLE (Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT…
+  ok    vendor=intel for ANGLE (Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT…
+  ok    slow=false for ANGLE (Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT…
+  ok    backend=software for ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Sub…
+  ok    vendor=unknown for ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Sub…
+  ok    slow=false for ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Sub…
+  ok    backend=metal for ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspec…
+  ok    vendor=apple for ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspec…
+  ok    slow=false for ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspec…
+  ok    backend=d3d for ANGLE (NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_…
+  ok    vendor=nvidia for ANGLE (NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_…
+  ok    slow=false for ANGLE (NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_…
+  ok    a software renderer is flagged as software, not as the slow ANGLE backend
+  ok    an unavailable renderer string yields unknown, and never warns
+  ok    no banner in headless chromium (its renderer is not the slow combination)
+  ok    the banner renders when asked
+  ok    the banner names the exact flag to change
+  ok    the banner names the backend to switch to
+  ok    the banner speaks to a player, not in harness units
+  ok    calling it twice does not stack a second banner
+  ok    a click over the banner body reaches the game underneath, not the banner
+  ok    but the Dismiss button itself is still clickable
+  ok    Dismiss removes it
+  ok    Dismiss is remembered, so it does not nag every launch
+
+PASS: gl backend — 0 failing check(s)
+PASS: A received "hello-mp" on gx/room/TEST
+== engine build (Release) ==
+embuilder:INFO: building zlib
+embuilder:INFO: ...success. Took (0.00s)
+embuilder:INFO: building freetype
+embuilder:INFO: ...success. Took (0.00s)
+embuilder:INFO: Built 2 targets in (0.01s)
+building Release in build/wasm-engine-release
+[0/2] Re-checking globbed directories...
+[1/4] Checking the git repository for changes...
+== capture gates (real GPU) ==
+
+  ** the quarantined check-box assertion PASSED (no->yes). Re-gate it: set GX_REQUIRE_CHECKBOX=1 in scripts/ci.sh and delete this block.
+
+options-roundtrip-test.mjs: PASS (menu -> Options -> toggle -> ACCEPT, UseAlternateMouse no->yes, animRate 8.69%->0.28%, otelLines=10077)
+options-roundtrip-test.mjs: artifacts -> /tmp/options-roundtrip.log, /tmp/menu.png, /tmp/options-open.png, /tmp/options-final.png
+touch-gadget-test.mjs: PASS -- firstTap=ACTIVATED subsequentTap(ACCEPT button)=ACTIVATED checkboxTap(gated)=ACTIVATED (menu -> OPTIONS tap -> [toggle tap] -> ACCEPT tap via real touch taps)
+touch-gadget-test.mjs: artifacts -> /tmp/touch-gadget-test.log, /tmp/touch-menu.png, /tmp/touch-first-tap.png, /tmp/touch-second-tap.png (if sent), /tmp/touch-options-open.png, /tmp/touch-gadget-final.png
+touch-gadget-test.mjs: firstTap=ACTIVATED subsequentTap=ACTIVATED checkboxTap(gated)=ACTIVATED
+boot #1 -> http://127.0.0.1:8131/
+boot #1: gxUserDataState = ready
+wrote /gxuser/Save/persist-probe.txt = probe-n3q6bnkobck, flushed to IndexedDB
+reloading (this is the whole point — MEMFS would be empty here)
+boot #2: gxUserDataState = ready
+
+PASS: /gxuser/Save/persist-probe.txt survived the reload (probe-n3q6bnkobck)
+      -> saved games, replays and options.ini now persist on wasm.
+coverage-dump-test.mjs: [menu] booting http://127.0.0.1:8190/ (waiting 90000ms)…
+coverage-dump-test.mjs: [menu] records=8700 seqRange=0..8698 seqContiguous=true malformed=0 distinctUnhandledTokens=0
+
+=== menu (http://127.0.0.1:8190/) [live this pass] ===
+records=8700 seq=0..8698 contiguous=true malformed=0
+  (no unhandled D3D8 tokens recorded)
+
+coverage-dump-test.mjs: wrote /home/fadi/projects/personal/generals/generals-dx8wasm/docs/D3D8-MEASURED-GAP.md
+booting 4 peers on http://127.0.0.1:8133/
+room key: R99A-EL2Y
+
+1. topology
+  ok    host holds 3 channels
+  ok    joiner1 holds 3 channels (full mesh, not star)
+  ok    joiner2 holds 3 channels (full mesh, not star)
+  ok    joiner3 holds 3 channels (full mesh, not star)
+  vips: 10.77.0.1 10.77.0.2 10.77.0.3 10.77.0.4
+  ok    every peer has a distinct non-zero vip
+
+2. broadcast fan-out (host re-fan)
+  ok    peer0 broadcast reached peer1
+  ok    peer0 broadcast reached peer2
+  ok    peer0 broadcast reached peer3
+  ok    peer1 broadcast reached peer0
+  ok    peer1 broadcast reached peer2
+  ok    peer1 broadcast reached peer3
+  ok    peer2 broadcast reached peer0
+  ok    peer2 broadcast reached peer1
+  ok    peer2 broadcast reached peer3
+  ok    peer3 broadcast reached peer0
+  ok    peer3 broadcast reached peer1
+  ok    peer3 broadcast reached peer2
+
+3. joiner -> joiner unicast
+  ok    joiner1 -> joiner2 unicast delivered
+  ok    host did not mis-deliver joiner1 -> joiner2 to itself
+  ok    joiner1 -> joiner3 unicast delivered
+  ok    host did not mis-deliver joiner1 -> joiner3 to itself
+  ok    joiner2 -> joiner1 unicast delivered
+  ok    host did not mis-deliver joiner2 -> joiner1 to itself
+  ok    joiner2 -> joiner3 unicast delivered
+  ok    host did not mis-deliver joiner2 -> joiner3 to itself
+  ok    joiner3 -> joiner1 unicast delivered
+  ok    host did not mis-deliver joiner3 -> joiner1 to itself
+  ok    joiner3 -> joiner2 unicast delivered
+  ok    host did not mis-deliver joiner3 -> joiner2 to itself
+
+4. reconnect (drop a joiner, rejoin the same room)
+  ok    host dropped the dead peer within 75s (2 channels remain)
+  ok    rejoined peer is back in the room
+  ok    rejoined peer is routable again (broadcast reaches the host)
+
+PASS: 4-player transport — 0 failing check(s)
+building static export with BROKER_ONLY -> ws://127.0.0.1:8311/mqtt
+
+1. the page carries our broker and nothing else
+  ok    index.html names our broker URL
+  ok    the public list is REPLACED (mqttBrokers=[…]), not merely prepended
+  ok    no public broker hostname appears in the page
+
+2. two peers meet through it
+    [host] Failed to load resource: the server responded with a status of 404 (Not Found)
+  ok    COI service worker made the static page cross-origin isolated (no server headers)
+  ok    the live page has exactly one broker configured: ["ws://127.0.0.1:8311/mqtt"]
+  room key: 6756-TAV4
+  ok    WebRTC mesh formed with the public brokers removed — so it went through ours
+
+3. the broker saw the traffic
+  ok    broker process logged activity (15 lines)
+  ok    broker log mentions the room topic (12 lines)
+    e.g. [broker] SUBSCRIBE p2pt/6756-TAV4/to/2xvjmweay4 | [broker] SUBSCRIBE p2pt/6756-TAV4/req
+
+PASS: static-broker-test — 0 failure(s)
+booting 2 peers on http://127.0.0.1:8134/
+  room key: 3BT2-DAS9
+
+1. baseline (no loss)
+  ok    100/100 datagrams delivered with no loss injected
+
+2. 30% inbound loss on the joiner (link must survive, not flap)
+  ok    218/300 delivered under 30% loss (partial, as intended; peer counted 82 inbound drops)
+  ok    both peers still hold their channel after 14s of 30% loss
+  ok    no false recovery churn under moderate loss (0 events)
+
+3. total brownout: 100% inbound loss on the joiner for 24s
+  ok    the stack noticed the degraded link (3 status events)
+    Link to 10.77.0.1 lost — recovering…
+    Lost the host — retrying room connection…
+    Link to 10.77.0.1 lost — recovering…
+
+4. loss lifted — does the ladder finish and traffic resume?
+  ok    both peers hold a channel again within 45s of the link healing
+  ok    the lobby reported the link back (4: Channel to 10.77.0.2 open. | Channel to 10.77.0.2 open.)
+  ok    100/100 datagrams delivered again after recovery (host -> joiner)
+  ok    100/100 delivered in the reverse direction (joiner -> host)
+
+5. short brownout (8s) on the HOST (the initiator) — can ICE restart alone recover it?
+  ok    the pair recovered from the short brownout
+    status events: 4, death/recovery: 2, fresh channels: 0
+    ICE restart on 10.77.0.2 issued…
+    ICE restart on 10.77.0.2 recovered the link.
+    RUNG: phase 1 — ICE restart recovered the same connection
+  ok    100/100 delivered after the short brownout
+
+PASS: mp-loss-test — 0 failure(s)
+booting 2 instances on http://127.0.0.1:8136/ (build/wasm-engine-release)
+
+1. room rendezvous (page-side mesh)
+  room key: R4J9-EMFW
+  ok    full mesh: every instance holds 1 channels
+
+2. engine boot
+  ok    2/2 engines reached a running shell (logic.frame flowing)
+
+3. MULTIPLAYER -> NETWORK, and does the LAN lobby actually come up?
+  ok    instance 0 is announcing on the LAN lobby port 8086 (4 datagrams) — it left the menu
+  ok    instance 1 is announcing on the LAN lobby port 8086 (2 datagrams) — it left the menu
+
+4. host CREATE GAME, joiners JOIN
+
+5. launch the match (joiners ACCEPT, host PLAY GAME)
+
+6. is every instance really in the same match?
+  ok    instance 0: logic.frame reset from the shell value 698 — a new match started
+  ok    instance 1: logic.frame reset from the shell value 929 — a new match started
+  ok    instance 0 is sending match traffic on port 8088 (313 datagrams)
+  ok    instance 1 is sending match traffic on port 8088 (195 datagrams)
+    match frame numbers: [324,304]
+  ok    lockstep spread 20 frames across 2 instances (<= 90) — comparable now that all count from match start
+  ok    mesh intact in-game: [1,1]
+  ok    no desync/mismatch reports (0)
+
+screenshots: /tmp/mp-lobby-n/
+PASS: mp-lobby-n (N=2) — 0 failure(s)
+booting a skirmish on http://127.0.0.1:8321/ (build/wasm-engine-release)
+  booted: 84 logic.frame records, latest frame 83
+
+1. the loop rAF lives on the worker, not the page (§1b premise)
+  ok    the simulation is running (~30 logic frames/s)
+  ok    the page's rAF is NOT driving it (~0.0 page rAF callbacks/s while simulating)
+    worker targets visible: 1
+    worker: scope=DedicatedWorkerGlobalScope requestAnimationFrame=true
+  ok    the worker scope exposes requestAnimationFrame — the loop keeps rAF cadence, on the worker
+
+2. starving the loop (CDP CPU throttle 50x for 15s)
+  ok    starvation slowed the simulation: 16.0 frames/s vs 30.3 unstarved
+
+3. no catch-up burst when normal speed returns
+  ok    the simulation recovered (advanced 114 frames in 4s)
+  ok    no payback: advanced 114, normal would be ~121, a full payback ~576
+    per-second marks after recovery: 436 467 497 528
+
+4. focus and pointer churn does not abort the proxied event path
+  ok    no abort or page error across 40 focus/visibility/pointer cycles (0 seen)
+  ok    still simulating after the churn (frame 528 -> 649)
+
+PASS: lifecycle-test — 0 failure(s)
+NOTE: a genuinely hidden tab is NOT reproducible headlessly (see header). What is
+      covered here is starvation and recovery; MANUAL-TESTS.md T4 is the real thing.
+replay-determinism-test.mjs: [record] booting Maps\Alpine Assault.map (waiting 150000ms)…
+replay-determinism-test.mjs: [record] /gxuser/Replays listing: null
+replay-determinism-test.mjs: [record] captured 443078 bytes
+replay-determinism-test.mjs: [record] telemetry records=15246 malformed=0 seq=0..15244 contiguous=true frame.logic.count=4330 tel.dropped=undefined
+RECORD OK: 443078 bytes cached to /tmp/replay-determinism-cache.json (telemetry: records=15246, malformed=0, seq contiguous, frame.logic.count=4330, no tel.dropped)
+replay-determinism-test.mjs: [playback] using cached recording from 2026-08-07T12:37:48.221Z (443078 bytes, build sha256 7a8892365f4c…)
+replay-determinism-test.mjs: [playback] booting with -replay 00000000.rep (waiting 150000ms)…
+replay-determinism-test.mjs: [playback] screenshot -> /tmp/replay-determinism-playback.png
+replay-determinism-test.mjs: [playback] canvas luma stddev = 35.98
+replay-determinism-test.mjs: [playback] injector lines: ["[gxreplay] preRun hook installed after 1 polls","[gxreplay] injected 443078 bytes into /gxuser/Replays/00000000.rep (gxUserDataState=ready)"]
+replay-determinism-test.mjs: [playback] records=12746 malformed=0 seq=0..12744 contiguous=true tel.dropped=undefined frame.logic.count=3798 replay.crc_compared=7 mismatches=0
+PASS: 0 mismatches over 3798 logic frames, 7 real CRC comparisons performed (record 443078 bytes, playback records=12746, contiguous seq, no tel.dropped, malformed=0)
+booting (60000ms) — the game must be presenting frames before a loss means anything
+
+1. baseline
+  ok    no context-lost overlay while healthy
+  ok    page exposes gxContextLost for the SDK to call
+
+2. the SDK half is compiled in
+  ok    present() carries the context-lost check
+  ok    and calls gxContextLost on the page
+
+3. the page half behaves (invoked directly, as the SDK would)
+  ok    shows the actionable overlay
+  ok    explains what happened
+  ok    offers a reload
+  ok    reassures that saves are kept
+  ok    idempotent (1 overlay)
+
+Note: a REAL loss cannot be forced from this harness (worker-owned
+OffscreenCanvas). Verify on a device by backgrounding the tab for a while;
+the console prints "[gl] WebGL context lost" and the overlay appears.
+
+PASS: 0 failing check(s)
+  [page] [touch] touch controls active — tap=select/command, hold=right click, pinch=zoom, 2-finger drag=scroll. Disable with ?touch=0
+touch layer active on the page: yes
+
+1. tap -> left click
+  ok    emits a left mousedown
+  ok    emits a left mouseup
+  ok    at the touch point
+  ok    no right click from a quick tap
+
+2. hold 600ms -> RIGHT click (deselect)
+  ok    emits a right mousedown
+  ok    emits a right mouseup
+  ok    at the held point
+  ok    no stray LEFT click on release (left = issue order in the stock scheme)
+
+3. drag -> held left button (box select)
+  ok    presses the left button when the drag starts
+  ok    drags with the button held (3 moves)
+  ok    releases on lift
+  ok    a drag never becomes a right click
+
+4. pinch -> wheel (zoom)
+  ok    emits wheel events (32)
+  ok    fingers apart = zoom in (negative deltaY)
+  ok    a pinch never presses a mouse button
+
+5. two-finger drag -> right-button drag (camera scroll)
+  ok    presses the RIGHT button to start the camera scroll
+  ok    moves with the right button held (5)
+  ok    releases the right button when the fingers lift
+  ok    a two-finger scroll never presses the LEFT button
+  ok    panning emits no wheel ticks (pan/pinch mode lock)
+
+5b. pinch is mode-locked against panning
+  ok    still zooms
+  ok    zooming never starts a camera scroll (pan/pinch mode lock)
+
+5c. cancelled touch emits no click
+  ok    no button press from a cancelled touch
+
+6. non-touch devices are left alone
+  ok    does not activate without touch support
+
+PASS: touch gesture layer — 0 failing check(s)
+GeneralsX wasm: http://127.0.0.1:8126  (open in Chrome)
+local broker url: ws://127.0.0.1:8126/mqtt
+  page: [mqtt] connecting to ws://127.0.0.1:8126/mqtt
+[broker] client connected (1 total)
+[broker] client connected (2 total)
+  page: [mqtt] connecting to ws://127.0.0.1:8126/mqtt
+TEST result: {"count":2,"firstType":"join","bigOk":true,"secondType":"ice"}
+BROKER TEST: PASS
+[broker] client gone (1 left)
+[broker] client gone (0 left)
+no BROKER set — MP signaling will use the free PUBLIC brokers (shared, rate-limited).
+  run your own: node web-mp/broker-server.mjs, then BROKER=wss://…/mqtt when building.
+22 archives, 1.91 GB, from /media/fadi/ESD-USB/Command and Conquer Generals Zero Hour/Command and Conquer Generals Zero Hour
+OPFS already holds the archives (GX_RESEED=1 to re-import)
+booting the in-RAM path (?opfs=0)…
+  ok    RAM path runs the simulation (39 logic.frame samples)
+  ok    RAM path really does hold INIZH.big in MEMFS (18764687 bytes) — the thing being removed
+  ok    RAM path holds the archives in the heap (1959 MiB of .big in MEMFS)
+  RAM path: 1959 MiB of archives in MEMFS, browser tree Pss 2798 MiB
+booting the OPFS path (default, no query string)…
+  [opfs] [byo] OPFS on-demand reads active: 22 sync handle(s), 0 async fallback(s), 22 archive(s) NOT copied to RAM
+  ok    the page enabled OPFS reads ({"on":true,"sync":22,"async":0,"addr":19274120,"files":["maps.big","WindowZH.big","W3DZH.big","W3DEnglishZH.big","W3D.big","TexturesZH.big","Textures.big","TerrainZH.big","Terrain.big","SpeechZH.big","SpeechEnglishZH.big","SpeechEnglish.big","Speech.big","MusicZH.big","Music.big","MapsZH.big","INIZH.big","EnglishZH.big","AudioZH.big","AudioEnglishZH.big","AudioEnglish.big","Audio.big"]})
+  ok    reads went through OPFS: opfs.read.count = 2289
+  ok    OPFS served real volume: opfs.read.bytes = 218.0 MiB (> 20 MiB)
+  ok    no read timed out
+  ok    simulation advances (5 logic.frame samples, last 4)
+  ok    no page exceptions ()
+  ok    archives are zero-byte placeholders, not copies ({"/INIZH.big":0,"/W3DZH.big":0,"/TexturesZH.big":0})
+  OPFS path: 0 MiB of archives in MEMFS, browser tree Pss 865 MiB
+  ok    archive bytes in the heap dropped by more than 500 MiB (1959 -> 0 MiB)
+  ok    browser-tree Pss is lower on the OPFS path (2798 -> 865 MiB)
+booting a second tab against the same OPFS…
+  [tab2] [byo] OPFS on-demand reads active: 0 sync handle(s), 22 async fallback(s), 22 archive(s) NOT copied to RAM
+  ok    second tab fell back to async reads ({"on":true,"sync":0,"async":22,"addr":19274120,"files":["maps.big","WindowZH.big","W3DZH.big","W3DEnglishZH.big","W3D.big","TexturesZH.big","Textures.big","TerrainZH.big","Terrain.big","SpeechZH.big","SpeechEnglishZH.big","SpeechEnglish.big","Speech.big","MusicZH.big","Music.big","MapsZH.big","INIZH.big","EnglishZH.big","AudioZH.big","AudioEnglishZH.big","AudioEnglish.big","Audio.big"]})
+  ok    second tab still reads and runs (2318 reads, 23 frame samples, header [0,1,6,200761396,5616,5616,0,2306] -> [0,1,4,24044736,88380,88380,0,2356])
+PASS: opfs-archive-test — 0 failure(s)
+audio subsystem up: 1 AudioContext(s) after boot
+audio stats before click: {"buffers":61,"played":58,"nonSilent":57,"maxRms":0.27311244221038694,"ctxs":1}
+audio stats after  click: {"buffers":67,"played":64,"nonSilent":63,"maxRms":0.41851432173313524,"ctxs":1}
+PASS: non-silent audio reached the mixer (maxRms=0.41851, 63 non-silent of 64 started sources).
+no BROKER set — MP signaling will use the free PUBLIC brokers (shared, rate-limited).
+  run your own: node web-mp/broker-server.mjs, then BROKER=wss://…/mqtt when building.
+engine: 8.6 MB wasm (Release)
+BYO build — no game data shipped; players import their own Zero Hour folder on first run.
+static site written to /home/fadi/projects/personal/generals/generals-dx8wasm/dist/GeneralsMD
+test:  (cd dist && python3 -m http.server 8200)  then open http://127.0.0.1:8200/GeneralsMD/
+  ok    byo-assets.js is in the build
+  ok    byo-groups.js is in the build
+  ok    byo-manifest.js is in the build
+  ok    byo-handle.js is in the build
+  ok    byo-wizard.js is in the build
+  ok    byo-wizard-steps.js is in the build
+  ok    byo-assets.js is referenced by index.html
+  ok    byo-groups.js is referenced by index.html
+  ok    byo-manifest.js is referenced by index.html
+  ok    byo-handle.js is referenced by index.html
+  ok    byo-wizard.js is referenced by index.html
+  ok    byo-wizard-steps.js is referenced by index.html
+  ok    byo-assets.js loads AFTER the inline Module block (a bare var would clobber it)
+  ok    byo-assets.js loads BEFORE the engine
+  ok    byo-groups.js loads before byo-assets.js
+  ok    byo-manifest.js loads before byo-assets.js
+  ok    byo-handle.js loads before byo-assets.js
+  ok    byo-wizard.js loads before byo-assets.js
+  ok    byo-wizard-steps.js loads before byo-assets.js
+  ok    web/byo-assets.js carries an SPDX header (scripts/ci.sh requires it)
+  ok    web/byo-groups.js carries an SPDX header (scripts/ci.sh requires it)
+  ok    web/byo-manifest.js carries an SPDX header (scripts/ci.sh requires it)
+  ok    web/byo-handle.js carries an SPDX header (scripts/ci.sh requires it)
+  ok    web/byo-wizard.js carries an SPDX header (scripts/ci.sh requires it)
+  ok    web/byo-wizard-steps.js carries an SPDX header (scripts/ci.sh requires it)
+
+PASS: byo packaging — 0 failing check(s)
+  ok    a fresh browser gets the wizard
+  ok    a verified install boots without the wizard
+  ok    the engine actually starts and the file is mounted (not just "no wizard shown")
+  ok    a truncated file opens the REPAIR screen, not the first-run wizard
+  ok    "Start over" after a failed repair install switches to first-run and reaches the folder step (finding A)
+  ok    a pre-wizard install is adopted rather than sent through a re-import
+  ok    the adopted install actually boots the engine (not just "no wizard shown")
+  ok    adoption writes an inferred manifest for next time
+  ok    a missing GXByoSteps at boot logs the fallback guard (finding D)
+  ok    the fallback mounts directly, without the wizard
+  ok    the fallback mount still boots the engine and releases the run dependency (finding D)
+
+PASS: byo boot routing — 0 failing check(s)
+serving /home/fadi/projects/personal/generals/generals-dx8wasm/dist/GeneralsMD on http://127.0.0.1:8137/?opfs=0
+seeded 3 synthetic assets + .gx-complete into OPFS
+reloading — preRun should now copy OPFS into the engine FS
+  [page] [byo] adopted a pre-wizard install: 3 file(s)
+
+OPFS -> engine FS mount
+  ok    INIZH.big mounted with the right contents
+  ok    MapsZH.big mounted with the right contents
+  ok    Data/Scripts/probe.txt mounted with the right contents
+
+reloading WITHOUT ?opfs=0 — the default on-demand path
+  [page] [byo] OPFS on-demand reads active: 2 sync handle(s), 0 async fallback(s), 2 archive(s) NOT copied to RAM
+
+default path (on-demand OPFS reads)
+  ok    under the default, an archive is a ZERO-BYTE placeholder in MEMFS (served from OPFS on demand)
+  ok    under the default, a loose non-archive file still holds its real bytes
+
+PASS: BYO OPFS mount — 0 failing check(s)
+ALL GREEN
