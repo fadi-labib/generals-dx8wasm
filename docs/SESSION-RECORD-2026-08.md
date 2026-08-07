@@ -119,7 +119,17 @@ cp build/asset-work/wnd-all/Window/Menus/{MainMenu,QuitMenu,PopupSaveLoad,SaveLo
 
 ---
 
-## 4. D2 (replay menu) — **still unbuilt**, and fully specified
+## 4. D2 (replay menu) — **BUILT AND PASSING 2026-08-08** (`web-runtime/replay-menu-test.mjs`, gated in `CI_HEAVY`)
+
+> Built exactly to this spec, which was right about the oracle and both corrections — and wrong
+> about one more thing, found by the first run: **Correction 3 — the coordinate table below omits
+> the flyout step.** MainMenu.wnd holds SIX overlapping button columns at x=1030 (top level plus
+> one flyout per category, all sharing the same y positions), so `ButtonReplay` at (1030,206) is
+> reachable only after clicking the top-level `ButtonLoadReplay` at (1030,254). Clicking (1030,206)
+> from the top level hits `ButtonMultiplayer` (207) and opens the ONLINE/NETWORK flyout — the same
+> square `mp-2p` died on. A y at x=1030 means nothing without saying which menu state is open.
+> First live result: `replay.crc_compared` 0 before the LOAD REPLAY click, 1 after; final
+> screenshot shows playback ("Press F to toggle Fast Forward"). The spec below is kept as written.
 
 The expensive part is done: control flow, the oracle, and every way the chain ends somewhere other
 than playback — all read out of `ReplayMenu.cpp` before a single ~4-minute boot was spent. Two things

@@ -267,6 +267,11 @@ node web-runtime/lifecycle-test.mjs
 # including tel.dropped. Without it in this list the drop-count gate -- the thing that lets a
 # "zero records of X" claim be honest -- was only ever run by hand.
 node web-runtime/replay-determinism-test.mjs
+# D2: the replay MENU driven into live playback (menu -> flyout -> select row -> LOAD REPLAY),
+# oracle replay.crc_compared which is gated on isPlaybackMode() and so cannot be polluted by
+# anything before the click. Runs AFTER the determinism gate ON PURPOSE: it reuses that gate's
+# fingerprint-checked replay cache instead of paying its own ~150 s record boot.
+node web-runtime/replay-menu-test.mjs
 # --- three harnesses that were ungated until 2026-08-06 -------------------------------------
 # All found by sweeping web-runtime/ for files ci.sh never names -- the sweep that
 # docs/RESULTS-2026-08-06-byo-wizard-and-findings.md §3c recorded as still not done. Each needs
