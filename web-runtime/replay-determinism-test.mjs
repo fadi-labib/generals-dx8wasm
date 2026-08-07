@@ -77,16 +77,34 @@
 //   CAPGPU=1 node web-runtime/replay-determinism-test.mjs
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { writeFileSync, readFileSync, statSync } from 'node:fs';
+import { writeFileSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { withSession } from '../scripts/cdp-session.mjs';
-import { reduce } from '../../dx8wasm/web-runtime/otel/ndjson-to-otel.mjs';
 
 // Repo root, resolved from this file -- never a hardcoded absolute path.
 // See docs/RESULTS-2026-08-06-hardcoded-paths.md.
 const ENG = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+// The telemetry reducer lives in the SIBLING dx8wasm checkout -- deliberately not vendored: it
+// is coupled to the telemetry format dx8wasm emits, so a copy here would silently diverge the
+// first time the format moved. The sibling layout is already this repo's standing contract
+// (scripts/build-engine.sh passes -DDX8WASM_DIR="$PWD/../dx8wasm" to build the engine at all);
+// what was wrong until 2026-08-09 was the FAILURE MODE: a bare static import of
+// ../../dx8wasm/... dies with an ESM resolution stack trace that reads like a bug in this file
+// (the HP-05 class). Preflight it like the playwright preflight (HP-09): check, then explain.
+const REDUCER = join(ENG, '..', 'dx8wasm', 'web-runtime', 'otel', 'ndjson-to-otel.mjs');
+if (!existsSync(REDUCER)) {
+  console.error(
+    `replay-determinism-test.mjs: missing sibling checkout: ${REDUCER}\n` +
+    `  This repo expects dx8wasm checked out BESIDE it (the engine build has the same\n` +
+    `  dependency via -DDX8WASM_DIR in scripts/build-engine.sh). Fix:\n` +
+    `    git -C "${join(ENG, '..')}" clone git@github.com:fadi-labib/dx8wasm.git\n` +
+    `  Failing now, before the ~150 s boot, rather than as an import stack trace.`);
+  process.exit(2);
+}
+const { reduce } = await import(REDUCER);
 const BUILD_DIR = process.env.GX_BUILD_DIR || 'build/wasm-engine-release';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

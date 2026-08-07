@@ -250,11 +250,16 @@ Remaining items below are what the completed run leaves open, not what blocks it
 - [x] ~~Six harnesses unproven~~ — `mp-lobby-n` and `replay-determinism-test` now pass in CI. The
       other four (`mp-2p`, `mp-nav`, `scratch-capture`, `video-test`) are ungated by decision and
       tracked in §0e; they still have never run.
-- [ ] **`replay-determinism-test.mjs:85` imports from OUTSIDE the repo**
-      (`../../dx8wasm/web-runtime/otel/ndjson-to-otel.mjs`). It resolves here only because a sibling
-      `dx8wasm/` checkout happens to sit at the right depth — the same class as `HP-05`, surviving
-      the sweep only because it is a *relative* path. Vendor it, submodule it, or make it a soft
-      dependency.
+- [x] ~~**`replay-determinism-test.mjs:85` imports from OUTSIDE the repo**~~ — **RESOLVED
+      2026-08-09, and the framing changed.** The sibling layout is this repo's *standing
+      contract*, not an accident: `scripts/build-engine.sh` passes
+      `-DDX8WASM_DIR="$PWD/../dx8wasm"`, so the engine cannot build without the sibling either.
+      Vendoring the reducer was rejected (it is coupled to the telemetry format dx8wasm emits and
+      a copy would silently diverge). What was actually wrong was the **failure mode**: a bare
+      static import dies with an ESM stack trace that reads like a bug in the test. It is now a
+      preflight (`HP-09` style) that fails in under a second with the layout contract and the
+      copy-paste clone command, verified in both directions: sibling moved aside → exit 2 with
+      the message; present → loads and proceeds.
 
 ## 0e. Verification gaps found by auditing this session ⚠️ (2026-08-07)
 
