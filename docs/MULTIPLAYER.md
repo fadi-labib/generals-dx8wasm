@@ -160,6 +160,46 @@ LAUNCH=1 node mp-2p.mjs                    # + click PLAY GAME -> in-match
 # 8088 with undeliverable == {} (zero misrouted datagrams).
 ```
 
+## What keeps players in step (and what deliberately does not)
+
+**Nothing stops one player rendering faster, and that is by design.** Render and simulation are
+decoupled: `frame.client` runs at the browser's rAF cadence (display refresh) while the logic frame
+is gated separately, so a player at 144 fps and one at 30 draw the same simulation more or less
+often without desyncing. Four things hold the *simulation* together:
+
+1. **A hard lockstep barrier.** `Network::update()` sets `m_frameDataReady` only when
+   `AllCommandsReady(TheGameLogic->getFrame())`, and `GameEngine::canUpdateNetworkGameLogic()`
+   refuses to advance without it. **No client runs a logic frame until every player's commands for
+   that frame have arrived.** The fast machine simply waits.
+2. **A run-ahead window, so the barrier rarely bites.** Commands are issued for
+   `getFrame() + m_runAhead` (`Network.cpp:493`; run-ahead starts at 30 frames), so you execute
+   frame N while transmitting for N+30 and ordinary latency is hidden. That window is exactly what
+   `mp-lobby-n.mjs` observes as the "lockstep spread stays at 11–27 frames" — the spread is the
+   cushion, not a defect.
+3. **Adaptive self-slowdown ahead of the barrier.** If the minimum cushion across peers drops below
+   `m_networkRunAheadSlack` (10%) of the run-ahead, a client lengthens its own frame delay by 10%
+   and flags `m_didSelfSlug`, so a fast player throttles *before* a lag spike freezes everyone.
+4. **A negotiated common rate — set by the SLOWEST player.**
+   `ConnectionManager::updateRunAhead()` calls `getMinimumFps()`, which takes the minimum across all
+   connected slots, clamps it to `[MIN_LOGIC_FRAMES, m_framesPerSecondLimit]`, and broadcasts it;
+   peers adopt it via `processRunAheadCommand` (`m_frameRate = msg->getFrameRate()`). A comment at
+   the call site notes the average is fed by the **display** frame rate, not the logic rate.
+
+### Why that last point matters for this port
+
+Because the negotiated rate follows the slowest player's *display* frame rate, **your rendering
+performance is everyone's problem**. Before the 2026-08-07 buffer fix a client on Chrome's default
+ANGLE/OpenGL backend rendered at **33.8 fps**, which would drag the whole match's simulation toward
+~34 for every player; after the fix it is **59.3 fps**, putting the negotiation at the 60 clamp
+(`AB-27`, [LESSONS-2026-08-07.md](LESSONS-2026-08-07.md)).
+
+So the ANGLE-backend warning in `web/gl-backend.js` was never only about the person reading it, and
+the buffer fix is a multiplayer fix as much as a rendering one.
+
+⚠️ **Read from source, not measured.** No live match with an asymmetric client has been run to
+confirm this behaves as the code says. That is a good candidate for the next multiplayer session,
+and it needs two real machines — see [MANUAL-TESTS.md](MANUAL-TESTS.md).
+
 ## Known limitations / future work
 
 - **Assets are still a server-side bundle**, not the BYO-assets client loader
