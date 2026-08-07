@@ -290,6 +290,14 @@ Remaining items below are what the completed run leaves open, not what blocks it
       hardcoded `/tmp/gx-console.log` while stdout carries only the last 40 "interesting" lines,
       which silently truncates any telemetry analysis done from stdout. It was the measurement rig
       for the whole buffer investigation.
+- [ ] **No gated test covers the buffer-upload instrument or the sub-range path** (2026-08-07). The
+      Stage A gauges were validated *in situ* — 93% of uploads carried a lock flag, which cannot
+      happen if the flags plumbing is broken; `buf_lock_oob`/`buf_unlock_unmatched` both 0; and
+      `gl.buf_waste_ratio` landing on **exactly** 1.000 after the fix. That is strong evidence but
+      it is not a test, and nothing in `ci.sh` would catch a regression in either. The planned
+      synthetic smoke — `Lock(0,0)` → ratio 1.0, `Lock(0,n/2)` → ratio 2.0, an oracle the wrong
+      state cannot produce — was **not written**. It is also the natural place to cover the
+      `glBufferSubData` path the 24 pixel smokes miss, since they lock whole buffers.
 - [ ] **Nothing was verified by a human.** Everything green tonight is machine-verified. Still
       unanswered: T7's judgment questions (does the wizard read as trustworthy?), audio, a real
       second player for multiplayer, and whether the game *feels* right at the new frame rate.
