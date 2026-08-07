@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 # Next session plan — after the 2026-08-07 buffer-upload session
 
-**Read first:** [`LESSONS-2026-08-07.md`](LESSONS-2026-08-07.md) (54 findings, indexed) and
+**Read first:** [`LESSONS-2026-08-07.md`](LESSONS-2026-08-07.md) (56 findings, indexed) and
 [`OPEN-ITEMS.md`](OPEN-ITEMS.md), which stays the authority on *what* is open. This file is the
 *ordering*. Supersedes [`NEXT-SESSION-2026-08-07.md`](NEXT-SESSION-2026-08-07.md), which is history.
 
@@ -120,11 +120,11 @@ exist. All three now carry a header saying what they are.
 **Left open:** decide whether `mp-2p` gets its menu walk fixed, gets deleted as superseded by the
 asserting-and-gated `mp-lobby-n`, or stays as a screenshot tool with honest stage names.
 
-### 6. Fix `scratch-capture`'s own defects (`HP-10`, `HP-11`)
-Its usage comment omits `GX_BUILD_DIR`, and its full console log goes to a hardcoded
-`/tmp/gx-console.log` while stdout carries only `interesting.slice(-40)` — which silently truncated a
-telemetry analysis to 3 windows out of 65. Ten-minute fixes in what is now the project's main
-measurement rig.
+### 6. ~~Fix `scratch-capture`'s own defects~~ — **DONE** ✅
+`HP-10`/`HP-11` fixed, plus two more found while fixing them: the readiness check was written from
+`ci.sh`'s comment and omitted the 200 ms that makes it work, so it passed the squatter case it
+existed for (`HP-13`); and the "interesting tail" filter matched every `gl.*` gauge, so it showed
+**3 diagnostic lines out of 2714** and buried the rest (`HP-14`).
 
 ### 7. Gate the buffer instrument itself
 `buffer_range_smoke` covers the upload *path*; nothing covers the *gauges*. The planned synthetic

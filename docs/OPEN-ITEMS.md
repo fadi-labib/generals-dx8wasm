@@ -296,7 +296,20 @@ Remaining items below are what the completed run leaves open, not what blocks it
       `mp-2p`'s navigation is stale and misleading. Options: fix its menu walk, delete it as
       superseded by `mp-lobby-n`, or keep it purely as a screenshot tool with the stage names
       corrected. Cheapest honest option is probably renaming its outputs to match what it reaches.
-- [x] ~~`scratch-capture` never run~~ — **run 2026-08-07, and it works** — but **only with
+- [x] ~~`scratch-capture`'s own defects~~ — **FIXED 2026-08-07** (`HP-10`, `HP-11`, and two more
+      found while fixing them). It now preflights the build directory and names `GX_BUILD_DIR` with a
+      copy-paste command listing the trees that *do* exist; polls for server readiness instead of
+      sleeping 1.5 s, and fails honestly when the port is held by something else; writes
+      `<OUT>.log` and `<OUT>.otel.ndjson` beside the screenshot instead of a hardcoded
+      `/tmp/gx-console.log`; reports how many lines the stdout tail is withholding; and no longer
+      swallows browser-launch errors (`HP-03`, still present in the file that recorded it).
+      - **`HP-13`**: the readiness check was written from `ci.sh`'s comment and **omitted the 200 ms
+        that makes it work**, so it passed the exact squatter case it was written for. Found by
+        running it against a real squatter, not by reading it.
+      - **`HP-14`**: the "interesting tail" filter matches `gl`, so every `gl.*` gauge matched — the
+        tail was **3 diagnostic lines out of 2714**, all pushed past the cut and invisible in every
+        run this harness ever had.
+      *Original entry:* ~~never run~~ — **run 2026-08-07, and it works** — but **only with
       `GX_BUILD_DIR` set**. Its usage comment says `node scratch-capture.mjs`; with the default it
       dies `build not found`, because `serve-game.mjs` defaults to `build/wasm-engine` while the
       Release tree is `build/wasm-engine-release`. It also writes its full console log to a
