@@ -489,7 +489,7 @@ thing that separated them was instrumentation.
 | **AB-01** | A GPU at idle clocks during gameplay diagnoses the submission path by itself, and excludes storage, vsync, scheduling and simulation without testing them. |
 | **AB-02** | The WebGL renderer string names the **backend API**, not only the GPU. `ANGLE (…, OpenGL 4.5.0)` is a finding, not a reassurance. |
 | **AB-03** | A performance comparison is only valid if both sides carry the same content. `pack-assets.sh` defaults to a menu-only bundle and briefly "proved" the wrong conclusion. |
-| **AB-04** | On Linux, per-draw-call driver cost can matter more than the GPU. An integrated AMD part on Mesa beat an RTX 4080 on NVIDIA GL by 2×. |
+| **AB-04** | On Linux, per-GL-call driver cost can matter more than the GPU. An integrated AMD part on Mesa beat an RTX 4080 on NVIDIA GL by 2×. *Which* calls is `AB-06` — buffer uploads, not draws. |
 | **AB-07** | The textbook fix can be the wrong fix. Promoting the usage hint won 1.5× on Vulkan; textbook orphaning (`glBufferData(NULL)` + `SubData`) *lost* 1.5× on OpenGL. Neither was predictable from the spec — both depend on the driver underneath. |
 | **AB-06** | It was `GLBuffer::Unlock` re-uploading the whole staging vector with a `STATIC_DRAW` hint, 60×/frame at 461 µs — a pipeline stall, 88% of the frame. Fixing it helps every vendor; the browser flag helps only NVIDIA. |
 | **AB-05** | A mechanism that explains every symptom can still be false. Draw calls were 264/frame and 0.79 ms — under 3% — and Vulkan issued *more* of them while running twice as fast. Instrument before optimising; the negative result killed three plans in one rebuild. |
