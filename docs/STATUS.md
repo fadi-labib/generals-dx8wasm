@@ -131,6 +131,8 @@ backend and runs a real, playable build.
   remaining scene work is worth 0% at 60 Hz and ~21% uncapped as a hard ceiling, and is marked
   do-not-start** (`IM-16`). The only performance question left is what that 7.56 ms is.
   Full evidence: **[RESULTS-2026-08-07-client-frame-phases.md](RESULTS-2026-08-07-client-frame-phases.md)**.
+  ⚠️ **What none of this establishes** — including two claims from that session that did not hold up:
+  **[VERIFICATION-GAPS-2026-08-07.md](VERIFICATION-GAPS-2026-08-07.md)**.
 
   The port was **CPU-bound in the graphics layer, not GPU-bound** — under OpenGL the 4080 sat at
   *idle clocks* (P8 / 210 MHz / 10 W) mid-skirmish, which is why a machine with an integrated AMD

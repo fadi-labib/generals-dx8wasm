@@ -30,11 +30,16 @@ Integration project: **C&C Generals: Zero Hour in the browser via the clean-room
 - **Starting a session?** [`docs/NEXT-SESSION-2026-08-08.md`](docs/NEXT-SESSION-2026-08-08.md) —
   what to pick up and in what order, with the setup gotchas that invalidate measurements.
 - **About to act on a belief about why something is slow or broken?**
-  [`docs/LESSONS-2026-08-07.md`](docs/LESSONS-2026-08-07.md) `IM-01…IM-15`. **Instrument first**, and
+  [`docs/LESSONS-2026-08-07.md`](docs/LESSONS-2026-08-07.md) `IM-01…IM-18`. **Instrument first**, and
   build the instrument so it can *kill* the work behind it. A mechanism that explains every symptom
   is a prior, not evidence — `AB-05` cost four hours proving that, and `IM-04` nearly repeated it.
   Give any breakdown a **signed** completeness check and emit its denominator (`IM-11`, `IM-12`):
   both caught real bugs here, one of them in the instrument itself.
+- **About to trust a number from 2026-08-07?** Read
+  [`docs/VERIFICATION-GAPS-2026-08-07.md`](docs/VERIFICATION-GAPS-2026-08-07.md) first — a deliberate
+  inventory of what that session did *not* establish, including two of its own claims that failed the
+  standard it applied to everything else: no gate asserts any performance number, and five client
+  phases report values below the clock's 5 µs resolution.
 - **Reading a frame number?** `frame.client` is a **span**, not a gauge, and it is only ~29% of the
   wall-clock frame — `1000/frame.client` is **not** fps and once overstated this port by 3×
   (`IM-15`, `AB-22`). Count `frame.client` spans per one-second window, or read `client.frames`.

@@ -407,6 +407,41 @@ with us. Those are two different things and conflating them cost a wrong answer.
       asks that modified versions not be identified as the original program. The gate asserts the
       name too, so branding drift is a test failure rather than a licence question later.
 
+## 0i. Nothing asserts a performance number — the 4.6× has no regression gate ⚠️ (2026-08-07)
+
+Full gap inventory: [VERIFICATION-GAPS-2026-08-07.md](VERIFICATION-GAPS-2026-08-07.md).
+
+Verified by search across `scripts/ci.sh` and every `web-runtime/*.mjs`: **`frame.client` is
+referenced only for presence and count, never magnitude, and `gl.buf_waste_ratio` is asserted
+nowhere.** A change could take the frame from 5.4 ms back to 25 ms and every gate stays green.
+
+This also **retracts a claim made earlier the same day**: `gl.buf_waste_ratio` sitting at 1.0 was
+written up as "a permanent regression detector … in every ordinary capture". It detects nothing,
+because nothing reads it (`GT-23`).
+
+- [ ] **Assert `gl.buf_waste_ratio` ≈ 1.0** in a CI_HEAVY capture. A regression to whole-buffer
+      respecification takes it to ~28, so the signal is enormous and the threshold can be loose.
+- [ ] **Assert an upper bound on `gl.buf_upload_ms` or `frame.client`.** It does not need to be tight
+      to be worth having — one that catches an order of magnitude beats none.
+- [ ] Obstacle, stated: both need a real GPU and a Release engine, so they belong in `CI_HEAVY`,
+      which never runs on the hosted path. A bound that only ever runs locally is still better than
+      a comment claiming a detector exists.
+
+## 0j. The client-phase instrument is resolution-limited ⚠️ (2026-08-07)
+
+`performance.now()` in the game's context ticks at **5 µs** (measured — `crossOriginIsolated` is
+true, so the coarse 100 µs clamp does not apply). Five of the eleven client phases report
+**0.001–0.003 ms, below a single tick**: `shell`, `strings`, `terrain`, `video`, `display_update`.
+
+- [x] ~~Are the small phases real?~~ — **no, they are bounds.** Each is ≲5 µs/frame. That is still
+      enough to conclude they do not matter, but **the printed values are not data** and must not be
+      quoted as such (`IM-18`).
+- [x] ~~Is the +0.3% residual real?~~ — **no.** Two clock reads per phase across ten phases allow
+      ±50 µs of quantization against a +15 µs residual, so it is indistinguishable from zero. The
+      accounting is *better* than "99.7%" implied, for a different reason than that number gave.
+- [ ] If a future breakdown needs sub-5 µs phases, it needs a different technique — accumulate across
+      frames before dividing, rather than timing each occurrence.
+
 ## 0h. The slowest player sets everyone's simulation rate — read from source, never measured ⚠️ (2026-08-07)
 
 In a network game the common logic rate is `ConnectionManager::getMinimumFps()` — **the minimum
