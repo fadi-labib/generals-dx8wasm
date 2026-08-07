@@ -38,6 +38,39 @@ Three corollaries, each earned separately:
   A match continuously records `/gxuser/Replays/00000000.rep`, so any change-detector in `/gxuser`
   fires on the replay first. Name the artifact you expect.
 
+### 1b. Instruments are oracles too (2026-08-07)
+
+A performance counter is an assertion about the world, and it can be wrong in the same ways a test
+can. Four rules, earned during the buffer-upload investigation
+([RESULTS-2026-08-07-buffer-upload-ranges.md](RESULTS-2026-08-07-buffer-upload-ranges.md)):
+
+- **Pick a counter that would read *exactly zero* if the plumbing were broken** (`IM-05`). Both
+  buffer wrappers had discarded `Lock`'s `DWORD` flags for the life of the file, so "the flags never
+  arrive" was the likeliest bug in the new code. `buf_discard` ≈ 6/frame and `buf_nooverwrite` ≈
+  49/frame — 93% of uploads — is an outcome broken plumbing cannot produce. A merely *plausible*
+  number would have proven nothing.
+- **Make the instrument able to kill the work it precedes** (`IM-02`). An instrument that can only
+  ever say "proceed" is a formality. State the decision rule and its numeric bar *before* the first
+  measurement (`IM-03`), or the bar will be chosen to fit the number.
+- **One condition is not enough when the mechanism has more than one failure mode** (`IM-04`). "There
+  are wasted bytes" was necessary and *not sufficient*: the cost had previously been a pipeline
+  stall, and stall cost is per-call, so bytes could have been 28× wasteful and worth nothing to cut.
+- **The instrument tells you which binary you measured** (`IM-09`). A capture came back carrying the
+  *old* gauge names, which is how a `git stash pop` without a rebuild was caught before its numbers
+  were published as an "after". Artifacts do not follow source (`HP-12`).
+
+### Two ways a pixel comparison lied (2026-08-07)
+
+- **Green smokes need not touch the changed code** (`GT-09`). All 24 pixel smokes and the determinism
+  digest passed *byte-identically* across a deliberate behaviour change — because those smokes lock
+  **whole buffers** and so exercise the untouched `glBufferData` path, never the new sub-range one.
+  An unchanged digest across a behaviour change is a prompt to ask what the tests cover, not a
+  licence to relax.
+- **An animated background makes a frame-matched comparison impossible, and the diff will not say
+  so** (`GT-10`). A before/after of the same menu screen differed in **86% of pixels**, entirely from
+  the shell map's panning camera; both frames were correct. Without a deterministic scene, neither a
+  large nor a small pixel diff carries information. Pin the animation or drive a replay.
+
 ### Oracles that were measuring nothing
 
 - `lifecycle-test.mjs` v1 withheld the **page's** `requestAnimationFrame` and asserted "no catch-up

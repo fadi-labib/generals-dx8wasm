@@ -77,11 +77,29 @@ GPU instead of the zeros the staging vector holds.
 
 | metric | ANGLE/GL before | ANGLE/GL after | ANGLE/Vulkan before | ANGLE/Vulkan after |
 |---|---|---|---|---|
+| **`frame.client` median** | **24.96 ms (40 fps)** | **5.43 ms (184 fps)** | **8.69 ms (115 fps)** | **5.74 ms (174 fps)** |
 | `gl.buf_upload_ms` | 22.749 | **0.375** (−98.4%) | 5.247 | **0.379** (−92.8%) |
 | `gl.buf_uploads` | 73.1 | 75.9 | 73.5 | 75.1 |
 | bytes/frame | 49.8 MB | **2.0 MB** (−96%) | — | — |
 | `gl.buf_waste_ratio` | 28.1 | **1.000** | — | 1.000 |
-| menu FPS | 37 | **58** | — | — |
+| menu FPS (on-screen counter) | 37 | **58** | — | — |
+
+`frame.client` is emitted as a **span**, not a gauge — a first parse that matched only gauge `"v"`
+fields reported it missing. It is `{"k":"span","n":"frame.client","ms":…}`.
+
+### The backend gap collapsed — `AB-04` is largely dissolved
+
+**4.6× on ANGLE/OpenGL, 1.5× on ANGLE/Vulkan, and the two backends converged to within 6%**
+(5.43 vs 5.74 ms) from a 2.9× spread.
+
+This is the more consequential half of the result. `AB-04` said the port's frame rate depended more
+on Chrome's ANGLE backend than on the GPU, and the game grew a warning banner telling players to
+switch to Vulkan. **That is now close to false**: the backend-sensitive cost *was* the whole-buffer
+respecification, and it is gone. The dependency on a browser flag nobody sets has been replaced by
+code that is fast on the default.
+
+⚠️ **`web/gl-backend.js` now tells users something untrue** — it claims OpenGL "costs about **2×**
+the frame rate". Measured after this change: 1.06×. See the next-session plan.
 
 `gl.buf_bytes_uploaded` now counts what is *actually* sent, so `gl.buf_waste_ratio` sits at 1.0 and
 becomes a **permanent regression detector** in every ordinary capture, not a one-off diagnosis.

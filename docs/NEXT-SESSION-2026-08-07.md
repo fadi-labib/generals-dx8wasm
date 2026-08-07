@@ -1,7 +1,12 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 # Next session plan — after the 2026-08-06/07 performance + verification session
 
-> **The ORDERING below is superseded by**
+> **SUPERSEDED — this session is done.** Items 1–4 are complete
+> ([`NEXT-SESSION-2026-08-08.md`](NEXT-SESSION-2026-08-08.md) is the live plan;
+> [`LESSONS-2026-08-07.md`](LESSONS-2026-08-07.md) is what was learned). Kept as the record of what
+> was believed and in what order on 2026-08-07.
+>
+> **The ORDERING below was superseded by**
 > [`superpowers/specs/2026-08-07-buffer-upload-investigation-design.md`](superpowers/specs/2026-08-07-buffer-upload-investigation-design.md),
 > which re-ranks by impact and inserts a measurement step ahead of every hypothesis. The two biggest
 > changes: **items 3 and 4 swap** (instrument the buffer uploads *before* changing `Unlock`, because

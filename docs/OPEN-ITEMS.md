@@ -339,6 +339,22 @@ with us. Those are two different things and conflating them cost a wrong answer.
       asks that modified versions not be identified as the original program. The gate asserts the
       name too, so branding drift is a test failure rather than a licence question later.
 
+## 0g. `web/gl-backend.js` now tells players something false ⚠️ (2026-08-07)
+
+The in-game banner says Chrome on OpenGL "costs about **2× the frame rate**" and tells the player to
+switch to Vulkan. That was true when it was written. After `Unlock` learned to honour the locked
+range, `frame.client` is **5.43 ms on OpenGL vs 5.74 ms on Vulkan — a 1.06× gap**, because the
+backend-sensitive cost *was* the whole-buffer respecification (`AB-16`).
+
+- [ ] **Re-measure on a second GPU vendor first.** The convergence is confirmed on NVIDIA only, and
+      the original finding was vendor-sensitive — an integrated AMD/Mesa machine beat the 4080 on the
+      OpenGL path.
+- [ ] **Then reword or remove the banner.** If it stays, the number has to be re-derived, not
+      remembered. Consider whether it should exist at all now.
+
+`AB-16` is the general lesson: **a conclusion can expire when its cause is fixed**, and this one had
+been shipped to players as an instruction. Findings that become UI need an owner and a re-check.
+
 ## 0d. Platform coverage — claimed, not measured ⚠️ (2026-08-07)
 
 [RESULTS-2026-08-07-frame-cost-and-platforms.md](RESULTS-2026-08-07-frame-cost-and-platforms.md)

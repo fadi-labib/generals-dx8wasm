@@ -42,19 +42,50 @@ backend and runs a real, playable build.
   | **+ `--use-angle=vulkan`** | 11.2 ms | 89 | P0, 2715 MHz, 55 W |
   | **+ `GL_DYNAMIC_DRAW`** (dx8wasm `7755c29`) | **7.7 ms** | **130** | |
 
-  **4.1× in total**, no game code touched. The display caps at 60 Hz, so this is now ~2× headroom
-  rather than 2× over budget. Buffer uploads are still 63% of what remains.
+  **4.1×**, no game code touched.
 
-  The port is **CPU-bound in the graphics layer, not GPU-bound** — under OpenGL the 4080 sat at
+- **Buffer uploads are no longer the frame** ✅ — **2026-08-07** (`dx8wasm` `a17be3e`).
+  `GLBuffer::Unlock` now honours the range `Lock` was given instead of re-sending the whole staging
+  vector. Same RTX 4080 SUPER, same scene, both backends:
+
+  | per frame | ANGLE=opengl | ANGLE=vulkan |
+  |---|---|---|
+  | **`frame.client`** | 24.96 → **5.43 ms** (40 → **184** fps) | 8.69 → **5.74 ms** (115 → 174 fps) |
+  | `gl.buf_upload_ms` | 22.75 → **0.375** (−98.4%) | 5.25 → **0.379** (−92.8%) |
+  | bytes uploaded | 49.8 MB → **2.0 MB** | |
+  | `gl.buf_waste_ratio` | 28.1 → **1.000** | 1.000 |
+
+  **The backend gap collapsed from 2.9× to 1.06×** (5.43 vs 5.74 ms). The cost that made Chrome's
+  ANGLE backend matter *was* the whole-buffer respecification, so the finding above — that frame rate
+  depends on a browser flag more than on the GPU — is now largely dissolved. ⚠️ **This makes
+  `web/gl-backend.js`'s banner wrong**: it still tells players OpenGL "costs about 2× the frame
+  rate". Measured: 1.06×.
+
+  Measured GL cost per frame **24.58 → 2.88 ms (8.5×)**. The engine's dynamic VB is a ring
+  sub-allocator locking ~24 KB of a ~672 KB buffer, so nearly every byte re-sent was already on the
+  GPU. **`gl.buf_waste_ratio` now sits at 1.0 in every capture and is a standing regression
+  detector.** The frame is no longer dominated by any single measured GL term, so the next
+  performance question must start from a fresh measurement rather than from this one.
+
+  Method matters here as much as the number: the fix was gated on **two** conditions fixed in
+  advance, and the second (*does the cost scale with bytes at all, or is it fixed per call?*) is the
+  one that could have killed it — see `IM-04` in
+  **[LESSONS-2026-08-07.md](LESSONS-2026-08-07.md)**.
+  Full evidence: **[RESULTS-2026-08-07-buffer-upload-ranges.md](RESULTS-2026-08-07-buffer-upload-ranges.md)**.
+
+  ⚠️ **Two things this did NOT establish**: no frame-matched pixel proof covers the new sub-range
+  path (the 24 pixel smokes lock whole buffers; the shell map animates so no two in-game captures
+  share a camera), and `gl.draw_ms` roughly doubled on both backends for reasons not measured.
+
+  The port was **CPU-bound in the graphics layer, not GPU-bound** — under OpenGL the 4080 sat at
   *idle clocks* (P8 / 210 MHz / 10 W) mid-skirmish, which is why a machine with an integrated AMD
-  GPU on Mesa beat it. The cost is **buffer uploads**: 60+ per frame, 88% of the slow frame. Draw
-  calls are **1.9%** — an earlier version of this line blamed per-draw-call overhead and was wrong
-  by an order of magnitude, which is recorded rather than quietly edited (`AB-05`). The flat
-  "60 FPS" claim that used to sit here was true only on a cheap backend and made 30 FPS look like a
-  regression it was not.
+  GPU on Mesa beat it. Draw calls are **1.9%** — an earlier version of this line blamed
+  per-draw-call overhead and was wrong by an order of magnitude, which is recorded rather than
+  quietly edited (`AB-05`). The flat "60 FPS" claim that used to sit here was true only on a cheap
+  backend and made 30 FPS look like a regression it was not.
   Measurements, and the six hypotheses eliminated on the way:
   **[RESULTS-2026-08-06-angle-backend.md](RESULTS-2026-08-06-angle-backend.md)**.
-  What is left, and what Windows/Android need:
+  What Windows/Android need:
   **[RESULTS-2026-08-07-frame-cost-and-platforms.md](RESULTS-2026-08-07-frame-cost-and-platforms.md)**.
 - **Distribution** — static-host build (COI service worker supplies COOP/COEP) and
   **BYO-assets** (import your own install into OPFS; ships no game data). See **[DISTRIBUTION.md](DISTRIBUTION.md)**.
