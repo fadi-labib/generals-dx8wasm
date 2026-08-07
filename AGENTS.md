@@ -27,6 +27,8 @@ Integration project: **C&C Generals: Zero Hour in the browser via the clean-room
 - **Layout**: `engine/GeneralsX/` (the GeneralsX engine submodule, `wasm-build` branch — the actual
   game tree), `web-mp/` (multiplayer JS bridge + signaling broker), `bringup/` (the standalone SDK
   harness), `cmake/`, `docs/`, `scripts/`, `PLAN.md`.
+- **Starting a session?** [`docs/NEXT-SESSION-2026-08-07.md`](docs/NEXT-SESSION-2026-08-07.md) —
+  what to pick up and in what order, with the setup gotchas that invalidate measurements.
 - **Picking this up cold**: [`docs/STATUS.md`](docs/STATUS.md) for what works, then
   [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md), which is the authority on *what is left* (close items in
   the same commit that fixes them — it has drifted otherwise).

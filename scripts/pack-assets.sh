@@ -68,6 +68,24 @@ if [ "${IN_GAME:-0}" = "1" ] && [ "${SCRIPTS:-1}" = "1" ]; then
   fi
 fi
 
+# Loose Data/WaterPlane (32 .tga water textures). DISK ONLY -- audited 2026-08-07 by indexing all
+# 25375 entries across every .big and checking each loose file against them: NONE of these 32 are
+# inside an archive, so if they are not preloaded the game simply has no water textures.
+#
+# This was missing here while the BYO path imports it, which is the same defect as the cursors in
+# mirror image: the two asset paths drifted and nothing compared them until someone asked "is
+# anything else missed, like the cursors were?". Absence renders wrong rather than failing, so no
+# gate could have caught it (BY-02).
+#
+# In-game only: a menu-only bundle never draws water.
+if [ "${IN_GAME:-0}" = "1" ]; then
+  if [ -d "$DATA/Data/WaterPlane" ]; then
+    ARGS+=(--preload "$DATA/Data/WaterPlane@/Data/WaterPlane")
+  else
+    echo "warn: missing loose $DATA/Data/WaterPlane (water will render untextured)"
+  fi
+fi
+
 # Bink cinematics (EA logo, sizzle reel, mission intros). Loose .bik files the game
 # plays by path (Data\Movies, Data\English\Movies) via FFmpegVideoPlayer — the wasm
 # FFmpeg build includes the bink/binkaudio decoders. OFF by default: the full set is

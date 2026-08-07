@@ -248,6 +248,16 @@ Remaining items below are what the completed run leaves open, not what blocks it
 
 ## 0e. Verification gaps found by auditing this session ⚠️ (2026-08-07)
 
+> **Ordered plan for picking this up:**
+> [`NEXT-SESSION-2026-08-07.md`](NEXT-SESSION-2026-08-07.md). This file stays the authority on
+> *what* is open; that one says *in what order* and why.
+
+- [x] ~~`pack-assets.sh` was missing `Data/WaterPlane`~~ — **fixed 2026-08-07**. Audited by indexing
+      all 25375 archive entries: all 127 loose files under `Data/` are disk-only, none duplicated in
+      an archive. Full table in [`ASSET-COMPLETENESS.md`](ASSET-COMPLETENESS.md). The packed path was
+      missing water textures while BYO had them — the cursors defect in mirror image, found only
+      because someone asked "is anything else missed, like the cursors were?".
+
 - [ ] **Port the dependency preflight to `dx8wasm/scripts/ci.sh`** (`HP-09`). The SDK has the same
       gitignored `web-runtime/node_modules` and no check, so its CI dies with the identical
       `ERR_MODULE_NOT_FOUND` naming an innocent file. This repo's `ci.sh` gained that preflight
