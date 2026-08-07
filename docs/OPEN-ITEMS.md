@@ -290,7 +290,19 @@ Remaining items below are what the completed run leaves open, not what blocks it
       hardcoded `/tmp/gx-console.log` while stdout carries only the last 40 "interesting" lines,
       which silently truncates any telemetry analysis done from stdout. It was the measurement rig
       for the whole buffer investigation.
-- [ ] **No gated test covers the buffer-upload instrument or the sub-range path** (2026-08-07). The
+- [x] ~~**No gated test covers the sub-range upload path**~~ — **closed 2026-08-07** (`dx8wasm`
+      `90a1e6f`). `runtime/test/buffer_range_smoke.cpp` drives a non-zero-offset partial lock and
+      asserts both halves of the result; **mutation-tested** by replacing `up_off` with `0`, which
+      fails it (`GT-13`). Gated via `phase2.gpu.test.mjs` in `dx8wasm/scripts/ci.sh`.
+- [ ] **Still no frame-matched *in-game* pixel proof** (2026-08-07). The smoke covers the mechanism
+      on a synthetic scene; it does not prove the *game* renders identically. Needs a deterministic
+      capture — replay-driven, or the shell map animation pinned (`GT-10`).
+- [ ] **~45% of the frame is unaccounted for** (2026-08-07). `frame.client` 5.43 ms against a
+      measured GL subtotal of 2.88 ms. Engine CPU work outside any timed GL call — scene traversal,
+      culling, render-list building. It was always there; removing the dominant term made it visible.
+      **Needs its own instrument before anyone reasons about it.** This is where the next performance
+      question lives.
+- [ ] **No gated test covers the buffer-upload *instrument*** (2026-08-07). The
       Stage A gauges were validated *in situ* — 93% of uploads carried a lock flag, which cannot
       happen if the flags plumbing is broken; `buf_lock_oob`/`buf_unlock_unmatched` both 0; and
       `gl.buf_waste_ratio` landing on **exactly** 1.000 after the fix. That is strong evidence but
@@ -346,11 +358,16 @@ switch to Vulkan. That was true when it was written. After `Unlock` learned to h
 range, `frame.client` is **5.43 ms on OpenGL vs 5.74 ms on Vulkan — a 1.06× gap**, because the
 backend-sensitive cost *was* the whole-buffer respecification (`AB-16`).
 
-- [ ] **Re-measure on a second GPU vendor first.** The convergence is confirmed on NVIDIA only, and
-      the original finding was vendor-sensitive — an integrated AMD/Mesa machine beat the 4080 on the
-      OpenGL path.
-- [ ] **Then reword or remove the banner.** If it stays, the number has to be re-derived, not
-      remembered. Consider whether it should exist at all now.
+- [x] ~~**Reword the banner**~~ — **done 2026-08-07**. The multiplier is gone entirely; the copy now
+      names the backend in use and says trying Vulkan is cheap, which stays true regardless of the
+      number. **`gl-backend-test.mjs` now asserts no performance multiplier can come back** — and
+      that guard was itself verified against the historical `2×` string, because the first version of
+      it matched `2x` and *missed* `2×` (`GT-15`).
+- [ ] **Re-measure on a second GPU vendor, and in a live skirmish.** Still open, and the reason the
+      banner was softened rather than deleted. The convergence is NVIDIA-only and menu-only;
+      `AB-04`'s original 2.3× was measured on a live skirmish. An integrated AMD/Mesa machine beat
+      the 4080 on the OpenGL path, so the vendor rule (`r.slow`) may still be right for reasons this
+      session did not test.
 
 `AB-16` is the general lesson: **a conclusion can expire when its cause is fixed**, and this one had
 been shipped to players as an instruction. Findings that become UI need an owner and a re-check.

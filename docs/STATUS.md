@@ -57,9 +57,11 @@ backend and runs a real, playable build.
 
   **The backend gap collapsed from 2.9× to 1.06×** (5.43 vs 5.74 ms). The cost that made Chrome's
   ANGLE backend matter *was* the whole-buffer respecification, so the finding above — that frame rate
-  depends on a browser flag more than on the GPU — is now largely dissolved. ⚠️ **This makes
-  `web/gl-backend.js`'s banner wrong**: it still tells players OpenGL "costs about 2× the frame
-  rate". Measured: 1.06×.
+  depends on a browser flag more than on the GPU — is now largely dissolved. `web/gl-backend.js`'s
+  banner **no longer quantifies the difference at all**, and a gate stops the claim returning: a
+  measured constant in UI is a claim with no owner, and this one shipped to players as an instruction
+  after its premise was deleted (`AB-16`). Still unmeasured: a second GPU vendor, and a live skirmish
+  rather than the menu.
 
   Measured GL cost per frame **24.58 → 2.88 ms (8.5×)**. The engine's dynamic VB is a ring
   sub-allocator locking ~24 KB of a ~672 KB buffer, so nearly every byte re-sent was already on the
@@ -73,9 +75,16 @@ backend and runs a real, playable build.
   **[LESSONS-2026-08-07.md](LESSONS-2026-08-07.md)**.
   Full evidence: **[RESULTS-2026-08-07-buffer-upload-ranges.md](RESULTS-2026-08-07-buffer-upload-ranges.md)**.
 
-  ⚠️ **Two things this did NOT establish**: no frame-matched pixel proof covers the new sub-range
-  path (the 24 pixel smokes lock whole buffers; the shell map animates so no two in-game captures
-  share a camera), and `gl.draw_ms` roughly doubled on both backends for reasons not measured.
+  **About a third of the saving relocated rather than vanished** — per-draw-call cost rose
+  2.2 → 4.0 µs (GL) and 2.4 → 4.2 µs (Vulkan), because patching a buffer in place makes the driver
+  synchronise where a full respecify let it orphan. Not recoverable here: WebGL2 has no buffer
+  mapping and emscripten's `glMapBufferRange` rejects `GL_MAP_UNSYNCHRONIZED_BIT` (`AB-14`,
+  `AB-18`). The sub-range path is now covered by a mutation-tested smoke (`buffer_range_smoke`).
+
+  ⚠️ **What this did NOT establish**: no frame-matched *in-game* pixel proof (the shell map animates,
+  so no two captures share a camera), **~45% of the frame is now unaccounted for** — engine CPU work
+  outside any timed GL call, which is where the next performance question lives — and the backend
+  convergence is NVIDIA-only and menu-only, where `AB-04`'s original 2.3× was a live skirmish.
 
   The port was **CPU-bound in the graphics layer, not GPU-bound** — under OpenGL the 4080 sat at
   *idle clocks* (P8 / 210 MHz / 10 W) mid-skirmish, which is why a machine with an integrated AMD

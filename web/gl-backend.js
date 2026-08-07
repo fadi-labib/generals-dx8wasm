@@ -85,9 +85,22 @@
       'stroke-linecap="round" stroke-linejoin="round" style="flex:none;margin-top:2px">' +
       '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>' +
       '<line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>' +
-      '<div style="flex:1"><b>Your browser is using a slow graphics backend.</b> Chrome is driving ' +
-      'this GPU through OpenGL, which costs about <b>2&times; the frame rate</b> here. Switch it to ' +
-      'Vulkan and restart Chrome:<br>' +
+      // NO PERFORMANCE MULTIPLIER APPEARS IN THIS TEXT, deliberately, and gl-backend-test.mjs
+      // asserts that it never comes back. This banner used to say OpenGL "costs about 2x the frame
+      // rate", which was true when written (AB-04: 31.5 ms vs 11.2 ms on a live skirmish) and became
+      // false when the cause was fixed. The backend-sensitive cost WAS GLBuffer::Unlock respecifying
+      // whole buffers; with Unlock honouring the locked range, frame.client measures 5.43 ms on
+      // OpenGL against 5.74 ms on Vulkan -- a 1.06x gap, on the same NVIDIA GPU and scene
+      // (docs/RESULTS-2026-08-07-buffer-upload-ranges.md).
+      //
+      // A measured constant baked into UI is a claim with no owner: it cannot notice that its own
+      // premise was removed. So the copy now says only what stays true -- which backend is in use,
+      // and that trying the other one is cheap -- and the suggestion is framed as worth testing
+      // rather than as a known cost. The remaining measurement gap is honest: the convergence was
+      // measured on the menu shell map on NVIDIA, not in a live skirmish and not on a second vendor.
+      '<div style="flex:1"><b>Chrome is driving this GPU through OpenGL.</b> On some NVIDIA drivers ' +
+      'the Vulkan backend performs better, and switching costs nothing to try. If the game feels ' +
+      'slow, change it and restart Chrome:<br>' +
       '<code style="display:inline-block;margin-top:6px;padding:3px 7px;border-radius:5px;' +
       'background:#1b1408;color:#f0a23c">chrome://flags/#use-angle</code> ' +
       '<span style="color:#cbbb93">&rarr; Choose ANGLE graphics backend &rarr; Vulkan</span></div>';

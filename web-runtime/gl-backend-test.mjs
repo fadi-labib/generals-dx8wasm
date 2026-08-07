@@ -89,8 +89,25 @@ check(!!banner, 'the banner renders when asked');
 check(/chrome:\/\/flags\/#use-angle/.test(banner?.text || ''),
   'the banner names the exact flag to change');
 check(/vulkan/i.test(banner?.text || ''), 'the banner names the backend to switch to');
-check(!/frame\.client|ms\b/.test(banner?.text || ''),
+// `\bms\b`, not `ms\b`: the latter matches the "ms" inside ordinary words -- "performs", "forms",
+// "items", "problems" -- so it failed on copy that contained no unit at all. Intent is unchanged
+// (no harness units in player-facing text); this only stops it firing on English.
+check(!/frame\.client|\bms\b/.test(banner?.text || ''),
   'the banner speaks to a player, not in harness units');
+
+// NO PERFORMANCE MULTIPLIER. This is a regression guard on a specific mistake, not style policing.
+// The banner used to promise OpenGL cost "about 2x the frame rate" -- measured, true when written
+// (AB-04), and made FALSE by the fix that removed the cause: with GLBuffer::Unlock honouring the
+// locked range the two backends measure within 1.06x of each other. A number baked into UI is a
+// claim with no owner; it cannot notice its own premise was deleted, and this one shipped to players
+// as an instruction for however long it took someone to re-measure. So the copy is allowed to name
+// the backends and the flag, and is not allowed to quantify the difference.
+// The `x` alternative needs the \b (so "4x4" is not a multiplier); `×` and `&times;` must NOT have
+// one, because a word boundary never follows a non-word character -- an earlier spelling of this
+// check used a single trailing \b for all three and therefore missed "2×", which is the exact
+// string it exists to catch. Verified against both spellings before being trusted.
+check(!/\d\s*(?:&times;|×)|\d\s*x\b/i.test(banner?.text || ''),
+  'the banner carries no performance multiplier — that claim expired once already (AB-16)');
 
 await page.evaluate(() => window.GXGLBackend.__banner({ backend: 'opengl', vendor: 'nvidia', slow: true }));
 check(await page.evaluate(() => document.querySelectorAll('#gx-gl-hint').length) === 1,
