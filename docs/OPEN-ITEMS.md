@@ -183,9 +183,60 @@ it.
       `--use-angle=vulkan` rescues NVIDIA only, this is the cost every vendor pays — including the
       Mesa machines that were already "fast".
 - [x] ~~Time the state-change and upload paths~~ — done, see above.
+- [ ] **Why 67 buffer uploads per frame at all?** Nobody has looked at *what* the engine re-locks.
+      If some of those are static geometry being needlessly respecified, removing them is free and
+      helps every backend. Instrument by call site (`gl.uploads` is currently one number).
+- [ ] **NVIDIA's OpenGL driver stalls ~460 µs per buffer upload and it is unexplained.** It ignores
+      the `GL_DYNAMIC_DRAW` hint *and* got **worse** with textbook orphaning (726 µs), so it is
+      neither memory placement nor the discard signal. Only affects players who never set
+      `--use-angle=vulkan`, which `web/gl-backend.js` now warns about — so this is low priority
+      unless the hint proves ineffective in the wild.
+- [ ] **~1.7 ms per frame is unattributed**, and it is *stable across backends*, so it is probably
+      game-side CPU (W3D scene walk / culling) rather than anything in the graphics layer. Would need
+      a span inside `TheGameClient->UPDATE()` above the D3D8 boundary to confirm.
 - [ ] **Still do NOT start batching or a WebGPU backend.** Both are falsified for this workload:
       draws are 1.9% of the frame (`AB-05`), and the cost is a per-upload stall that neither
       addresses. `dx8wasm`'s ROADMAP Phase 5 carries the same precondition.
+
+## 0c. `CI_HEAVY=1` — reached the capture gates for the first time, still red ⚠️ (2026-08-07)
+
+Everything it needs finally exists on one machine (Release engine, full 22-archive 1.92 GB bundle,
+RTX 4080, retail folder). Two prior blockers are fixed — the `curl` squatter guard and 15 harnesses
+that could not start (`HP-05`). It now gets past the engine build and into the gates.
+
+- [ ] **Gate 1 of 10 fails: `options-roundtrip-test`, the "Alternate Mouse Setup" check box.**
+      `Options.ini` *does* change now, so the click sequence reaches the Options screen and ACCEPT
+      works — this is check-box-specific. The harness's own error names the two candidates: TOGGLE
+      (266,372) drifted off the gadget, or check-box gadgets stopped receiving synthetic clicks while
+      push buttons still work. **Pre-existing**, not caused by anything this session changed; it is
+      simply the first time anything ran far enough to see it.
+      (One regression *was* found and fixed here first — the backend hint overlay covering ACCEPT,
+      `GT-05`.)
+- [ ] **Nine gates after it have still never executed.** Including `mp-lobby-n` and
+      `replay-determinism-test`, which have not run since their paths were fixed.
+- [ ] **Six harnesses remain unproven** — `mp-2p`, `mp-lobby-n`, `mp-nav`,
+      `replay-determinism-test`, `scratch-capture`, `video-test`. Each drives the shell menu or loads
+      a map, so each needs this path to work.
+- [ ] **`replay-determinism-test.mjs:85` imports from OUTSIDE the repo**
+      (`../../dx8wasm/web-runtime/otel/ndjson-to-otel.mjs`). It resolves here only because a sibling
+      `dx8wasm/` checkout happens to sit at the right depth — the same class as `HP-05`, surviving
+      the sweep only because it is a *relative* path. Vendor it, submodule it, or make it a soft
+      dependency.
+
+## 0d. Platform coverage — claimed, not measured ⚠️ (2026-08-07)
+
+[RESULTS-2026-08-07-frame-cost-and-platforms.md](RESULTS-2026-08-07-frame-cost-and-platforms.md)
+predicts Windows is unaffected by the ANGLE finding (it defaults to **Direct3D 11** there, not
+OpenGL) and that Android needs the *buffer* work more than desktop does. Both are reasoned from
+ANGLE's documented per-platform defaults. **Neither has been run.**
+
+- [ ] **One capture on Windows** — read `window.__gxGL` and `frame.client`. If ANGLE reports `d3d`
+      and the frame is healthy, the prediction holds and can stop being hedged.
+- [ ] **One capture on Android** — `adb reverse` recipe is in [MANUAL-TESTS.md](MANUAL-TESTS.md).
+      Expect the buffer uploads to dominate harder: tile-based GPUs interact badly with mid-frame
+      respecification, and bandwidth is shared with the CPU.
+- [ ] **Neither claim should be repeated as fact until then.** This session spent four hours on a
+      mechanism that explained every symptom and was false (`AB-05`).
 
 ## 1. Untested — real code exists, never confirmed in a live tab ⚠️
 
