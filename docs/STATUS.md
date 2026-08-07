@@ -51,7 +51,7 @@ backend and runs a real, playable build.
   | per frame | ANGLE=opengl | ANGLE=vulkan |
   |---|---|---|
   | **`frame.client`** | 24.96 → **5.43 ms** | 8.69 → **5.74 ms** |
-  | **frames/sec (measured)** | 33.8 → **59.3** (60 Hz cap) | — |
+  | **frames/sec (measured)** | 33.8 → **59.3** (browser rAF cap) | — |
   | `gl.buf_upload_ms` | 22.75 → **0.375** (−98.4%) | 5.25 → **0.379** (−92.8%) |
   | bytes uploaded | 49.8 MB → **2.0 MB** | |
   | `gl.buf_waste_ratio` | 28.1 → **1.000** | 1.000 |
@@ -86,7 +86,7 @@ backend and runs a real, playable build.
   so no two captures share a camera), and the backend convergence is NVIDIA-only and menu-only, where
   `AB-04`'s original 2.3× was a live skirmish.
 
-- **The frame accounts for itself again — and the port is vsync-capped** ✅ — **2026-08-07**
+- **The frame accounts for itself again — and the port is browser-rAF-capped, not CPU-bound** ✅ — **2026-08-07**
   (engine `0bc86c21a`). Eleven per-second gauges around the phases of `GameClient::update()`, which
   is what `frame.client` wraps. **99.7% accounted, residual +0.3%.**
 
@@ -98,15 +98,25 @@ backend and runs a real, playable build.
 
   **The missing time was never spread across the client frame — it is all inside
   `TheDisplay->DRAW()`.** Inside that: **2.27 ms of GL calls against 2.42 ms of non-GL scene work**
-  (traversal, culling, render-list building), which is the next layer and has no instrument yet.
+  (traversal, culling, render-list building). That scene work has no breakdown — and is **marked
+  do-not-start**, for the reason two paragraphs down.
 
   ⚠️ **CORRECTION — the port runs at ~60 fps, not 184.** Counting `frame.client` spans per emission
-  window gives the real rate: **33.8 → 59.3 fps** (max 61, a 60 Hz cap), matching the on-screen
-  counter's 37 → 58. An earlier line here read `1000/frame.client` as fps; that was ~true while
-  uploads dominated (`frame.client` ≈ 84% of the wall-clock frame) and became **3× wrong** once the
-  fix made it 29% (`IM-15`). **The port is now vsync-limited, not CPU-limited in the client frame** —
-  further `frame.client` work buys headroom for weak GPUs, mobile and high-refresh displays, not fps
-  here. Unconfirmed outside a headless capture.
+  window gives the real rate: **33.8 → 59.3 fps** (max 61), matching the on-screen counter's 37 → 58.
+  An earlier line here read `1000/frame.client` as fps; that was ~true while uploads dominated
+  (`frame.client` ≈ 84% of the wall-clock frame) and became **3× wrong** once the fix made it 29%
+  (`IM-15`).
+
+  **The cap is the browser's rAF cadence, not the engine's own limiter** — removing it
+  (`--disable-gpu-vsync --disable-frame-rate-limit`) gives **88 fps median**. Both mechanisms
+  predicted exactly 60 (`emscripten_set_main_loop(…, 0, …)`, and `m_framesPerSecondLimit = 60` with
+  `FramePacer::update()`), which is why it was measured rather than read (`AB-23`).
+
+  **The port is not limited by engine CPU work at all.** Even uncapped, client + logic + present is
+  **3.81 ms of an 11.36 ms frame (33.5%)**; two thirds is outside the engine — GPU execution,
+  compositing, rAF scheduling, none of it yet separated (`AB-24`). Consequence: **breaking down the
+  remaining scene work is worth 0% at 60 Hz and ~21% uncapped as a hard ceiling, and is marked
+  do-not-start** (`IM-16`). The only performance question left is what that 7.56 ms is.
   Full evidence: **[RESULTS-2026-08-07-client-frame-phases.md](RESULTS-2026-08-07-client-frame-phases.md)**.
 
   The port was **CPU-bound in the graphics layer, not GPU-bound** — under OpenGL the 4080 sat at

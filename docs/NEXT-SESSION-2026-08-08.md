@@ -25,7 +25,9 @@ it nearly let through a fix that would have been worthless (`IM-04`).
 3. ✅ Explain the `gl.draw_ms` doubling — per-draw sync cost, not scene volume.
 4. ✅ Re-measure the frame — and it produced the new headline question, since answered.
 5. ✅ Instrument the unaccounted 45% — it is all inside `TheDisplay->DRAW()`; 99.7% accounted.
-6. ✅ Corrected a published fps figure: the port is vsync-capped at ~60, not 184 (`IM-15`).
+6. ✅ Corrected a published fps figure: the port runs at ~60 fps, not 184 (`IM-15`).
+7. ✅ Confirm what the cap is — the browser's rAF, not the engine's `FramePacer` (`AB-23`) — which
+   demoted the scene-work breakdown to "do not start" (`IM-16`).
 
 ## Setup, once per checkout
 
@@ -65,29 +67,37 @@ frames — `replay.crc_compared` is the honest oracle, and `ReplaySimulation.cpp
 
 This also unlocks every future rendering change, which currently has the same problem.
 
-### 2. Confirm the 60 fps cap outside a headless capture ⚠️
-`AB-22`: the port renders 4.85 ms of client work into a 16.7 ms budget and then waits — **it is
-vsync-limited, not CPU-limited**. If that holds in a real browser, then item 2 *does not raise the
-frame rate on this hardware* and is only worth doing for weak GPUs, mobile and high-refresh displays.
-Headless Chrome's rAF cadence may not match a normal window.
+### 2. ~~Confirm the 60 fps cap~~ — **DONE** ✅, and it demoted item 3
+Removing the browser's cap (`--disable-gpu-vsync --disable-frame-rate-limit`) took the port from
+**60 to 88 fps median**. So the limit is the browser's **rAF cadence**, not the engine's own
+`FramePacer` — both predicted exactly 60, which is why it had to be measured rather than read
+(`AB-23`).
 
-**This is a ~10-minute check that decides whether the next several hours are worth spending**, which
-is why it sits above the work it gates.
+The consequence is the important part. Even **uncapped**, engine work (client + logic + present) is
+**3.81 ms of an 11.36 ms frame — 33.5%**. Two thirds of the frame is outside the engine entirely
+(`AB-24`).
 
-### 3. Break down the 2.42 ms of scene work inside `TheDisplay->DRAW()`
-The ~45% is no longer unaccounted — it was instrumented (`0bc86c21a`) and the answer is that **it is
-all in one place**: `TheDisplay->DRAW()` is 96.6% of `frame.client`, and inside it the split is
-2.27 ms of GL calls against **2.42 ms of non-GL scene work**. Everything else in the client frame
-sums to under 3.4%.
+### 3. ~~Break down the scene work inside `TheDisplay->DRAW()`~~ — **DEMOTED**, do not start
+It was the top remaining performance item. It is now worth **0% at 60 Hz** (the frame is cap-bound)
+and **~21% of frame time as an absolute ceiling** uncapped. Eliminating *every* millisecond of client
+work would reach ~120 fps at best. A three-minute experiment demoted several hours of planned work
+(`IM-16`).
 
-That 2.42 ms — W3D traversal, culling, sorting, render-list building — is now the **largest single
-unexplained cost in the frame** and has no breakdown. Same rule as last time: the cheapest instrument
-that can *kill* a candidate, and the numeric bar written down first.
+Worth doing only if a specific weaker target demands it — mobile, an integrated GPU, or a
+high-refresh display — and then with the payoff bounded *first*, as above.
 
-**Item 2 above decides whether this is worth doing at all — do it first.**
+### 3b. What is the 7.56 ms outside the engine? — the only performance question left ⚠️
+Two thirds of every frame, uncapped, is not engine code. Candidates, **none tested**: GPU execution
+of already-issued commands, canvas compositing, rAF scheduling overhead. Note the CPU-side `gl.*`
+gauges time the API *call*, not the GPU work it queues, so that work necessarily lands here.
 
-**Do NOT start batching or a WebGPU backend** — both carry an explicit do-not-start (`AB-05`, §0b,
-SDK roadmap Phase 5).
+This would mean the port is **GPU-bound uncapped**, which sits in tension with the 2026-08-06
+observation that the 4080 idled at P8/210 MHz mid-skirmish — that was measured when the CPU was the
+bottleneck, so it is not a contradiction, but it is not evidence either.
+
+**Instrument before hypothesising.** A GPU timer query (`EXT_disjoint_timer_query_webgl2`) would
+separate GPU execution from compositing; check availability before designing around it, the way
+`glMapBufferRange` was checked (`AB-18`).
 
 ### 4. Re-test the backend claim on a second vendor and in a skirmish
 The banner is no longer *wrong*, but the vendor rule (`r.slow` for NVIDIA-on-OpenGL) rests on a

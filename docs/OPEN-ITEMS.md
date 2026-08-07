@@ -303,15 +303,24 @@ Remaining items below are what the completed run leaves open, not what blocks it
       is 96.6% of `frame.client`** and everything else sums to under 3.4%. Inside that phase, GL calls
       are 2.27 ms and **non-GL scene work is 2.42 ms** (`AB-20`, `AB-21`).
       [RESULTS-2026-08-07-client-frame-phases.md](RESULTS-2026-08-07-client-frame-phases.md).
-- [ ] **The 2.42 ms of scene work inside `TheDisplay->DRAW()` has no breakdown** (2026-08-07). W3D
-      traversal, culling, sorting, render-list building are one undivided phase. **This is now the
-      largest single unexplained cost in the frame** and is the next layer to instrument — cheapest
-      instrument that can kill a candidate first (`IM-02`).
-- [ ] **The 60 fps cap is unconfirmed outside a headless capture** (2026-08-07). `AB-22` says the port
-      is vsync-limited — 4.85 ms of client work in a 16.7 ms budget — which if true means client-frame
-      optimisation no longer raises frame rate on this hardware. Headless Chrome's rAF cadence may not
-      match a real window. **Confirm in a normal browser before treating it as settled**, because it
-      changes what performance work is worth doing at all.
+- [x] ~~**The 60 fps cap is unconfirmed**~~ — **measured 2026-08-07**. Removing the browser's cap
+      gives **88 fps median**, so the limit is the browser's **rAF cadence**, not the engine's
+      `FramePacer`. Both predicted exactly 60, which is why reading the code could not settle it
+      (`AB-23`). The absolute 60 still belongs to this headless environment's refresh cadence.
+- [ ] **DEMOTED — the 2.42 ms of scene work inside `TheDisplay->DRAW()` has no breakdown**
+      (2026-08-07). Was the top performance item; **now marked do-not-start**. Even uncapped, engine
+      work is 33.5% of the frame, so this is worth **0% at 60 Hz** and **~21% as an absolute ceiling**
+      uncapped (`AB-24`, `IM-16`). Revisit only for a specific weaker target — mobile, integrated GPU,
+      high-refresh display — and bound the payoff first.
+- [ ] **What is the 7.56 ms outside the engine? The only performance question left** ⚠️
+      (2026-08-07). Two thirds of every uncapped frame is not engine code. Candidates, **none
+      tested**: GPU execution of already-issued commands, canvas compositing, rAF scheduling. The
+      CPU-side `gl.*` gauges time the API *call*, not the GPU work it queues, so that work lands here.
+      This would mean the port is **GPU-bound uncapped**, in tension with the 2026-08-06 observation
+      that the 4080 idled at P8/210 MHz — measured when the CPU was the bottleneck, so not a
+      contradiction but not evidence either. A GPU timer query
+      (`EXT_disjoint_timer_query_webgl2`) would separate execution from compositing; **check it is
+      available before designing around it**, the way `glMapBufferRange` was (`AB-18`).
 - [ ] **No gated test covers the buffer-upload *instrument*** (2026-08-07). The
       Stage A gauges were validated *in situ* — 93% of uploads carried a lock flag, which cannot
       happen if the flags plumbing is broken; `buf_lock_oob`/`buf_unlock_unmatched` both 0; and
