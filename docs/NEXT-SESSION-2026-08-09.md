@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 # Next session plan — after the 2026-08-08 GPU-frame-time session
 
-**Read first:** [`RESULTS-2026-08-08-gpu-frame-time.md`](RESULTS-2026-08-08-gpu-frame-time.md) and
+**Read first:** [`LESSONS-2026-08-08.md`](LESSONS-2026-08-08.md) (the day's full index),
+[`RESULTS-2026-08-08-gpu-frame-time.md`](RESULTS-2026-08-08-gpu-frame-time.md), and
 [`OPEN-ITEMS.md`](OPEN-ITEMS.md), which stays the authority on *what* is open. This file is the
 *ordering*. Supersedes [`NEXT-SESSION-2026-08-08.md`](NEXT-SESSION-2026-08-08.md), which is history —
 every agent-doable item in it was closed on 2026-08-08.

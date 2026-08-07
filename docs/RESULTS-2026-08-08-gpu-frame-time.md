@@ -141,6 +141,10 @@ event-shape A/B rig) remains for the next input investigation.
 
 ## Lessons (continuing the 2026-08-07 index)
 
+> The full day's index — including the afternoon continuation that closed the remaining backlog
+> (`AB-33`, `IM-21`/`IM-22`, `GT-26`…`GT-28`, `HP-15`/`HP-16`) — is
+> [`LESSONS-2026-08-08.md`](LESSONS-2026-08-08.md). The table below is the morning's subset.
+
 | ID | Lesson |
 |---|---|
 | **AB-30** | **The uncapped capability is ~200 fps, not 88, and the "120 fps hard ceiling" is falsified.** A derived conclusion inherits the shelf life of its weakest measurement; a measurement whose rig went unrecorded has no shelf life at all. `AB-23`'s mechanism (the cap is rAF) survives and is strengthened; `AB-24`'s arithmetic does not. |
