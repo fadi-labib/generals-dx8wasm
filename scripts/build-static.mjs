@@ -78,6 +78,16 @@ writeFileSync(join(out, 'index.html'),
   gameHtml({ arguments: engineArgs, mpPrefix: 'mp/', localBroker: false, coiServiceWorker: true,
     byoAssets: byo, brokerUrl, brokerOnly }));
 
+// Root redirect: the game lives at /GeneralsMD/, and the deployment's ROOT URL is the first
+// thing a person types — it 404'd live on generals.fadilabib.com before this existed. A meta
+// refresh (not vercel.json or host config) keeps it host-agnostic, and the RELATIVE target
+// keeps it correct if dist/ is ever served under a path prefix.
+writeFileSync(join(repo, 'dist', 'index.html'), `<!doctype html><meta charset=utf-8>
+<meta http-equiv="refresh" content="0; url=GeneralsMD/">
+<title>GeneralsX (wasm)</title>
+<p><a href="GeneralsMD/">GeneralsX</a></p>
+<script>location.replace('GeneralsMD/' + location.search + location.hash);</script>`);
+
 copyFileSync(join(repo, 'web', 'coi-serviceworker.js'), join(out, 'coi-serviceworker.js'));
 // Page-side telemetry sink (window.gxTelemetry). Must load before the engine module — see
 // game-html.mjs — so copy it alongside the other pre-engine scripts.

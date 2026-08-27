@@ -78,5 +78,19 @@ if (existsSync(join(DIST, 'manifest.webmanifest'))) {
     'the installed app is named as GeneralsX, not as the original game');
 }
 
+// The page lives at /GeneralsMD/, so a deployment's root URL is the first thing a person
+// types and the first thing that 404s — which is exactly how it surfaced, live, on
+// generals.fadilabib.com. The build must ship a root redirect so the site root lands on the
+// game on ANY static host (meta refresh, not vercel.json, so it is host-agnostic).
+{
+  const rootIndex = join(dirname(DIST), 'index.html');
+  check(existsSync(rootIndex), 'the dist ROOT has an index.html (the site root must not 404)');
+  if (existsSync(rootIndex)) {
+    const root = readFileSync(rootIndex, 'utf8');
+    check(/url=GeneralsMD\//.test(root) || /location\.replace\(.GeneralsMD\//.test(root),
+      'the root index redirects to GeneralsMD/ (relative, so it works under any prefix)');
+  }
+}
+
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: byo packaging — ${failures.length} failing check(s)`);
 process.exit(failures.length ? 1 : 0);
