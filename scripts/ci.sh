@@ -289,6 +289,11 @@ node web-runtime/replay-menu-test.mjs
 # build and drove another, and with only a Release tree present it died on ENOENT before its first
 # assertion. Ungated, so nobody saw it. Exactly the shape byo-mount-test had.
 node web-runtime/glloss-test.mjs
+# Cursor hotspots reach SDL (the "cursor points ~15px off" defect, found live 2026-08-27):
+# gx_decode_cur_frame must publish the .cur hotspot as surface properties, or the caller's
+# default-0 anchors every cursor at its top-left pixel. Asserts the batched boot counters
+# cursor.hotspot_nonzero/zero; self-serves the Debug tree on :8186.
+node web-runtime/cursor-hotspot-test.mjs
 # The touch gesture layer: real multi-touch in over CDP, spies on what reaches the canvas. Passing
 # the whole time it was ungated. The engine consumes only mouse events, so this is the only cover
 # for the translation every phone player depends on.
