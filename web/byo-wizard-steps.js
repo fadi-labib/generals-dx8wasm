@@ -179,8 +179,13 @@
       host.appendChild(btn);
 
       // Single-file alternative: a .gxpkg package (plain tar of the retail layout). Imports
-      // everything in one step, so on success the wizard jumps straight to done — the
-      // content/review steps exist to choose what to copy, and a package has already chosen.
+      // everything in one step, so on success the wizard jumps straight to the SAME 'ready' step
+      // the folder flow ends on — the content/review steps exist to choose what to copy, and a
+      // package has already chosen. It must be that step and not a screen of its own: 'ready' is
+      // what resolves run(), and run() resolving is what lets byo-assets.js mount the install and
+      // boot in this page. The first version had its own "Reload and play" button here instead,
+      // which never reached the completion path and cost the player a reload the folder flow did
+      // not need (byo-boot-test covers the route end to end).
       var pkgBtn = h('button', 'display:inline-flex;align-items:center;gap:8px;padding:8px 12px;' +
         'border-radius:8px;border:1px solid #3a4656;background:transparent;color:var(--gx-fg);' +
         'opacity:.8;cursor:pointer;margin:0 0 18px 12px',
@@ -196,7 +201,22 @@
             onProgress: function (frac, text) { ctx.pkgStatus = 'Extracting package — ' + text; }
           });
         })
-        .then(function () { ctx.scanning = false; ctx.packageDone = true; ctx.refresh(); })
+        .then(function (manifest) {
+          ctx.scanning = false;
+          // The ready step reports from ctx.manifest and finish()es with ctx.selection /
+          // ctx.skirmishOnly, so seed all three from what the package actually wrote.
+          ctx.manifest = manifest;
+          ctx.selection = manifest.selection;
+          ctx.skirmishOnly = !!manifest.skirmishOnly;
+          ctx.repairOnly = null;
+          // goTo's return is checked like every other navigation here: the folder step only
+          // lives in flows that also carry 'ready', but if that ever stops being true, resolve
+          // run() directly rather than leave the caller (and the engine's run dependency) hung.
+          if (!ctx.goTo('ready')) {
+            ctx.finish({ action: 'installed', selection: ctx.selection,
+              skirmishOnly: ctx.skirmishOnly, manifest: manifest });
+          }
+        })
         .catch(function (e) {
           ctx.scanning = false;
           ctx.scanError = (e && e.name === 'AbortError') ? null : String(e && e.message || e);
@@ -205,16 +225,6 @@
       };
       host.appendChild(pkgBtn);
 
-      if (ctx.packageDone) {
-        host.appendChild(callout('good', I_FOLDER,
-          'Package imported. Reload the page to start the game.'));
-        var rb = h('button', 'display:inline-flex;padding:10px 16px;border-radius:8px;margin-top:12px;' +
-          'border:1px solid var(--gx-amber);background:var(--gx-amber);color:#1a1408;cursor:pointer;font-weight:700',
-          'Reload and play');
-        rb.onclick = function () { location.reload(); };
-        host.appendChild(rb);
-        return;
-      }
       if (ctx.scanning) { host.appendChild(h('p', P, esc(ctx.pkgStatus || 'Looking through the folder…'))); return; }
       if (ctx.scanError) {
         host.appendChild(callout('danger', I_WARN, esc(ctx.scanError)));

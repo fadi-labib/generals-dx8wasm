@@ -188,9 +188,10 @@
     // above the welcome body it never re-rendered, overlay two stacked on top.
     //
     // Refuse rather than tear the live one down. finish()ing it looks tidier but is worse: the
-    // first-run caller at byo-assets.js:401 ignores the result and reloads unconditionally, so
-    // "open Manage" would silently become "reload the page" -- a navigation nobody asked for, and
-    // the wizard's state gone. Returning a defined result keeps the caller's contract.
+    // first-run caller in byo-assets.js (decideAndPrepare) reloads on any result that is not a
+    // verified, completed install, so "open Manage" would silently become "reload the page" -- a
+    // navigation nobody asked for, and the wizard's state gone. Returning a defined result keeps
+    // the caller's contract.
     if (root) {
       console.warn('[byo] a wizard is already open — ignoring this run(). Finish or reload first.');
       return Promise.resolve({ action: 'cancelled' });

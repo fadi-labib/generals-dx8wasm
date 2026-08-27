@@ -437,6 +437,35 @@
       totalRequiredBytes: totalRequired };
   }
 
+  // ---- boot in place after the wizard ----
+  //
+  // Until 2026-08-27 every completed wizard ended in location.reload(): the freshly written
+  // install was picked up by the NEXT boot's manifest read, which was the simplest way to reuse
+  // decideAndPrepare. It also meant a reload the player had not asked for, the extra click the
+  // .gxpkg route had grown a whole "Reload and play" screen for, and a lost user gesture (the Play
+  // click is exactly what lets the audio contexts resume without a second interaction). The
+  // engine is still parked on its run dependency while the wizard is up, so nothing stops THIS
+  // page from mounting what the wizard just wrote.
+  //
+  // What boots must be what is ON DISK, so the manifest is re-read from OPFS -- not taken from
+  // the wizard's result -- and verified the same size-only way a returning player's boot verifies
+  // it. Anything but a verified, completed install returns null and the caller keeps the old
+  // reload: a cancelled or half-done flow has nothing this page can boot from, and re-routing
+  // through a fresh boot is the one behaviour already known to be safe there.
+  async function installedByWizard(result) {
+    if (!result || (result.action !== 'installed' && result.action !== 'repaired')) return null;
+    var assetDir = null;
+    try { assetDir = await getAssetDir(false); } catch (e) { return null; }
+    var manifest = await window.GXByoManifest.read(assetDir);
+    if (!manifest) return null;
+    var verdict = await window.GXByoManifest.verify(assetDir, manifest);
+    if (!verdict.ok) {
+      console.warn('[byo] the install the wizard just wrote does not verify; reloading to re-route:', verdict);
+      return null;
+    }
+    return { assetDir: assetDir, manifest: manifest };
+  }
+
   // ---- boot integration ----
   //
   // Order matters. The old check was "does .gx-complete exist" -- a marker that survives
@@ -471,40 +500,49 @@
         await mountToFS(Module);
         return true;
       }
-      await window.GXByoWizard.run({ mode: 'first-run' });
-      location.reload();
-      return false;                       // never returns; the reload restarts boot
-    }
-
-    var verdict = await window.GXByoManifest.verify(assetDir, manifest);
-    if (!verdict.ok) {
-      console.warn('[byo] install verification failed:', verdict);
-      if (!window.GXByoWizard.setFlow('repair')) {
-        console.error('[byo] setFlow(\'repair\') failed (GXByoSteps.REPAIR missing?) -- ' +
-          'falling back to a direct mount without the wizard.');
-        await mountToFS(Module);
-        return true;
-      }
-      var out = await window.GXByoWizard.run({ mode: 'repair', verdict: verdict, manifest: manifest });
-      if (out.action === 'played-without') {
-        // Played without: drop the damaged entries so the next boot verifies clean instead of
-        // asking the same question forever. Filter by PATH, not name -- verify() itself keys off
-        // path (two entries can share a name at different paths, e.g. an archive and a
-        // same-named Data/Scripts file), and matching by name could drop an undamaged entry.
-        var gone = {};
-        verdict.missingPaths.concat(verdict.short.map(function (s) { return s.path; }))
-          .forEach(function (p) { gone[p] = true; });
-        manifest.files = manifest.files.filter(function (f) { return !gone[f.path]; });
-        await window.GXByoManifest.write(assetDir, manifest);
-      } else if (out.action === 'cancelled') {
-        // The wizard could not navigate anywhere useful (e.g. setFlow/goTo both failed inside
-        // it) and gave up rather than leave run() unresolved. Reloading here would just re-enter
-        // the same failing repair prompt forever, so proceed with whatever is on disk instead --
-        // released below via `return true`, not left held behind a reload that never helps.
-        console.warn('[byo] repair cancelled — proceeding with the damaged install rather than reload-looping');
-      } else {
+      var firstRun = await installedByWizard(await window.GXByoWizard.run({ mode: 'first-run' }));
+      if (!firstRun) {
         location.reload();
-        return false;
+        return false;                     // never returns; the reload restarts boot
+      }
+      assetDir = firstRun.assetDir; manifest = firstRun.manifest;
+    } else {
+      var verdict = await window.GXByoManifest.verify(assetDir, manifest);
+      if (!verdict.ok) {
+        console.warn('[byo] install verification failed:', verdict);
+        if (!window.GXByoWizard.setFlow('repair')) {
+          console.error('[byo] setFlow(\'repair\') failed (GXByoSteps.REPAIR missing?) -- ' +
+            'falling back to a direct mount without the wizard.');
+          await mountToFS(Module);
+          return true;
+        }
+        var out = await window.GXByoWizard.run({ mode: 'repair', verdict: verdict, manifest: manifest });
+        if (out.action === 'played-without') {
+          // Played without: drop the damaged entries so the next boot verifies clean instead of
+          // asking the same question forever. Filter by PATH, not name -- verify() itself keys off
+          // path (two entries can share a name at different paths, e.g. an archive and a
+          // same-named Data/Scripts file), and matching by name could drop an undamaged entry.
+          var gone = {};
+          verdict.missingPaths.concat(verdict.short.map(function (s) { return s.path; }))
+            .forEach(function (p) { gone[p] = true; });
+          manifest.files = manifest.files.filter(function (f) { return !gone[f.path]; });
+          await window.GXByoManifest.write(assetDir, manifest);
+        } else if (out.action === 'cancelled') {
+          // The wizard could not navigate anywhere useful (e.g. setFlow/goTo both failed inside
+          // it) and gave up rather than leave run() unresolved. Reloading here would just re-enter
+          // the same failing repair prompt forever, so proceed with whatever is on disk instead --
+          // released below via `return true`, not left held behind a reload that never helps.
+          console.warn('[byo] repair cancelled — proceeding with the damaged install rather than reload-looping');
+        } else {
+          // 'repaired', or 'installed' when the player took "Choose folder again" / a package
+          // from inside the repair prompt: the same in-place boot as a first run.
+          var repaired = await installedByWizard(out);
+          if (!repaired) {
+            location.reload();
+            return false;
+          }
+          assetDir = repaired.assetDir; manifest = repaired.manifest;
+        }
       }
     }
 

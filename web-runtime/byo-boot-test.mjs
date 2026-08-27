@@ -142,10 +142,59 @@ const titleAfterStartOver = await wizardShowing();
 check(titleAfterStartOver === 'Find your game',
   '"Start over" after a failed repair install switches to first-run and reaches the folder step (finding A)');
 
+// --- the .gxpkg route boots IN PLACE: pick step -> "Ready to play" -> Play -> engine, no reload ---
+// The wizard is sitting on 'Find your game' (first-run flow, entered from the repair prompt above
+// -- a real path: repair -> "Start over" -> import a package). The package button used to
+// short-circuit into its own "Reload and play" screen that never reached the shell's completion
+// path; it now lands on the same 'ready' step as the folder flow, and Play resolves run() so
+// decideAndPrepare mounts and releases the run dependency in THIS page. Two things are asserted
+// separately, because either alone can be faked: the positive bootCompleted() pair (INI log +
+// FS.stat) says the engine booted; a window-scoped marker that any reload would destroy says it
+// happened in place.
+//   showOpenFilePicker cannot run headless, so it is stubbed to hand back a File holding a real
+//   ustar built right here (one 64-byte INIZH.big). Everything downstream -- the button handler,
+//   GXByo.ingestPackage's tar parser, the OPFS writes, the manifest, the boot verifier, the mount
+//   -- is production code.
+await page.evaluate(() => {
+  window.__gxNoReloadMarker = 'set-before-package-import';
+  function tarFile(name, bytes) {
+    const hdr = new Uint8Array(512);
+    const put = (s, off) => { for (let i = 0; i < s.length; i++) hdr[off + i] = s.charCodeAt(i); };
+    put(name, 0); put('0000644\0', 100); put('0000000\0', 108); put('0000000\0', 116);
+    put(bytes.length.toString(8).padStart(11, '0') + '\0', 124); put('00000000000\0', 136);
+    put('        ', 148); hdr[156] = 48; put('ustar\0', 257); put('00', 263);
+    let sum = 0; for (let i = 0; i < 512; i++) sum += hdr[i];
+    put(sum.toString(8).padStart(6, '0') + '\0 ', 148);
+    const body = new Uint8Array(Math.ceil(bytes.length / 512) * 512); body.set(bytes);
+    return new File([hdr, body, new Uint8Array(1024)], 'ZeroHour.gxpkg');
+  }
+  const file = tarFile('INIZH.big', new Uint8Array(64));
+  window.showOpenFilePicker = async () => [{ getFile: async () => file }];
+});
+consoleLog.length = 0;
+await page.click('#gxw-host button:has-text(".gxpkg")');
+const reachedReady = await page.waitForFunction(() =>
+  document.querySelector('#gxw-title') && document.querySelector('#gxw-title').textContent === 'Ready to play',
+  null, { timeout: 15000 }).then(() => true).catch(() => false);
+check(reachedReady, 'a .gxpkg import lands on the "Ready to play" step, not on a reload prompt',
+  `title now: ${await wizardShowing()}`);
+check(await page.evaluate(() => !/reload/i.test(document.querySelector('#gxw-host').textContent)),
+  'the screen after a package import does not ask for a reload');
+check(await page.evaluate(() => document.querySelector('#gxw-next').textContent) === 'Play',
+  'its action button says Play');
+await page.click('#gxw-next', { timeout: 5000 }).catch(() => {});   // disabled Next = a red route, not a crash
+check(await bootCompleted(page, 'INIZH.big', consoleLog),
+  'Play boots the engine in place: run dependency released, the package\'s archive mounted');
+check(await wizardShowing() === false, 'the wizard is gone once the game boots');
+check(await page.evaluate(() => window.__gxNoReloadMarker) === 'set-before-package-import',
+  'no reload happened on the package route (the page-scoped marker survived)');
+
 // --- a legacy install (marker, no manifest) -> adopted, no wizard, and the engine boots ---
+// The page above booted for real, so its OPFS worker now holds INIZH.big; release it before seeding.
+await page.goto(`http://127.0.0.1:${PORT}/__release`, { waitUntil: 'load' });
 await seed(page, { 'INIZH.big': 64, 'MapsZH.big': 32 }, { '.gx-complete': '1' });
 consoleLog.length = 0;
-await page.reload({ waitUntil: 'load', timeout: 30000 });
+await page.goto(url, { waitUntil: 'load', timeout: 30000 });
 await page.waitForTimeout(2500);
 check(await wizardShowing() === false,
   'a pre-wizard install is adopted rather than sent through a re-import');
@@ -191,6 +240,53 @@ check(await wizardShowing(page2) === false, 'the fallback mounts directly, witho
 check(await bootCompleted(page2, 'INIZH.big', logs2),
   'the fallback mount still boots the engine and releases the run dependency (finding D)');
 await page2.close();
+
+// --- the FOLDER route boots in place too: install -> ready -> Play -> engine, no reload ---
+// Before 2026-08-27 decideAndPrepare did `await run(); location.reload()` for every first-run
+// result, so even the folder flow cost a reload after "Play". Now a completed install falls
+// through to the same verify + mount the returning-player path uses. A directory handle cannot
+// exist headless, so GXByo.ingest is stubbed to do what the real one does with one -- write the
+// archive and the manifest into OPFS and resolve the manifest; the wizard's install step, the
+// ready step, run()'s resolution, the re-read, the verify and the mount are all production code.
+const page3 = await ctx.newPage();
+const logs3 = [];
+page3.on('console', m => logs3.push(m.text()));
+await page3.goto(`http://127.0.0.1:${PORT}/__release`, { waitUntil: 'load' });
+await page3.evaluate(async () => {
+  const root = await navigator.storage.getDirectory();
+  try { await root.removeEntry('gx-assets', { recursive: true }); } catch (e) {}
+});
+await page3.goto(url, { waitUntil: 'load', timeout: 30000 });
+await page3.waitForTimeout(2500);
+check(await wizardShowing(page3) !== false, 'page3: nothing installed, the first-run wizard is up');
+await page3.evaluate(() => {
+  window.__gxNoReloadMarker = 'set-before-folder-install';
+  window.GXByo.ingest = async function (dirHandle, opts) {
+    const dir = await window.GXByo.getAssetDir(true);
+    const fh = await dir.getFileHandle('INIZH.big', { create: true });
+    const w = await fh.createWritable(); await w.write(new Uint8Array(64)); await w.close();
+    const manifest = { schema: 1, createdAt: new Date().toISOString(),
+      selection: opts.selection, skirmishOnly: !!opts.skirmishOnly,
+      files: [{ name: 'INIZH.big', path: 'INIZH.big', size: 64, group: 'core' }] };
+    await window.GXByoManifest.write(dir, manifest);
+    return manifest;
+  };
+  const wctx = window.GXByoWizard.__ctx();
+  wctx.dirHandle = {};
+  wctx.goTo('install');
+});
+const folderReady = await page3.waitForFunction(() =>
+  document.querySelector('#gxw-title') && document.querySelector('#gxw-title').textContent === 'Ready to play',
+  null, { timeout: 15000 }).then(() => true).catch(() => false);
+check(folderReady, 'page3: the install step hands over to "Ready to play"', `title now: ${await wizardShowing(page3)}`);
+logs3.length = 0;
+await page3.click('#gxw-next', { timeout: 5000 }).catch(() => {});
+check(await bootCompleted(page3, 'INIZH.big', logs3),
+  'page3: Play boots the engine in place after a folder install (run dependency released, archive mounted)');
+check(await wizardShowing(page3) === false, 'page3: the wizard is gone once the game boots');
+check(await page3.evaluate(() => window.__gxNoReloadMarker) === 'set-before-folder-install',
+  'page3: no reload happened on the folder route (the page-scoped marker survived)');
+await page3.close();
 
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: byo boot routing — ${failures.length} failing check(s)`);
 await browser.close(); srv.close();
