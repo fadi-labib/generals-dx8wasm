@@ -525,6 +525,40 @@ ANGLE's documented per-platform defaults. **Neither has been run.**
 - [ ] **Neither claim should be repeated as fact until then.** This session spent four hours on a
       mechanism that explained every symptom and was false (`AB-05`).
 
+## 0k. Fullscreen (and any page resize) broke the canvas and the cursor — FIXED 2026-08-27 ✅
+
+User report on generals.fadilabib.com: click the ⛶ button, and the layout shifts, the frame looks
+stale, and the cursor lands far from the pointer — much larger than the fixed ~15 px hotspot
+defect fixed earlier the same day, and scale-dependent (worse the farther from the top-left the
+pointer moved).
+
+**Root cause.** `SDL3Main.cpp` created the wasm window with `SDL_WINDOW_RESIZABLE`. On SDL3's
+Emscripten backend that flag means "the canvas follows the page": `Emscripten_HandleResize` reads
+the canvas's CSS size on every browser `resize` event and **rewrites** `canvas.width/height` to
+it, then reports `SDL_EVENT_WINDOW_RESIZED` so `window->w` becomes the CSS width. This engine
+fixes its resolution at boot (`-xres`/`-yres`, sized from the viewport) and `handleWindowEvent`
+ignores `RESIZED`, so the result was the boot-resolution frame drawn into a canvas of another
+size (the "stale" look) and a pointer scale (`window->w / css_w`) that collapsed to 1:1 CSS
+pixels while the engine still divided by its boot resolution — an offset that grows with distance
+from the origin. Entering fullscreen via ⛶ is simply the largest resize a player ever performs
+(`web/game-html.mjs`'s `fit()` re-lays the CSS box on every resize, fullscreen included), so it's
+where the defect was most visible, but any window resize triggered the same mechanism.
+
+**Fix.** Drop `SDL_WINDOW_RESIZABLE` from the `SDL_CreateWindow` call. Without it, SDL never
+touches the canvas backing on a page resize; `fit()`'s CSS-only aspect-fit scales the fixed
+backing and the browser's own CSS-to-canvas mapping keeps the pointer scale exact. The
+options-menu resolution change path (`SDL_SetWindowSize` in `W3DDisplay::SDL3_ApplyWindowModeForRenderConfig`)
+is unaffected — that call still resizes the window/canvas on demand; only the *implicit*
+page-resize path is gone.
+
+**Gate:** `web-runtime/canvas-resize-test.mjs` — boots the Release build, asserts the canvas
+backing (`canvas.width/height`) is unchanged across two different non-uniform viewport resizes
+(one growing, one shrinking, both picked so a broken re-fit-to-CSS build cannot pass by
+coincidence with the boot size), and best-effort re-asserts it for a real ⛶ fullscreen transition
+where headless Chromium actually grows the viewport. The live "does the cursor visually line up"
+check — eyes on the pointer at several screen positions after entering fullscreen — is
+[`MANUAL-TESTS.md`](MANUAL-TESTS.md) T8.
+
 ## 1. Untested — real code exists, never confirmed in a live tab ⚠️
 
 These are indistinguishable from "missing" until a human checks. Headless capture cannot verify
@@ -1107,6 +1141,18 @@ expires the moment the videos play.
   `byo-wizard-steps-test.mjs`, `byo-repair-test.mjs`, `byo-manage-test.mjs`,
   `byo-opfs-default-test.mjs`; heavy path: `byo-packaging-test.mjs`, `byo-boot-test.mjs`,
   `byo-mount-test.mjs`).
+- ✅ **The wizard boots straight into the game — no reload, done 2026-08-27.** Every completed
+  flow (folder install, repair, adoption, and the single-file `.gxpkg` import) used to end in
+  `location.reload()`, relying on the *next* boot's manifest read to pick up what was just
+  written. That cost every player an extra reload and, worse, threw away the click that unlocks
+  audio (a user gesture is required to resume an `AudioContext`, and `location.reload()` spends
+  it on nothing). `decideAndPrepare` now re-reads and verifies the manifest the wizard just wrote
+  and mounts it in the same page — the `.gxpkg` route no longer needs its own "Reload and play"
+  screen and lands on the same `ready` step the folder flow always used. Any result that doesn't
+  verify falls back to the old reload rather than boot from something unconfirmed. All four
+  routes (folder, `.gxpkg`, adopted legacy install, no-wizard fallback) are covered end to end in
+  `byo-boot-test.mjs`, asserting both that the engine actually reached `main()` and mounted the
+  file, and that no reload occurred (a page-scoped marker that a reload would destroy).
 - ❌ **The Manage screen has no in-game entry point.** `GXByo.openManage()` is implemented,
   tested (`web-runtime/byo-manage-test.mjs`) and shipped in the BYO dist — change what is
   installed, run the opt-in deep contents check, delete everything — but **nothing calls it**.

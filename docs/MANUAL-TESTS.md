@@ -257,6 +257,10 @@ Load any build, click the canvas, then — with at least two tabs open so a swit
 - [ ] a single Esc press should open the game's menu, NOT exit fullscreen; **holding** Esc is the
       exit gesture (Chrome's designed escape hatch — the ⛶ tooltip says so).
 - [ ] leave fullscreen: do Ctrl+W / Ctrl+T work as browser shortcuts again?
+- [ ] **cursor tracking (§0k):** after entering fullscreen, move the mouse to several points near
+      the edges and corners of the screen. Does the in-game cursor land exactly under the OS
+      pointer, with no growing offset the farther it moves from the top-left? `canvas-resize-test.mjs`
+      covers the mechanism (the canvas backing store); this is the only check on how it looks.
 
 ---
 
