@@ -141,7 +141,10 @@ export function gameHtml(opts = {}) {
   // gl-backend.js goes AFTER telemetry.js and before everything else: it records the graphics
   // backend through window.gxTelemetry, so the sink has to exist first, and every later frame-rate
   // record should be preceded by the backend that produced it.
-  const userDataTag = '<script src="telemetry.js"></script>\n<script src="gl-backend.js"></script>\n<script src="user-data.js"></script>\n<script src="touch-controls.js"></script>\n';
+  // game-keys.js owns keyboard capture (Ctrl+digit control groups vs Chrome's tab switch,
+  // arrows/space vs page scroll) and the fullscreen + keyboard-lock affordance. It replaced
+  // the inline nav-key guard that used to live in the input-capture block below.
+  const userDataTag = '<script src="telemetry.js"></script>\n<script src="gl-backend.js"></script>\n<script src="game-keys.js"></script>\n<script src="user-data.js"></script>\n<script src="touch-controls.js"></script>\n';
   const byoTags = ['byo-groups.js', 'byo-manifest.js', 'byo-handle.js', 'byo-wizard.js',
     'byo-wizard-steps.js', 'byo-assets.js']
     .map(f => `<script src="${f}"></script>`).join('\n');
@@ -308,9 +311,8 @@ window.gxContextLost = function(){
 // RIGHT-click reaches SDL as SDL_BUTTON_RIGHT -> GWM_RIGHT_DOWN: this is the engine's
 // default radar-recenter gesture (LeftHUDInput) and every RTS right-click command;
 // without it the browser menu eats the event and the camera never jumps. (2) Keep
-// keyboard focus on the canvas and stop the browser from consuming the camera-scroll
-// navigation keys (arrows) so LookAtTranslator receives them. preventDefault only
-// (never stopPropagation) so SDL's own window listeners still get every event.
+// keyboard focus on the canvas. Keyboard capture itself (arrows/space, Ctrl+digit
+// control groups) lives in game-keys.js.
 (function(){
   var cv = document.getElementById('canvas'); if (!cv) return;
   cv.addEventListener('contextmenu', function(e){ e.preventDefault(); }, { capture:true });
@@ -324,8 +326,6 @@ window.gxContextLost = function(){
   // engine keeps receiving the input. passive:false is required to be allowed to preventDefault.
   cv.addEventListener('touchmove', function(e){ e.preventDefault(); }, { passive:false });
   window.addEventListener('load', focusCanvas);
-  var nav = { 37:1, 38:1, 39:1, 40:1, 32:1 };   // arrows + space (camera scroll / pause)
-  window.addEventListener('keydown', function(e){ if (nav[e.keyCode]) e.preventDefault(); }, { capture:true });
 })();
 // Aspect-preserving canvas fit. The engine renders at an internal resolution that becomes
 // the canvas BACKING store (canvas.width/height). Display it at its true backing aspect,

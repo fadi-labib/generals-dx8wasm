@@ -127,6 +127,13 @@ node web-runtime/mp-test.mjs
 # actually emitted -- docs/RESULTS-2026-08-06-angle-backend.md.
 node web-runtime/gl-backend-test.mjs
 
+# Keyboard capture (web/game-keys.js). Browser but no engine: Ctrl+digit control groups must be
+# preventDefaulted (Chrome's default is switch-to-tab-N, which throws the player out mid-match),
+# text inputs must keep normal editing, propagation must never be stopped (SDL rides the same
+# events), and the fullscreen button must wire navigator.keyboard.lock() to fullscreenchange.
+# What it cannot decide -- a REAL windowed keystroke of Ctrl+1 -- is docs/MANUAL-TESTS.md T8.
+node web-runtime/game-keys-test.mjs
+
 # web-mp/broker-test.mjs is a plain WebSocket/MQTT client against the standalone
 # broker (web-mp/broker-server.mjs) -- no browser, no engine boot. Spawn the broker,
 # run the round-trip, and make sure it's dead either way.

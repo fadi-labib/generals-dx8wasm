@@ -91,7 +91,7 @@ const server = createServer((q, s) => {
     }
   }
   if (p === '/user-data.js' || p === '/touch-controls.js' || p === '/telemetry.js' ||
-      p === '/gl-backend.js' ||
+      p === '/gl-backend.js' || p === '/game-keys.js' ||
       p === '/opfs-io-worker.js' || p === '/byo-assets.js' || p === '/byo-groups.js' ||
       p === '/byo-manifest.js' || p === '/byo-handle.js' || p === '/byo-wizard.js' ||
       p === '/byo-wizard-steps.js') {

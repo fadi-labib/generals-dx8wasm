@@ -86,6 +86,10 @@ copyFileSync(join(repo, 'web', 'telemetry.js'), join(out, 'telemetry.js'));
 // warns the player when it is the slow one (NVIDIA + OpenGL, worth ~2x here). Referenced by
 // game-html.mjs's script list, so a 404 would leave every frame-rate number unattributed.
 copyFileSync(join(repo, 'web', 'gl-backend.js'), join(out, 'gl-backend.js'));
+// Keyboard capture (Ctrl+digit control groups vs Chrome's tab switch) + the fullscreen /
+// keyboard-lock affordance. A 404 here is silent: the game still runs, but Ctrl+1 switches
+// tabs mid-match instead of assigning a control group.
+copyFileSync(join(repo, 'web', 'game-keys.js'), join(out, 'game-keys.js'));
 // The game's own icon as the browser-tab favicon, from the GPL-3.0 engine tree. EA open-sourced
 // Generals and Zero Hour under GPL v3 and this project is GPL-3.0-only, so this art ships with us --
 // unlike anything from the player's retail install, which is read-only source data and is never

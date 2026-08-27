@@ -238,6 +238,28 @@ window.__gxOpfs       // {on:true, sync:N, …}  or  {on:false, reason:'…'} --
 
 ---
 
+## T8 — Keyboard shortcuts: does Ctrl+1 stay in the game?
+
+**Decides:** whether the windowed keydown guard (`web/game-keys.js`) actually wins Ctrl+digit
+against a REAL keystroke, and whether the fullscreen keyboard lock delivers the browser-reserved
+combos. `game-keys-test.mjs` proves the page preventDefaults the right events — but synthetic
+input never reaches the browser's own accelerator table, so only a human keystroke can decide
+whether windowed Chrome honours it. (If windowed Ctrl+1 still switches tabs, that is Chrome
+consuming it before the page — a fact worth recording here, not a bug in the guard; fullscreen
+is then the only answer.)
+
+Load any build, click the canvas, then — with at least two tabs open so a switch is visible:
+
+- [ ] **windowed:** press Ctrl+1 with units selected. Does it assign a control group and stay on
+      the game tab? Record `google-chrome --version` with the answer either way (IM-19).
+- [ ] **fullscreen:** click the ⛶ button (top-right, next to MP). Now Ctrl+1, Ctrl+W and Ctrl+T —
+      all three should reach the game / do nothing, and none should close or open a tab.
+- [ ] a single Esc press should open the game's menu, NOT exit fullscreen; **holding** Esc is the
+      exit gesture (Chrome's designed escape hatch — the ⛶ tooltip says so).
+- [ ] leave fullscreen: do Ctrl+W / Ctrl+T work as browser shortcuts again?
+
+---
+
 ## Machine tests you can just run
 
 Not manual, but useful to have in one place. All are copy/paste:
