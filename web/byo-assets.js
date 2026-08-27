@@ -172,6 +172,58 @@
     return manifest;
   }
 
+  // Single-FILE import: a .gxpkg is a plain uncompressed ustar of the retail layout (made by
+  // scripts/extract-retail-from-bundle.mjs + tar, or tar -cf over a real install). One file
+  // copies between machines trivially, where a 77-file folder does not. Parsed here with
+  // File.slice — only the 512-byte headers are ever held in memory; entry bytes stream from
+  // the Blob straight into OPFS. Same destination mapping as ingest(): archives flat by bare
+  // name (ZH_Generals/Textures.big -> Textures.big, matching findFile's root-first lookup and
+  // the Music.big shadowing rule), loose Data/ paths kept as-is, everything else skipped.
+  // No compression on purpose: .big payloads barely compress (gzip 1.12x, docs/ASSET-SIZE.md)
+  // and DecompressionStream cannot random-access; plain tar keeps this ~60 lines.
+  async function ingestPackage(file, options) {
+    var opts = options || {};
+    var status = opts.onStatus || function () {};
+    var progress = opts.onProgress || function () {};
+    var assetDir = await getAssetDir(true);
+    var G = window.GXByoGroups;
+    var entries = [], off = 0, GB = 1073741824;
+    function str(u8, s, n) { var t = ''; for (var i = s; i < s + n && u8[i]; i++) t += String.fromCharCode(u8[i]); return t; }
+    while (off + 512 <= file.size) {
+      var hdr = new Uint8Array(await file.slice(off, off + 512).arrayBuffer());
+      var name = str(hdr, 0, 100);
+      if (!name) break;                                        // two zero blocks end a tar
+      var prefix = str(hdr, 345, 155);                         // ustar long-path field
+      if (prefix) name = prefix + '/' + name;
+      var size = parseInt(str(hdr, 124, 12).trim(), 8) || 0;
+      var type = hdr[156];
+      name = name.replace(/^(\.\/|\/)+/, '');
+      var dataOff = off + 512;
+      off = dataOff + Math.ceil(size / 512) * 512;
+      if (type !== 0 && type !== 48) continue;                 // regular files only ('\0' or '0')
+      var base = name.split('/').pop();
+      var dest = null, group = 'core';
+      if (/\.big$/i.test(base)) { dest = base; group = G.groupOf(base) || 'core'; }
+      else if (name.indexOf('Data/') === 0) dest = name;
+      if (!dest) continue;
+      status('Extracting ' + dest);
+      await writeToOPFS(assetDir, dest, file.slice(dataOff, dataOff + size));
+      entries.push({ name: base, path: dest, size: size, group: group });
+      progress(Math.min(off / file.size, 1),
+        (Math.min(off, file.size) / GB).toFixed(2) + ' of ' + (file.size / GB).toFixed(2) + ' GB');
+    }
+    if (!entries.some(function (e) { return /\.big$/i.test(e.name); })) {
+      throw new Error('No archives found in this package — is it a .gxpkg made from a Zero Hour install?');
+    }
+    var manifest = { schema: 1, createdAt: new Date().toISOString(),
+      selection: { music: true, speech: true }, skirmishOnly: false, files: entries };
+    await window.GXByoManifest.write(assetDir, manifest);
+    progress(1, 'Done');
+    // No folder handle to save: a package import has no repair source. The boot verifier
+    // still works (it checks sizes against the manifest); repair falls back to re-import.
+    return manifest;
+  }
+
   // ---- on-demand OPFS reads (default; ?opfs=0 to opt out) ----
   //
   // Without this, every archive is copied OPFS -> MEMFS at boot: ~1.3 GiB of the player's own
@@ -506,6 +558,7 @@
     scanFolder: scanFolder,
     getAssetDir: getAssetDir,
     ingest: ingest,
+    ingestPackage: ingestPackage,
     opfsRequested: opfsRequested,
     OPFS_DIR: OPFS_DIR,
     // Re-entry point from the game's options (not the boot-time wizard): change what is

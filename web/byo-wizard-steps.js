@@ -178,7 +178,44 @@
       };
       host.appendChild(btn);
 
-      if (ctx.scanning) { host.appendChild(h('p', P, 'Looking through the folder…')); return; }
+      // Single-file alternative: a .gxpkg package (plain tar of the retail layout). Imports
+      // everything in one step, so on success the wizard jumps straight to done — the
+      // content/review steps exist to choose what to copy, and a package has already chosen.
+      var pkgBtn = h('button', 'display:inline-flex;align-items:center;gap:8px;padding:8px 12px;' +
+        'border-radius:8px;border:1px solid #3a4656;background:transparent;color:var(--gx-fg);' +
+        'opacity:.8;cursor:pointer;margin:0 0 18px 12px',
+        '<span>…or import a .gxpkg package file</span>');
+      pkgBtn.onclick = function () {
+        window.showOpenFilePicker({ id: 'gx-zh-pkg',
+          types: [{ description: 'GeneralsX asset package', accept: { 'application/x-tar': ['.gxpkg'] } }] })
+        .then(function (handles) { return handles[0].getFile(); })
+        .then(function (file) {
+          ctx.scanning = true; ctx.scanError = null; ctx.refresh();
+          return window.GXByo.ingestPackage(file, {
+            onStatus: function (s) { ctx.pkgStatus = s; },
+            onProgress: function (frac, text) { ctx.pkgStatus = 'Extracting package — ' + text; }
+          });
+        })
+        .then(function () { ctx.scanning = false; ctx.packageDone = true; ctx.refresh(); })
+        .catch(function (e) {
+          ctx.scanning = false;
+          ctx.scanError = (e && e.name === 'AbortError') ? null : String(e && e.message || e);
+          ctx.refresh();
+        });
+      };
+      host.appendChild(pkgBtn);
+
+      if (ctx.packageDone) {
+        host.appendChild(callout('good', I_FOLDER,
+          'Package imported. Reload the page to start the game.'));
+        var rb = h('button', 'display:inline-flex;padding:10px 16px;border-radius:8px;margin-top:12px;' +
+          'border:1px solid var(--gx-amber);background:var(--gx-amber);color:#1a1408;cursor:pointer;font-weight:700',
+          'Reload and play');
+        rb.onclick = function () { location.reload(); };
+        host.appendChild(rb);
+        return;
+      }
+      if (ctx.scanning) { host.appendChild(h('p', P, esc(ctx.pkgStatus || 'Looking through the folder…'))); return; }
       if (ctx.scanError) {
         host.appendChild(callout('danger', I_WARN, esc(ctx.scanError)));
         return;
