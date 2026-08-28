@@ -642,6 +642,38 @@ on real hardware ([`MANUAL-TESTS.md`](MANUAL-TESTS.md) T8).
       alongside — an engine-side edit in two callback files.
 - [ ] The real-hardware look on other monitors ([`MANUAL-TESTS.md`](MANUAL-TESTS.md) T8).
 
+## 0l. Hairlines across every menu button and 2D piece — **FIXED in the SDK 2026-08-28** ✅
+
+User report (ultrawide, live site): "the rendered menus or text have split visible lines similar to
+a misplaced printer head". Reproduced headlessly: one brighter column every 10 px across every menu
+button (`SOLO PLAY` at 1280×800: 44 → 66 brightness, period 10). Root cause chain, each step
+measured:
+
+- The button middle is `Buttons-Middle`, a 10-texel-wide piece of the 512² UI atlas
+  (`SCSmShellUserInterface512.INI`: `Left:499 Right:509`), drawn as **repeated native-size pieces**,
+  one quad each (`PushButtonImageDrawThree`) — period = piece width.
+- The piece is uniform `(3,16,38, α=147)`; its atlas neighbours on both sides are the same colour
+  with **α=0**. The seam column has exactly half the alpha: a 50/50 blend with the transparent
+  neighbour, i.e. the sample sits on the texel **boundary**, not the centre.
+- Why: D3D8/9 puts pixel centres at integer coordinates, GL at +0.5. W3D compensates the D3D way —
+  `Render2DClass` pre-offsets all 2D geometry by −0.5 px (`WW3D::Set_Screen_UV_Bias(TRUE)`, "this
+  makes text look good") — and submits it as plain `XYZ` clip-space vertices with identity matrices,
+  **not** `XYZRHW`. Under GL that bias lands every sample half a texel off.
+- Fix (dx8wasm SDK, `runtime/graphics-ff/ff_shader.cpp`): translate clip space by 7/16 px on every
+  vertex path (`+0.875/W, −0.875/H`, ×w) — the wined3d approach; 7/16 rather than 1/2 because a full
+  half puts D3D-aligned samples exactly on primitive edges where GL's tie-break is
+  implementation-defined (measured: 1/16 px snapping, y-max edge exclusive, `point_light_smoke`
+  lost its pixel at 63/128 and 15/32). Pinned by three new SDK smokes (`rhw_pixel_center_smoke`,
+  `rhw_texel_exact_smoke`, `xyz_texel_exact_smoke` — the last reproduces Render2D's exact
+  submission), each red-checked without the translation. Full suite 41/41.
+- Verified in the engine: the same button's column profile is flat (38.6–44.2, background noise
+  only) at 1280×800; menu-visibility and ESC oracles in `resize-resolution-test` unaffected.
+
+Two wrong turns worth recording: an RHW-only +0.5 was first tried and "verified" by a smoke while
+the UI stayed striped — because the UI never uses the RHW path; and an earlier "no failures" read of
+the SDK suite was a `head` truncation hiding a real assertion. Check the pass COUNT, not the
+absence of red in the first screenful.
+
 ## 1. Untested — real code exists, never confirmed in a live tab ⚠️
 
 These are indistinguishable from "missing" until a human checks. Headless capture cannot verify
