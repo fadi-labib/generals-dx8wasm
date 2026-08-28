@@ -713,10 +713,25 @@ now **the canvas backing as it is at `Direct3DCreate8` time** — the engine has
 window to exactly what it will request, whatever rule it applied — and the derived boxes are computed
 in device pixels with the same `?dpr=` override. Gate A5 now also asserts the scene is not black.
 
-Lesson: **a change to what the engine asks for must be checked against what the SDK offers** — the
-two lists lived in different repos with no shared rule, and the first fix (§0k boot clamp) was
-verified only where the two happened to coincide. The durable fix was to stop mirroring arithmetic
-and let the SDK read the answer (the canvas) instead.
+**Third occurrence, same evening — and the actual fix.** `options-roundtrip-test` (whose headless
+window is 1280×713 because Chrome's UI eats 87 px) booted black on the "fixed" build. The engine
+asked for 1280×**768** (its height floor); the SDK's new canvas-backing entry read **1280×712** —
+SDL's resize of the canvas had not landed yet when `Direct3DCreate8` enumerated (the SDK now logs
+`[dx8wasm] adapter modes: …` once, which is how this was confirmed). No list the SDK can build from
+the page will always contain what the engine is about to request, and the decision is made once:
+booting black at 1280×713 stayed black through resizes to 1280×768 and a full device Reset to
+1280×800. So the fix moved to the engine: on `__EMSCRIPTEN__`, `DX8Wrapper::Find_Color_Mode`
+accepts any resolution for the 32-bit formats — there is no display mode to switch to on the web,
+the canvas is whatever the engine sets, and the only thing the exact-match rule ever decided here was
+whether to fall through to the 16-bit table. Verified: 1280×713 scene 0 → 72.6, dpr 1.25 and 21:9
+still correct, SDK suite 41/41.
+
+Lessons: **(1) a change to what the engine asks for must be checked against what the SDK offers**
+— two lists in two repos with no shared rule, verified only where they coincided. **(2) When a
+consumer's rule cannot be predicted by the provider, stop predicting** — the third round guessed
+better and still lost to timing; removing the exact-match requirement is the durable fix.
+**(3) Gate sizes matter**: 1280×800, 1920×1080 and 2560×1080 are all "safe" sizes; the failing one
+was 1280×713, a size only an existing harness happened to use.
 
 ## 0n. Small dash above glyphs (top of `E`, `T`) — **FIXED 2026-08-28** ✅ (pre-existing)
 
