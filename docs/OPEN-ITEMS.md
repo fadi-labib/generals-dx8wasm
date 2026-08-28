@@ -704,9 +704,19 @@ Gate A6 (`resize-resolution-test`) gained the two oracles that would have caught
 oracle at the clamped position and a "3D scene not black" brightness check on the left half of the
 canvas; geometry alone had passed on the broken build.
 
+**Second occurrence, an hour later — the same fallback at any devicePixelRatio ≠ 1.** The user still
+saw the black scene after the 16:9-box fix: their window is at fractional display scaling. Since the
+HiDPI change the engine requests *device* pixels (`innerWidth × dpr`), while the SDK list was in *CSS*
+pixels — identical at 100 % scaling, disjoint at 125 % (reproduced: dpr 1.25 → scene brightness 0.0;
+dpr 2 likewise, and gate A5 had passed on geometry alone). Fix (dx8wasm): the first enumerated mode is
+now **the canvas backing as it is at `Direct3DCreate8` time** — the engine has already sized its SDL
+window to exactly what it will request, whatever rule it applied — and the derived boxes are computed
+in device pixels with the same `?dpr=` override. Gate A5 now also asserts the scene is not black.
+
 Lesson: **a change to what the engine asks for must be checked against what the SDK offers** — the
 two lists lived in different repos with no shared rule, and the first fix (§0k boot clamp) was
-verified only where the two happened to coincide.
+verified only where the two happened to coincide. The durable fix was to stop mirroring arithmetic
+and let the SDK read the answer (the canvas) instead.
 
 ## 0n. Small dash above glyphs (top of `E`, `T`) — pre-existing, open ⚠️
 
@@ -716,6 +726,22 @@ cells `char_height + 1` rows apart in its atlas; the mark sits just above the gl
 points at the wasm font rasteriser (the platform replacement for GDI in `FontCharsClass::Blit_Char`)
 emitting a stray row rather than at sampling. Not investigated further yet.
 - [ ] Rasterise one glyph via the wasm path and dump its cell to see whether the row is in the raster.
+
+## 0o. Intermittent: mouse stops having any effect while the game keeps running — open, unreproduced ⚠️
+
+User report (2026-08-28, live site): "sometimes the mouse click or the mouse seems to get lost, like
+things are running but the mouse has no effect". Not reproduced yet; no repro conditions known
+(after a resize? after a fullscreen toggle? after ESC → Options? after alt-tab?). Suspects, in order:
+- [ ] `GameWindowManager` mouse capture/modal state left pointing at a window destroyed by one of the
+      resolution rebuilds (`winDestroy` clears `m_mouseCaptor`/`m_modalHead` for the window being
+      destroyed, but not for a *pending* capture set the same frame).
+- [ ] SDL's pointer scale (`window->w / css width`) going stale for one frame during the debounced
+      apply — would show as clicks landing elsewhere, not as no effect.
+- [ ] The Keyboard Lock / fullscreen exit path (`game-keys.js`) — Chrome's hold-Esc exit — leaving
+      the page without focus.
+- [ ] `TheMouse->setVisibility` / cursor capture after `recreateControlBar()` mid-match.
+First step when it recurs: note what happened in the 10 s before (resize? fullscreen? ESC?), whether
+the cursor still moves in-game, and whether keyboard still works. `?touchdebug=1` is not relevant here.
 
 ## 1. Untested — real code exists, never confirmed in a live tab ⚠️
 

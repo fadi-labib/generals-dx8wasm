@@ -329,6 +329,13 @@ console.log(`\nA5. HiDPI (deviceScaleFactor 2) on :${PORT}`);
     const dl2 = Date.now() + 8000; let h = await geom2();
     while (Date.now() < dl2 && !(h.bw === 2800 && h.bh === 1800)) { await sleep(200); h = await geom2(); }
     check(h.bw === 2800 && h.bh === 1800, 'A5 a resize to 1400x900 CSS re-resolves at 2800x1800 device pixels', `backing ${h.bw}x${h.bh}`);
+    // The device-pixel resolution must be an enumerated SDK mode too, or the 16-bit fallback makes
+    // the scene black (it did, at every dpr != 1, from 14:29 to 16:5x on 2026-08-28 -- this section
+    // passed on geometry alone). Sample the left-centre of the CANVAS (page coords are CSS px).
+    await sleep(6000);
+    const scene = await samplePatch(page2, 700, 900, 40);   // canvas px at 2800x1800: left-centre of the 3D scene
+    check(scene.mean > 25 || scene.std > 8, 'A5 the 3D shell map renders at dpr 2 (not a black scene from a 16-bit fallback)', `scene patch mean=${scene.mean.toFixed(1)} std=${scene.std.toFixed(1)}`);
+    await page2.screenshot({ path: join(OUT, 'A5-dpr2.png') });
   }
   await ctx2.close();
   const ctx3 = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
