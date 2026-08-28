@@ -615,7 +615,32 @@ on real hardware ([`MANUAL-TESTS.md`](MANUAL-TESTS.md) T8).
       is **no second rewind** (+954 frames in 15 s, no `MainMenu.wnd` re-push, HUD correct in the
       screenshot). Green on the fixed build; in the `ci.sh` heavy path.
 
-**Still open here:** nothing machine-checkable. The real-hardware look ([`MANUAL-TESTS.md`](MANUAL-TESTS.md) T8).
+**Real-hardware pass, 2026-08-28 evening (ultrawide) — "works nicely", two hiccups, both fixed:**
+- [x] ~~**Boot at 21:9, snapping to 16:9 on the first resize.**~~ `SDL3Main.cpp` passed the raw
+      viewport as `-xres/-yres`; only the resize path clamped. Now both go through one
+      `gx_clamp_render_resolution()` (W3DDisplay.cpp, `extern "C"` so the boot can call it): band +
+      floor + even dimensions. Gate A6: a 2560×1080 viewport boots at 1920×1080, letterboxed centred.
+      This is also the likeliest reading of "the HUD gets distorted after fullscreen → window": the
+      HUD art was being stretched to 21:9 at boot and to 16:9 after any resize, so the two states
+      looked different; with both clamped they match. Headless round-trips (1280×800 → 1920×1080 →
+      1280×800) show no distortion and consistent backing/CSS/viewport at every step.
+- [x] ~~**ESC menu misplaced after fullscreen → window.**~~ `QuitMenu.cpp` builds `QuitMenu.wnd`
+      on first ESC and caches it in file statics for the session, so after a mid-match resolution
+      change it opened at the old geometry. The mid-match rebuild now removes its four transition
+      groups (window-pointer hazard, as with the main menu), `destroyQuitMenu()`s the cache, and
+      reopens it if it was showing. Gate B: ESC at 1280×800, resize to 1600×1200, ESC again — the
+      RETURN TO GAME interior is where the new layout puts it (a same-resolution round-trip cannot
+      catch this; the stale cache happens to fit, which is how the first repro missed it).
+
+**Still open here:**
+- [ ] **The in-match save/load popup** (`Shell::m_saveLoadMenuLayout`, reached via ESC → SAVE/LOAD)
+      is cached the same way and is NOT invalidated by the mid-match rebuild: `QuitMenu.cpp` and
+      `PopupSaveLoad.cpp` keep raw `static WindowLayout*` copies of it and dereference them later
+      (`saveLoadMenuLayout->isHidden()` in `ToggleQuitMenu`), so destroying it from outside would
+      leave dangling statics. Opening SAVE/LOAD after a mid-match resize shows it at the old layout
+      until the shell is next rebuilt (any return to the menu). Fixing it means nulling those statics
+      alongside — an engine-side edit in two callback files.
+- [ ] The real-hardware look on other monitors ([`MANUAL-TESTS.md`](MANUAL-TESTS.md) T8).
 
 ## 1. Untested — real code exists, never confirmed in a live tab ⚠️
 

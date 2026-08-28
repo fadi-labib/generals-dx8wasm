@@ -117,13 +117,30 @@ async function samplePatch(page, cx, cy, half = 6) {
 // The SOLO PLAY button's flat interior, off-centre so the label text is not in the patch.
 const WND = join(repo, 'build', 'asset-work', 'wnd', 'MainMenu.wnd');
 const soloPlay = existsSync(WND) ? parseWnd(WND).get('ButtonSinglePlayer') : null;
-const MENU_DARK = { maxMean: 40, maxStd: 10 };
+// A button's flat fill is DARK, FLAT and NEUTRAL (r~g~b). Terrain and water fail at least one of the
+// three: sand/rock are bright, water is dark-ish but blue-dominant, grass is green-dominant. The
+// neutrality test is what lets the mean threshold sit comfortably above the fill's measured range
+// (7..40 across runs -- it varies with the shell map's ambient light bleeding through the panel).
+const MENU_DARK = { maxMean: 70, maxStd: 12, maxChroma: 16 };
+const isButtonFill = (smp) => smp.mean < MENU_DARK.maxMean && smp.std < MENU_DARK.maxStd &&
+  (Math.max(...smp.rgb) - Math.min(...smp.rgb)) < MENU_DARK.maxChroma;
 async function menuVisible(st) {
   if (!soloPlay) return { ok: null, why: `${WND} missing -- see save-load-test.mjs for the extract recipe` };
   const g = await st.geom();
   const c = toCanvas({ x: soloPlay.x + soloPlay.w * 0.12, y: soloPlay.y + soloPlay.h / 2, resW: soloPlay.resW, resH: soloPlay.resH }, g.bw, g.bh);
   const s = await samplePatch(st.page, c.x, c.y);
-  return { ok: s.mean < MENU_DARK.maxMean && s.std < MENU_DARK.maxStd, why: `patch @canvas(${c.x},${c.y}) mean=${s.mean.toFixed(1)} std=${s.std.toFixed(1)} rgb=${s.rgb}` };
+  return { ok: isButtonFill(s), why: `patch @canvas(${c.x},${c.y}) mean=${s.mean.toFixed(1)} std=${s.std.toFixed(1)} rgb=${s.rgb}` };
+}
+// Same oracle for the ESC menu's RETURN TO GAME button (QuitMenu.wnd), which QuitMenu.cpp builds once
+// and caches for the session -- the "esc menu is misplaced after fullscreen -> window" report.
+const QWND = join(repo, 'build', 'asset-work', 'wnd-all', 'Window', 'Menus', 'QuitMenu.wnd');
+const quitReturn = existsSync(QWND) ? parseWnd(QWND).get('ButtonReturn') : null;
+async function quitMenuVisible(st) {
+  if (!quitReturn) return { ok: null, why: `${QWND} missing` };
+  const g = await st.geom();
+  const c = toCanvas({ x: quitReturn.x + quitReturn.w * 0.12, y: quitReturn.y + quitReturn.h / 2, resW: quitReturn.resW, resH: quitReturn.resH }, g.bw, g.bh);
+  const s = await samplePatch(st.page, c.x, c.y);
+  return { ok: isButtonFill(s), why: `patch @canvas(${c.x},${c.y}) mean=${s.mean.toFixed(1)} std=${s.std.toFixed(1)} rgb=${s.rgb}` };
 }
 // Poll: the fresh menu fades in over a second or two after a rebuild.
 async function waitMenuVisible(st, ms = 8000) {
@@ -323,6 +340,22 @@ console.log(`\nA5. HiDPI (deviceScaleFactor 2) on :${PORT}`);
   await ctx3.close();
 }
 
+// ======================= A6. a 21:9 viewport boots clamped =======================
+// SDL3Main.cpp used to pass the raw viewport as -xres/-yres: a 21:9 screen booted at 21:9 and snapped
+// to 16:9 on the first resize (user report). Boot must apply the same band clamp the resize path does.
+console.log(`\nA6. ultrawide boot on :${PORT}`);
+{
+  const ctx6 = await browser.newContext({ viewport: { width: 2560, height: 1080 }, deviceScaleFactor: 1 });
+  const page6 = await ctx6.newPage();
+  await page6.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'load', timeout: 60000 });
+  const dl = Date.now() + BOOT_MS; let g = null;
+  while (Date.now() < dl) { g = await page6.evaluate(() => { const cv = document.getElementById('canvas'); const r = cv.getBoundingClientRect(); return { bw: cv.width, bh: cv.height, cw: Math.round(r.width), ch: Math.round(r.height), left: Math.round(r.left) }; }).catch(() => null); if (g && g.bh === 1080 && g.bw >= 1900) break; g = null; await sleep(500); }
+  check(!!g && g.bw === 1920 && g.bh === 1080, 'A6 a 2560x1080 (21:9) viewport BOOTS at 1920x1080 -- clamped, not snapped later', JSON.stringify(g));
+  if (g) { await sleep(2000); g = await page6.evaluate(() => { const cv = document.getElementById('canvas'); const r = cv.getBoundingClientRect(); return { cw: Math.round(r.width), ch: Math.round(r.height), left: Math.round(r.left) }; });
+    check(g.cw === 1920 && g.left === 320, 'A6 fit() letterboxes the 16:9 backing centred in the 21:9 viewport', JSON.stringify(g)); }
+  await ctx6.close();
+}
+
 // ======================= B. mid-match =======================
 console.log(`\nB. skirmish on :${PORT + 1}`);
 const B = await openPage(PORT + 1);
@@ -334,6 +367,16 @@ const B = await openPage(PORT + 1);
   await sleep(3000);
 }
 await B.page.screenshot({ path: join(OUT, 'B0-match-before.png') });
+// Open and close the ESC menu ONCE at 1280x800 so QuitMenu.cpp's cached layout exists at the old
+// resolution -- the precondition for the misplacement. (At the same resolution the stale cache
+// happens to fit, which is how a first repro of this missed it.)
+{
+  await B.page.keyboard.press('Escape'); await sleep(2500);
+  const r = await quitMenuVisible(B);
+  check(r.ok !== false, 'B0 ESC menu opens at 1280x800 (oracle calibrates on it)', r.why);
+  await B.page.screenshot({ path: join(OUT, 'B0b-esc-1280x800.png') });
+  await B.page.keyboard.press('Escape'); await sleep(2000);
+}
 {
   const p0 = B.mainMenuPushes(), f0 = B.frames.length;
   await B.page.setViewportSize({ width: 1600, height: 1200 });
@@ -347,6 +390,12 @@ await B.page.screenshot({ path: join(OUT, 'B0-match-before.png') });
   check(!B.monotonic(f0), 'B1 the match kept running (logic.frame monotonic, no new game world)', JSON.stringify(B.monotonic(f0)));
   const adv = B.frames.at(-1) - B.frames[f0];
   check(adv > 100, `B1 the simulation advanced after the resize (${adv} logic frames in ~12 s)`);
+  // ESC again at the NEW resolution: the cached layout must have been rebuilt, not reused.
+  await B.page.keyboard.press('Escape'); await sleep(2500);
+  const rq = await quitMenuVisible(B);
+  check(rq.ok !== false, 'B1 the ESC menu opens at its 1600x1200 position after the resize (cached layout was rebuilt)', rq.why);
+  await B.page.screenshot({ path: join(OUT, 'B1b-esc-1600x1200.png') });
+  await B.page.keyboard.press('Escape'); await sleep(2000);
   await B.page.setViewportSize({ width: 1280, height: 800 });
   const g2 = await B.waitBacking(1280, 800);
   check(g2.bw === 1280 && g2.bh === 800, 'B2 resizing back mid-match follows too', `backing ${g2.bw}x${g2.bh}`);
