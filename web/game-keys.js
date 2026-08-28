@@ -66,6 +66,42 @@
     }
   });
 
+  // Fullscreen resolution locking. SDL3's Emscripten backend fills the canvas to the viewport on
+  // ANY resize once its internal fullscreen flag is set (SDL_emscriptenevents.c -- "fullscreen
+  // windows can resize on Emscripten, and the canvas should fill it"), independent of the
+  // SDL_WINDOW_RESIZABLE-gated tracking SDL3Main.cpp disables for the ordinary-resize case. That
+  // flag flips via SDL's OWN fullscreenchange listener the instant the browser grants fullscreen,
+  // so a real transition still auto-fills the canvas UNCLAMPED with the engine never told --
+  // reproduced directly: the old boot-resolution frame stays in a corner of the bigger canvas,
+  // black everywhere else, same look as the original defect this session already fixed once.
+  //
+  // gx_request_render_resolution (W3DDisplay.cpp) just queues the real screen size; the engine's
+  // own frame loop re-resolves it through setDisplayMode, clamped to the same 4:3..16:9 band the
+  // options menu's resolution list uses, so 16:10 renders natively and anything wider narrows
+  // instead of distorting or drawing into a corner. It has to be a queue, not a direct call: this
+  // handler runs on the browser's main JS thread, but setDisplayMode touches the GL context,
+  // which under -sPROXY_TO_PTHREAD=1 only lives on the separate worker thread main() runs on --
+  // calling straight into it from here crashes the engine outright (confirmed by direct repro).
+  //
+  // Two listeners, gated differently, because "currently fullscreen" means something different
+  // for each event. fullscreenchange fires exactly once per transition, in EITHER direction, and
+  // both directions are legitimate: entering should lock to the new screen size, exiting should
+  // restore to whatever the window is now -- by the time this fires, fullscreenElement already
+  // reflects the new (post-transition) state either way, so it always re-resolves unconditionally.
+  // resize is different: it also fires for ordinary windowed resizing, which must stay untouched
+  // (scaled only via fit()'s CSS letterbox, yesterday's fix) -- so it only acts while genuinely
+  // fullscreen, catching a resize *during* an active session (e.g. a display change) without
+  // touching the plain-window case.
+  function requestFullscreenResolution(){
+    var fn = window.Module && window.Module._gx_request_render_resolution;
+    if (typeof fn !== 'function') return;
+    fn(window.innerWidth, window.innerHeight);
+  }
+  document.addEventListener('fullscreenchange', requestFullscreenResolution);
+  window.addEventListener('resize', function(){
+    if (document.fullscreenElement) requestFullscreenResolution();
+  });
+
   function mountButton(){
     var bar = document.getElementById('mpbar');
     if (!bar || document.getElementById('gxfs')) return;
@@ -82,5 +118,6 @@
   else
     mountButton();
 
-  window.GXKeys = { shouldCapture: shouldCapture, enterFullscreen: enterFullscreen };
+  window.GXKeys = { shouldCapture: shouldCapture, enterFullscreen: enterFullscreen,
+    requestFullscreenResolution: requestFullscreenResolution };
 })();

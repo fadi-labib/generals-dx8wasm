@@ -150,6 +150,126 @@ if (g3.fs && (g3.vw !== g2.vw || g3.vh !== g2.vh)) {
 }
 await page.evaluate(() => document.exitFullscreen()).catch(() => {});
 
+// --- fullscreen RESOLUTION LOCKING: web/game-keys.js reacts to fullscreenchange AND resize by
+// calling Module._gx_apply_render_resolution(innerWidth, innerHeight) so the engine's internal
+// render resolution follows the real screen (native where the 4:3..16:9 band allows it, narrowed
+// like every other listed resolution otherwise -- W3DDisplay.cpp's buildFilteredResolutions).
+//
+// This is completing yesterday's SDL_WINDOW_RESIZABLE fix, not just adding a feature: SDL3's own
+// Emscripten backend (SDL_emscriptenevents.c:533) auto-fills the canvas to the viewport on ANY
+// resize whenever `window->flags & SDL_WINDOW_FULLSCREEN` is set, REGARDLESS of the RESIZABLE
+// flag -- "fullscreen windows can resize on Emscripten, and the canvas should fill it" per its own
+// comment. That flag flips via SDL's OWN fullscreenchange listener (registered separately, INSIDE
+// the wasm module), so a genuine fullscreen transition still auto-fills the canvas UNCLAMPED, with
+// the engine's internal resolution/camera never told -- reproducing the exact original "stale
+// frame in a corner, cursor off" defect. Confirmed by direct repro+screenshot before this fix.
+// Real OS fullscreen doesn't grow headless Chromium's viewport (see the best-effort block above)
+// -- that's the browser gesture, which is unautomatable, not the mechanism this section tests. So
+// the viewport is driven directly via setViewportSize (that DOES work headless), and the SAME
+// event order a real transition produces is reproduced deliberately: fullscreenchange dispatches
+// FIRST (this is what flips SDL's internal flag, via its own listener, same as a real browser),
+// THEN the viewport actually changes -- only with the flag already set does SDL's reactive,
+// UNCLAMPED auto-fill actually fire, which is what a fix needs to survive, not just avoid.
+//
+// A FRESH page, not the one above: the earlier best-effort block did a real #gxfs click (which
+// can genuinely win user-activation headless) followed by exitFullscreen() -- confirmed by an
+// isolated repro to leave an async real fullscreen transition still in flight, which raced a
+// reused page's state and produced a false pass. A clean boot has no such history.
+const page2 = await ctx.newPage();
+const logs2 = [];
+page2.on('console', m => logs2.push(m.text()));
+await page2.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'load', timeout: 60000 });
+const geom2 = () => page2.evaluate(() => {
+  const cv = document.getElementById('canvas');
+  return { bw: cv.width, bh: cv.height, vw: window.innerWidth, vh: window.innerHeight,
+    fs: !!document.fullscreenElement };
+});
+console.log('page2: booting for the resolution-locking checks...');
+{
+  const deadline2 = Date.now() + BOOT_DEADLINE_MS;
+  let g = null;
+  while (Date.now() < deadline2) {
+    g = await geom2().catch(() => null);
+    if (g && g.bw === g.vw && g.bh === g.vh) break;
+    g = null;
+    await page2.waitForTimeout(500);
+  }
+  check(!!g, 'page2: booted and sized to its own viewport before the resolution-locking checks run');
+}
+await page2.waitForTimeout(2000);
+
+async function waitForBacking(expectedW, expectedH, timeoutMs) {
+  const deadline = Date.now() + (timeoutMs || 10000);
+  let g = await geom2();
+  while (Date.now() < deadline && !(g.bw === expectedW && g.bh === expectedH)) {
+    await page2.waitForTimeout(250);
+    g = await geom2();
+  }
+  return g;
+}
+async function simulateFullscreenTo(vw, vh, expectedW, expectedH) {
+  // Order matters: fullscreenchange FIRST (flips SDL's internal SDL_WINDOW_FULLSCREEN flag via
+  // its own listener) so the SUBSEQUENT resize is the one SDL's Emscripten_HandleResize treats as
+  // a fullscreen resize -- reactively (and unclamped) filling the canvas to the new viewport
+  // before this fix's own (deferred) correction has a chance to run and re-clamp it.
+  await page2.evaluate(() => {
+    Object.defineProperty(document, 'fullscreenElement', { value: document.getElementById('canvas'), configurable: true });
+    document.dispatchEvent(new Event('fullscreenchange'));
+  });
+  await page2.setViewportSize({ width: vw, height: vh });
+  return waitForBacking(expectedW, expectedH);
+}
+async function simulateExitFullscreen(vw, vh, expectedW, expectedH) {
+  // Reverse order from entering: a real browser has ALREADY resized the window by the time
+  // fullscreenchange fires on exit, so innerWidth/innerHeight are current when the handler reads
+  // them. Resizing first, then dispatching, reproduces that -- exiting also turns SDL's internal
+  // fullscreen flag off, so there's no reactive-fill race left to survive on this side anyway.
+  await page2.setViewportSize({ width: vw, height: vh });
+  await page2.evaluate(() => {
+    Object.defineProperty(document, 'fullscreenElement', { value: null, configurable: true });
+    document.dispatchEvent(new Event('fullscreenchange'));
+  });
+  return waitForBacking(expectedW, expectedH);
+}
+
+// Ultrawide: 2560x1080 (~2.37:1) exceeds the engine's 16:9 ceiling. buildFilteredResolutions'
+// exact clamp is maxW = h*16/9 -- for h=1080 that's 1920, not the full 2560.
+const gUltrawide = await simulateFullscreenTo(2560, 1080, 1920, 1080);
+console.log(`  ultrawide fullscreen geometry: ${JSON.stringify(gUltrawide)}`);
+check(gUltrawide.bh === 1080, 'ultrawide fullscreen: backing height matches the real screen',
+  `bh=${gUltrawide.bh}`);
+check(gUltrawide.bw === 1920,
+  'ultrawide fullscreen: backing width is clamped to the 16:9 ceiling (1080*16/9=1920), not stretched to 2560',
+  `bw=${gUltrawide.bw}`);
+
+// 16:10 (1920x1200, 1.6:1) sits inside the engine's 4:3..16:9 band already (1.333 <= 1.6 <=
+// 1.778) -- no clamp needed, backing should match the real screen exactly.
+const g16by10 = await simulateFullscreenTo(1920, 1200, 1920, 1200);
+console.log(`  16:10 fullscreen geometry: ${JSON.stringify(g16by10)}`);
+check(g16by10.bw === 1920 && g16by10.bh === 1200,
+  '16:10 fullscreen: backing matches the real screen exactly (already inside the 4:3..16:9 band)',
+  `backing ${g16by10.bw}x${g16by10.bh}`);
+
+// Exiting fullscreen restores the resolution to match wherever the window actually is now --
+// NOT the original boot size, which would pass by coincidence if the feature just reset state
+// rather than actually reading the current viewport.
+const gRestored = await simulateExitFullscreen(1280, 832, 1280, 832);
+console.log(`  restored-windowed geometry: ${JSON.stringify(gRestored)}`);
+check(gRestored.bw === 1280 && gRestored.bh === 832,
+  'exiting fullscreen restores the backing to the current (not the original boot) windowed size',
+  `backing ${gRestored.bw}x${gRestored.bh}`);
+
+// A PLAIN resize (no fullscreenchange at all) must still leave the backing alone -- yesterday's
+// fix, unaffected by today's feature: only an actual fullscreenchange event drives a resolution
+// change.
+await page2.setViewportSize({ width: 1400, height: 1000 });
+await page2.waitForTimeout(1500);
+const gPlain = await geom2();
+check(gPlain.bw === gRestored.bw && gPlain.bh === gRestored.bh,
+  'a plain resize with no fullscreenchange still leaves the backing untouched',
+  `backing ${gPlain.bw}x${gPlain.bh}, expected unchanged from ${gRestored.bw}x${gRestored.bh}`);
+await page2.close();
+
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: canvas backing survives page resize — ` +
   `${failures.length} failing check(s); shots in ${OUT}`);
 await browser.close();
