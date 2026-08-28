@@ -354,4 +354,9 @@ node web-runtime/byo-mount-test.mjs
 # running skirmish left untouched (no shell rebuild mid-match -- the 2026-08-28 "game resets on
 # fullscreen" regression). Boots a menu page and a -file skirmish against the engine built above.
 GX_BUILD_DIR=build/wasm-engine node web-runtime/resize-resolution-test.mjs
+# The same regression's CONSEQUENCE, observable only here: a skirmish started through the menu
+# (SOLO PLAY -> SKIRMISH -> START via CDP clicks, so m_initialFile is empty and showShellMap would
+# not return early) must survive a resize with no second logic.frame rewind -- the signature of
+# exitGame + the shell map reloading. The -file boot the gate above uses cannot show this.
+GX_BUILD_DIR=build/wasm-engine node web-runtime/skirmish-resize-test.mjs
 echo "ALL GREEN"

@@ -84,12 +84,29 @@
   // Windowed resizes are NOT exempt any more (2026-08-28, user: "resizing the chrome window
   // doesn't adjust the resolution"): the previous contract -- backing fixed at boot, CSS
   // letterbox scaling only -- traded sharpness for simplicity, and the user wants the sharpness.
+  //
+  // DEVICE pixels, not CSS pixels: on a devicePixelRatio > 1 screen a CSS-sized backing is
+  // upscaled by the compositor and looks soft, which is the opposite of what this feature is for.
+  // The engine's own clamp (4:3..16:9 band, 1024x768 floor) applies to the device-pixel size;
+  // fit() then CSS-scales the backing to the viewport (scale 1/dpr), and SDL's pointer mapping
+  // (window->w / css width) stays exact because window->w IS the backing. `?dpr=1` forces CSS
+  // pixels -- the escape hatch for a GPU that cannot afford 4K -- and any other positive value
+  // overrides the ratio the same way. SDL3Main.cpp applies the same rule to the boot size.
   var RESOLUTION_SETTLE_MS = 250;
   var resolutionTimer = 0;
+  function devicePixelRatioForRender(){
+    var dpr = window.devicePixelRatio || 1;
+    try {
+      var o = parseFloat(new URLSearchParams(location.search).get('dpr'));
+      if (o > 0) dpr = o;
+    } catch(e){}
+    return dpr;
+  }
   function requestRenderResolution(){
     var fn = window.Module && window.Module._gx_request_render_resolution;
     if (typeof fn !== 'function') return;
-    fn(window.innerWidth, window.innerHeight);
+    var dpr = devicePixelRatioForRender();
+    fn(Math.round(window.innerWidth * dpr), Math.round(window.innerHeight * dpr));
   }
   function scheduleRenderResolution(){
     if (resolutionTimer) clearTimeout(resolutionTimer);
@@ -115,5 +132,6 @@
     mountButton();
 
   window.GXKeys = { shouldCapture: shouldCapture, enterFullscreen: enterFullscreen,
-    requestRenderResolution: requestRenderResolution, scheduleRenderResolution: scheduleRenderResolution };
+    requestRenderResolution: requestRenderResolution, scheduleRenderResolution: scheduleRenderResolution,
+    devicePixelRatioForRender: devicePixelRatioForRender };
 })();

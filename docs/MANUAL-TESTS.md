@@ -268,8 +268,11 @@ Load any build, click the canvas, then — with at least two tabs open so a swit
       running (no menu, no reload, no reset), the HUD rebuilt at the new size with no stale copy of
       the old bar left on screen, the money label showing the real amount. Finally open the ESC menu
       → Options while in the match, then resize: the options popup should come back at the new size.
-      `resize-resolution-test.mjs` covers the mechanism end to end (geometry, one rebuild per
-      gesture, menu visible afterwards, match untouched); this is the only check on how it looks on
+      On a HiDPI screen (a laptop at 150–200 % scaling) the render is in DEVICE pixels — it should
+      look as sharp as the desktop, not softer; if the machine's GPU cannot keep 60 fps at that size,
+      `?dpr=1` on the URL drops back to CSS pixels. `resize-resolution-test.mjs` covers the mechanism
+      end to end (geometry, one rebuild per gesture, menu visible afterwards, match untouched, HiDPI)
+      and `skirmish-resize-test.mjs` a menu-started match; this is the only check on how it looks on
       real hardware, since headless Chromium cannot genuinely grow the viewport on fullscreen — and
       real hardware found two defects in one day (2026-08-28) that synthetic screenshots had missed.
 

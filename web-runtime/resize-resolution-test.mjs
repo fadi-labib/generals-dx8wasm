@@ -291,6 +291,38 @@ const checkMenu = async (st, label) => {
 check(A.aborts.length === 0, 'A  no engine aborts / page errors at the menu', A.aborts.slice(0, 2).join(' | '));
 await A.page.context().close();
 
+// ======================= A5. HiDPI: device pixels, not CSS pixels =======================
+// A devicePixelRatio-2 page at 1280x800 CSS must boot with a 2560x1600 backing (SDL3Main.cpp) and
+// follow a resize at 2x too (game-keys.js); fit() CSS-scales it back to the viewport, so the CSS box
+// stays 1280x800. `?dpr=1` is the escape hatch and must force CSS pixels.
+console.log(`\nA5. HiDPI (deviceScaleFactor 2) on :${PORT}`);
+{
+  const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
+  const page2 = await ctx2.newPage();
+  const geom2 = () => page2.evaluate(() => { const cv = document.getElementById('canvas'); const r = cv.getBoundingClientRect(); return { bw: cv.width, bh: cv.height, cw: Math.round(r.width), ch: Math.round(r.height), dpr: devicePixelRatio }; });
+  await page2.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'load', timeout: 60000 });
+  const dl = Date.now() + BOOT_MS; let g = null;
+  while (Date.now() < dl) { g = await geom2().catch(() => null); if (g && g.bw >= 2000) break; g = null; await sleep(500); }
+  check(!!g && g.bw === 2560 && g.bh === 1600, 'A5 dpr=2 boots with a 2560x1600 backing for a 1280x800 CSS viewport', JSON.stringify(g));
+  if (g) {
+    await sleep(3000);
+    g = await geom2();
+    check(g.cw === 1280 && g.ch === 800, 'A5 fit() CSS-scales the 2x backing back to the 1280x800 viewport', `css ${g.cw}x${g.ch}`);
+    await page2.setViewportSize({ width: 1400, height: 900 });
+    const dl2 = Date.now() + 8000; let h = await geom2();
+    while (Date.now() < dl2 && !(h.bw === 2800 && h.bh === 1800)) { await sleep(200); h = await geom2(); }
+    check(h.bw === 2800 && h.bh === 1800, 'A5 a resize to 1400x900 CSS re-resolves at 2800x1800 device pixels', `backing ${h.bw}x${h.bh}`);
+  }
+  await ctx2.close();
+  const ctx3 = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
+  const page3 = await ctx3.newPage();
+  await page3.goto(`http://127.0.0.1:${PORT}/?dpr=1`, { waitUntil: 'load', timeout: 60000 });
+  const dl3 = Date.now() + BOOT_MS; let g3 = null;
+  while (Date.now() < dl3) { g3 = await page3.evaluate(() => { const cv = document.getElementById('canvas'); return { bw: cv.width, bh: cv.height }; }).catch(() => null); if (g3 && g3.bw >= 1000) break; g3 = null; await sleep(500); }
+  check(!!g3 && g3.bw === 1280 && g3.bh === 800, 'A5 ?dpr=1 forces CSS pixels on a dpr=2 screen (1280x800 backing)', JSON.stringify(g3));
+  await ctx3.close();
+}
+
 // ======================= B. mid-match =======================
 console.log(`\nB. skirmish on :${PORT + 1}`);
 const B = await openPage(PORT + 1);

@@ -598,15 +598,24 @@ mid-match (screenshots `B0/B1/B2` in its output dir — reviewed by eye 2026-08-
 portrait and command buttons at their new positions, no stale copy) and how real fullscreen looks
 on real hardware ([`MANUAL-TESTS.md`](MANUAL-TESTS.md) T8).
 
-**Still open here:**
-- [ ] **HiDPI.** The bridge sends `innerWidth/innerHeight` (CSS px). On a `devicePixelRatio > 1`
-      screen the game renders at CSS resolution, not device pixels — sharp enough, not native.
-- [ ] **Replay controls.** `ReplayControl.wnd` (`InGameUI::m_replayWindow`) is not re-created on a
-      resize during replay playback; the control bar is.
-- [ ] **The exitGame consequence is asserted by its cause, not observed.** The `-file` boot sets
-      `m_initialFile`, which makes `showShellMap()` return early, so a `-file` skirmish cannot show
-      the match being torn down; the gate asserts no `MainMenu.wnd` re-push mid-match instead. A
-      GUI-started skirmish (as `mp-lobby-n` does for LAN) would close that gap.
+**Follow-ups closed the same day (second pass, 2026-08-28):**
+- [x] ~~**HiDPI.**~~ The bridge now sends device pixels (`innerWidth * devicePixelRatio`, both in
+      `game-keys.js` and in `SDL3Main.cpp`'s boot size so the two agree); `fit()` CSS-scales the
+      backing back to the viewport and SDL's pointer mapping (`window->w / css width`) stays exact.
+      `?dpr=1` (or any positive value) overrides the ratio — the escape hatch for a GPU that cannot
+      afford 4K. Gate section A5: dpr 2 boots 2560×1600 for a 1280×800 viewport, re-resolves at
+      2800×1800 after a 1400×900 resize, `?dpr=1` yields 1280×800.
+- [x] ~~**Replay controls.**~~ New `InGameUI::recreateReplayControl()` (destroy + `createReplayControl`)
+      runs in both rebuild paths; `ShowControlBar()` re-shows them when a replay is running.
+- [x] ~~**The exitGame consequence is asserted by its cause, not observed.**~~
+      `web-runtime/skirmish-resize-test.mjs` starts a skirmish THROUGH THE MENU (SOLO PLAY → SKIRMISH
+      → START via CDP clicks at `.wnd`-derived coordinates; the GL-backend banner sits over START and
+      is `pointer-events:none`, GT-05 paying off), so `m_initialFile` is empty and `showShellMap()`
+      would not return early. Match start = `logic.frame 1331 → 0`; after a mid-match resize there
+      is **no second rewind** (+954 frames in 15 s, no `MainMenu.wnd` re-push, HUD correct in the
+      screenshot). Green on the fixed build; in the `ci.sh` heavy path.
+
+**Still open here:** nothing machine-checkable. The real-hardware look ([`MANUAL-TESTS.md`](MANUAL-TESTS.md) T8).
 
 ## 1. Untested — real code exists, never confirmed in a live tab ⚠️
 
@@ -1596,6 +1605,7 @@ import actually needs. Two touchpoints: the probe (`byo-assets.js:311`) and the 
 | `web-runtime/options-roundtrip-test.mjs` | Main Menu -> Options -> toggle a setting -> Back works end to end via synthetic clicks, asserted from `Options.ini` |
 | `web-runtime/save-load-test.mjs` | in a live match: ESC -> Save/Load -> Save -> confirm writes a real `.sav`, then row-select -> Load -> confirm runs a restore. Coordinates derived from `.wnd` layouts and calibrated; oracles are filesystem, not pixels or timing. Writes one PNG per click to `/tmp/save-load-*.png` |
 | `web-runtime/resize-resolution-test.mjs` | the render resolution follows the viewport (windowed + ⛶) with one debounced UI rebuild per gesture, the menu still visible after it, and a running match untouched (§0k) |
+| `web-runtime/skirmish-resize-test.mjs` | a skirmish started through the menu survives a mid-match resize — no second `logic.frame` rewind, i.e. `exitGame` never ran (§0k) |
 | `web-runtime/mp-mesh-n.mjs` | N-player mesh, broadcast, joiner↔joiner unicast, drop/rejoin |
 | `web-runtime/byo-mount-test.mjs` | BYO stored install mounts from OPFS into the engine FS |
 | `web-runtime/touch-test.mjs` | touch gestures map to the right mouse/wheel/key events |
