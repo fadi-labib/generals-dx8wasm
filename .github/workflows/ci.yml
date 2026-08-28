@@ -2,15 +2,22 @@
 # generals-dx8wasm CI.
 #
 # This workflow runs ONLY the fast path from scripts/ci.sh: submodule cleanliness,
-# commit authorship, SPDX headers, and the unit-level suites that need neither a
-# browser nor an engine build. It does NOT build the Release engine and does NOT run
-# the real-GPU capture gates (options-roundtrip-test.mjs, touch-gadget-test.mjs,
-# user-data-test.mjs, coverage-dump-test.mjs, mp-mesh-n.mjs) -- those need a real GPU
-# and a tens-of-minutes Release wasm build that hosted GitHub runners cannot give us.
-# A green check here is NOT evidence the game renders or that multiplayer works; it is
-# evidence the mechanical guardrails and browser-free suites pass. Before a release,
-# run the heavy path yourself: `CI_HEAVY=1 bash scripts/ci.sh` locally or on a
-# self-hosted runner with a real GPU.
+# commit authorship, SPDX headers, and the unit-level suites that need neither the wasm
+# ENGINE nor real GAME DATA -- most of them still open a real (headless) Chromium via
+# Playwright to exercise web/*.js against a page, they just don't boot the game. It does
+# NOT build the Release engine and does NOT run the real-GPU capture gates
+# (options-roundtrip-test.mjs, touch-gadget-test.mjs, user-data-test.mjs,
+# coverage-dump-test.mjs, mp-mesh-n.mjs) -- those need a real GPU and a tens-of-minutes
+# Release wasm build that hosted GitHub runners cannot give us. A green check here is NOT
+# evidence the game renders or that multiplayer works; it is evidence the mechanical
+# guardrails and engine-free suites pass. Before a release, run the heavy path yourself:
+# `CI_HEAVY=1 bash scripts/ci.sh` locally or on a self-hosted runner with a real GPU.
+#
+# FIXED 2026-08-28: this used to skip the Playwright browser download on the theory that
+# the fast path "never launches one" -- false for nearly every test in that list (see
+# scripts/ci.sh's own per-test comments), so every run failed at the first Playwright gate
+# past cdp-input-test.mjs with "Executable doesn't exist" for chrome-headless-shell. Every
+# run since 2026-08-07 was red for this reason before the fix.
 name: ci
 on:
   push:
@@ -29,10 +36,11 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Install web-runtime deps (no browser download -- fast path never launches one)
-        env:
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - name: Install web-runtime deps
         run: npm --prefix web-runtime ci
 
-      - name: Fast guardrails + browser-free suites
+      - name: Install headless Chromium
+        run: npx --prefix web-runtime playwright install --with-deps chromium
+
+      - name: Fast guardrails + engine-free suites
         run: bash scripts/ci.sh
