@@ -669,6 +669,13 @@ measured:
 - Verified in the engine: the same button's column profile is flat (38.6–44.2, background noise
   only) at 1280×800; menu-visibility and ESC oracles in `resize-resolution-test` unaffected.
 
+**Also fixed in the same pass — the duplicate FPS readout.** The wasm build's "always-on FPS readout"
+(`W3DDisplay.cpp`, yellow `FPS N` at 6,6 — added because `drawFPSStats` is `RTS_DEBUG`-only) drew
+across the SuperHackers HUD row that is on by default (`RenderFpsFontSize 8`: render fps, `[cap]`,
+clock, at the same corner): "64 [30] 15:47:29" with a bigger "FPS 67" over it, in every screenshot
+since the HUD row existed. The web readout now draws only when the HUD's render-fps display is off
+(`m_renderFpsFontSize <= 0`); one counter, and the HUD one also shows the cap.
+
 Two wrong turns worth recording: an RHW-only +0.5 was first tried and "verified" by a smoke while
 the UI stayed striped — because the UI never uses the RHW path; and an earlier "no failures" read of
 the SDK suite was a `head` truncation hiding a real assertion. Check the pass COUNT, not the
