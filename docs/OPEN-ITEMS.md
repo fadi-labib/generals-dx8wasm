@@ -525,7 +525,15 @@ ANGLE's documented per-platform defaults. **Neither has been run.**
 - [ ] **Neither claim should be repeated as fact until then.** This session spent four hours on a
       mechanism that explained every symptom and was false (`AB-05`).
 
-## 0k. Fullscreen (and any page resize) broke the canvas and the cursor — FIXED 2026-08-28 ✅
+## 0k. Fullscreen (and any page resize) broke the canvas and the cursor — PAUSED, regression live ⚠️
+
+**Not fixed.** The canvas/cursor half below (passes 1-2) is holding; a *third* pass, attempting to
+also fix the resulting UI layout, introduced a new, currently-live, not-yet-root-caused regression
+— see [`RESULTS-2026-08-28-fullscreen-native-resolution-findings.md`](RESULTS-2026-08-28-fullscreen-native-resolution-findings.md)
+for the full three-pass history, the architectural question a next session should open with, and
+why two rounds of this session's own testing (headless geometry checks, then hand-reviewed
+screenshots) both missed what the user's real hardware found in seconds. Read that doc FIRST,
+before touching this code again.
 
 User report on generals.fadilabib.com: click the ⛶ button, and the layout shifts, the frame looks
 stale, and the cursor lands far from the pointer — much larger than the fixed ~15 px hotspot
