@@ -349,6 +349,21 @@ node web-runtime/byo-boot-test.mjs
 # whole-branch review. It covers the OPFS -> MEMFS copy that every non-isolated browser gets,
 # plus the placeholder shape of the default path. An ungated test is a test that rots.
 node web-runtime/byo-mount-test.mjs
+# Provision the .wnd layouts the two resize gates below derive their click/oracle coordinates from.
+# Both hard-fail without these (the menu-visibility pixel oracle is the whole point of the resize
+# gate -- a skipped oracle would let ci print ALL GREEN with the picture unguarded), so extract them
+# here rather than assume a manual step ran. WindowZH.big comes from the retail extract that
+# pack-assets.sh / the BYO build already produce under build/asset-work.
+if [ ! -f build/asset-work/wnd/MainMenu.wnd ] || [ ! -f build/asset-work/wnd-all/Window/Menus/QuitMenu.wnd ]; then
+  BIG=build/asset-work/retail-extract/WindowZH.big
+  if [ ! -f "$BIG" ]; then
+    echo "  FAIL: $BIG missing -- run scripts/extract-retail-from-bundle.mjs (or pack-assets.sh) first"; exit 1
+  fi
+  python3 scripts/bigtool.py extract "$BIG" build/asset-work/wnd-all
+  mkdir -p build/asset-work/wnd
+  cp build/asset-work/wnd-all/Window/Menus/{MainMenu,QuitMenu,SkirmishGameOptionsMenu}.wnd build/asset-work/wnd/ 2>/dev/null || true
+fi
+
 # The render resolution follows the viewport (windowed resize AND fullscreen) with exactly one
 # debounced UI rebuild per gesture, the main menu still visible afterwards (pixel oracle), and a
 # running skirmish left untouched (no shell rebuild mid-match -- the 2026-08-28 "game resets on

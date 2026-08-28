@@ -749,6 +749,23 @@ browser (resolution follows the window; `setGamma` is a no-op in windowed mode a
 gamma ramps; no multisample path; GameSpy servers are gone). Detail, Advanced display options, audio,
 controls, LAN IP and Send Delay remain and work.
 
+## 0n2. Audited-but-not-reproduced: mid-match ESC->Options then resize — plausible on a static read, correct at runtime ✅⚠️
+
+A 2026-08-28 code review traced a path where `gx_rebuildHudForResolution` reopens the cached Options
+popup before `gx_rebuildQuitMenu` destroys+reopens the Quit menu: `ToggleQuitMenu`'s reopen
+short-circuits when an Options layout exists (it forwards a Back click into it), so in theory both
+menus would be destroyed and the match left silently paused. **Reproduced against it directly and it
+does not occur**: built the engine with and without the suggested reorder, drove mid-match ESC ->
+click Options -> resize to 1600x1200 headlessly on the real GPU — Options stays correctly on screen at
+the new resolution on *both* builds (screenshots `rr-buggy/B3b`). The static trace's load-bearing
+link (`isQuitMenuVisible()` still TRUE while Options is on top, so `wasShowing` takes the forwarding
+branch) is evidently false in practice. The reorder was **not** taken — an unverified behavioural
+change is what started the 08-28 regression chain — and no gate was added, because a test that passes
+on both builds is vacuous. Left here so a future reviewer doesn't re-trace it cold; if a player ever
+hits "both menus vanish after resizing with Options open mid-match", this is the place to start, and
+the reorder (rebuild the Quit menu while Options is dropped) is the first thing to try *with a
+repro in hand*.
+
 ## 0o. Intermittent: mouse stops having any effect while the game keeps running — open, unreproduced ⚠️
 
 User report (2026-08-28, live site): "sometimes the mouse click or the mouse seems to get lost, like

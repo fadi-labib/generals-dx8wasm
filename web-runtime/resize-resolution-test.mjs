@@ -115,8 +115,21 @@ async function samplePatch(page, cx, cy, half = 6) {
   } finally { await scratch.close(); }
 }
 // The SOLO PLAY button's flat interior, off-centre so the label text is not in the patch.
+// The pixel oracles are the whole point of this gate (a menu can be geometrically correct and
+// invisible -- the 2026-08-28 transition-orphan bug). A missing layout must FAIL, not silently
+// downgrade the oracle to a no-op, or ci.sh would print ALL GREEN with the picture unguarded.
+// Same hard-fail contract as skirmish-resize-test.mjs.
 const WND = join(repo, 'build', 'asset-work', 'wnd', 'MainMenu.wnd');
-const soloPlay = existsSync(WND) ? parseWnd(WND).get('ButtonSinglePlayer') : null;
+const QWND_PATH = join(repo, 'build', 'asset-work', 'wnd-all', 'Window', 'Menus', 'QuitMenu.wnd');
+for (const w of [WND, QWND_PATH]) {
+  if (!existsSync(w)) {
+    console.error(`missing ${w} -- extract the layouts first (see save-load-test.mjs header for the bigtool recipe). ` +
+      `This gate's menu-visibility oracle cannot run without it, and a skipped oracle is worse than a red one.`);
+    for (const s of servers) { try { s.kill('SIGKILL'); } catch {} }
+    process.exit(2);
+  }
+}
+const soloPlay = parseWnd(WND).get('ButtonSinglePlayer');
 // A button's flat fill is DARK, FLAT and NEUTRAL (r~g~b). Terrain and water fail at least one of the
 // three: sand/rock are bright, water is dark-ish but blue-dominant, grass is green-dominant. The
 // neutrality test is what lets the mean threshold sit comfortably above the fill's measured range
@@ -125,7 +138,6 @@ const MENU_DARK = { maxMean: 70, maxStd: 12, maxChroma: 16 };
 const isButtonFill = (smp) => smp.mean < MENU_DARK.maxMean && smp.std < MENU_DARK.maxStd &&
   (Math.max(...smp.rgb) - Math.min(...smp.rgb)) < MENU_DARK.maxChroma;
 async function menuVisible(st) {
-  if (!soloPlay) return { ok: null, why: `${WND} missing -- see save-load-test.mjs for the extract recipe` };
   const g = await st.geom();
   const c = toCanvas({ x: soloPlay.x + soloPlay.w * 0.12, y: soloPlay.y + soloPlay.h / 2, resW: soloPlay.resW, resH: soloPlay.resH }, g.bw, g.bh);
   const s = await samplePatch(st.page, c.x, c.y);
@@ -133,10 +145,8 @@ async function menuVisible(st) {
 }
 // Same oracle for the ESC menu's RETURN TO GAME button (QuitMenu.wnd), which QuitMenu.cpp builds once
 // and caches for the session -- the "esc menu is misplaced after fullscreen -> window" report.
-const QWND = join(repo, 'build', 'asset-work', 'wnd-all', 'Window', 'Menus', 'QuitMenu.wnd');
-const quitReturn = existsSync(QWND) ? parseWnd(QWND).get('ButtonReturn') : null;
+const quitReturn = parseWnd(QWND_PATH).get('ButtonReturn');
 async function quitMenuVisible(st) {
-  if (!quitReturn) return { ok: null, why: `${QWND} missing` };
   const g = await st.geom();
   const c = toCanvas({ x: quitReturn.x + quitReturn.w * 0.12, y: quitReturn.y + quitReturn.h / 2, resW: quitReturn.resW, resH: quitReturn.resH }, g.bw, g.bh);
   const s = await samplePatch(st.page, c.x, c.y);
