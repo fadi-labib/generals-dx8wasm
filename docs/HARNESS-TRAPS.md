@@ -294,6 +294,30 @@ placeholder row). They cost nothing next to the ~4-minute boot they save.
   synchronisation: navigate the page away (or close it) before seeding, and re-open afterwards. A
   test that starts failing the week a default flips is usually being told something true.
 
+## 4c. Three traps the resolution work added (2026-08-28)
+
+- **A pixel-coordinate click harness silently breaks when the canvas stops equalling the viewport.**
+  Every capture harness hardcodes click coordinates as canvas pixels read off a 1280x800 screenshot.
+  That held only while the canvas backing == the CSS box == the viewport. Since the boot clamp/floor
+  (2026-08-28) the engine renders at a clamped resolution and `web/game-html.mjs` `fit()` CSS-scales
+  the canvas into the viewport, letterboxed — so canvas pixels and page pixels diverge, and a raw
+  coordinate lands on the background. `options-roundtrip-test` reported the "Alternate Mouse Setup"
+  check box "did not toggle": a real-looking product failure that was a harness-coordinate bug.
+  **Map every canvas-space constant through the canvas's live `getBoundingClientRect` box** (the
+  `P()` helper in `options-roundtrip-test.mjs`, `toPage()` in `skirmish-resize-test.mjs`). The others
+  in `web-runtime/` that click by pixel have not all been swept.
+- **A geometry oracle passes on a black picture.** `canvas-resize-test` (now retired) and the first
+  version of `resize-resolution-test` asserted `canvas.width/height` and event counts. Both were
+  green through the pass-3 menu-kill (a transition group holding destroyed windows) and through
+  every 16-bit-fallback black scene. **A rendering gate needs a picture oracle**: sample a known
+  gadget's flat fill for the menu, and the region where the 3D scene should be for "not black" —
+  calibrated on the boot frame so it cannot pass vacuously. Both are red-checked against the broken
+  build in `resize-resolution-test.mjs`.
+- **Boot at the sizes that actually break, not round numbers.** The black scene reproduced only at
+  21:9, at `devicePixelRatio != 1`, and at 1280x713 — the last found solely because
+  `options-roundtrip-test` opens a 713px-tall window. Gate A5/A6 now boot 2560x1080 and dpr 2
+  explicitly; a harness whose window height is unusual is a coverage asset, not a nuisance.
+
 ## 5. Repo and process
 
 - **`GH_TOKEN` overrides the keyring** and points at a work account, so personal pushes fail as

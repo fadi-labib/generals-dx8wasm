@@ -47,6 +47,65 @@ record, including the five places the plan was wrong:
 **08-06 — documentation pass** (this file, `HARNESS-TRAPS.md`, the SDK's public-surface entry for the
 OPFS bridge).
 
+**08-27 — first public deployment, and the things a real player hits in the first hour.** The BYO
+static export went to Vercel as `generals-web` and `generals.fadilabib.com` (GoDaddy CNAME, TLS via
+Vercel). Then, in the order a player finds them: the site root 404'd (`d9edd08`); Ctrl+1..9 switched
+browser tabs instead of assigning control groups — a capture-phase `keydown` guard for what a page may
+claim plus the Keyboard Lock API in fullscreen for what it may not (`d999419`, the ⛶ button); cursors
+pointed at their top-left pixel, not their hotspot (engine `bac8df483`, gated by counters at boot);
+a single-file `.gxpkg` import for the wizard and a tool to rebuild a wizard-importable folder from
+the packed bundle (`761180d`, `198c7c9`); the wizard boots in place instead of reloading — which was
+also spending the click that unlocks audio (`5e3fe1d`). And the first fullscreen report: the canvas
+backing followed every page resize because the wasm window carried `SDL_WINDOW_RESIZABLE` (engine
+`dd771d95c`, `73f5aba`). The **deploy pitfall** learned the hard way the next morning: `build-static`
+wipes `dist/.vercel/`, so `vercel deploy` without a fresh `vercel link` creates a stray project named
+"dist" and reports success.
+
+**08-28 — native resolution, three passes that failed, then the day it took to get it right.**
+Passes 2 and 3 (`531cf08f8`, `27c22c9eb`) chased a fullscreen defect with a mechanism copied from the
+Options menu and shipped a live regression: the game "reset like going from fullscreen to window". The
+session paused itself and wrote
+[`RESULTS-2026-08-28-fullscreen-native-resolution-findings.md`](RESULTS-2026-08-28-fullscreen-native-resolution-findings.md)
+rather than attempt a fourth blind fix. The fresh session then did what the pause asked for — root
+cause before fix, each mechanism reproduced headlessly before being touched — and the day divides into
+five rounds, every one of them recorded in `OPEN-ITEMS.md` §0k–§0o with the evidence:
+
+1. **The reset** (engine `2a1d61e60`, game `c050ea6`). The Options-menu sequence is only valid from an
+   idle top-level menu; run mid-match it re-ran `MainMenuInit → showShellMap(TRUE) → exitGame()`.
+   Five mechanisms, one fix: a context-aware apply that rebuilds the shell only when
+   `TheShell->isAnimFinished()` and never in a match, rebuilds the HUD the way `startNewGame` does,
+   destroys the bar `recreateControlBar()` leaks, and one 250 ms debounce. The user's mid-turn
+   clarification — "resizing the chrome window doesn't adjust the resolution" — killed the revert
+   option and made windowed resizes follow the window too. `resize-resolution-test.mjs` replaced the
+   old gate: red on pass 3 (8 failures), green after, with a **screenshot oracle** for menu visibility
+   that caught a fifth defect (a rebuild mid-transition orphaned `TheTransitionHandler`'s window
+   pointers) while every geometry check was green.
+2. **Follow-ups** (`beed93ded`, `ec6d665`): HiDPI in device pixels with `?dpr=` as escape hatch;
+   replay controls rebuilt; `skirmish-resize-test.mjs` starts a skirmish *through the menu* so the
+   exitGame consequence is observed, not inferred (the `-file` boot masks it via `m_initialFile`).
+3. **Real-hardware pass** (`c88140113`, `fcd5ce4`): boot clamped to the band like every later
+   resize; the cached ESC menu rebuilt (a same-resolution round-trip had masked the stale cache).
+4. **The "printer head" hairlines** — the SDK's D3D pixel-centre convention (dx8wasm `53c63fd`).
+   W3D biases 2D geometry by −0.5 px for D3D's integer pixel centres and submits it as plain
+   clip-space XYZ; under GL every UI sample landed on a texel boundary and bled the α=0 atlas
+   neighbour of each tiled button piece. 7/16 px clip-space translation on every vertex path (not
+   1/2: measured 1/16 px rasteriser snapping with the y-max edge exclusive). Three smokes, each
+   red-checked. Also: the duplicate FPS readout removed (`009439015`).
+5. **The black scene — my regression, three occurrences, fixed at the right layer on the third**
+   (dx8wasm `4be7ebb`, `29a91b7`; engine `e411951c5`). The boot clamp made the engine request a
+   resolution the SDK had never enumerated → `Find_Color_Mode` fell back to **16-bit** → texture alpha
+   stripped, 3D viewport mismatched: black shell map, black squares around icons, misplaced HUD.
+   Guessing the list better twice (16:9 box; device pixels; the canvas backing) still lost to timing —
+   at 1280×713 the canvas read 1280×712 when the engine enumerated and asked for its 768 floor. The
+   engine now accepts any resolution as a 32-bit mode on the web; the SDK logs its modes once.
+   Same round: the pre-existing glyph dash (FreeType copy overflowing its atlas cell, `3b0fc1dda`),
+   and inert Options controls hidden on wasm.
+
+Numbers worth keeping: the SDK suite went 36 → 41 smokes; the game repo gained two heavy gates and
+lost one whose contract had been rejected; the engine's wasm-only apply block is ~160 code lines with
+~100 lines of comments explaining preconditions the Options path never wrote down. Left open: §0o, an
+intermittent "mouse has no effect" report with no repro yet.
+
 ---
 
 ## 2. What D1 proves — and what it does not
@@ -307,3 +366,151 @@ The 2026-08-07 additions sharpen that into a second rule, because five of them a
 correcting itself within hours*: **a derived number, a headline percentage, and a conclusion whose
 cause you have just removed are all things that go stale silently.** None of the five announced
 itself. Each was caught by measuring one layer down from the number being quoted.
+
+---
+
+## 8. 2026-08-27/28 — fullscreen, native resolution, and a chain of black-scene regressions
+
+Two days of work on one player-facing goal: **the render should follow the browser window** —
+resize it, go fullscreen, drag it to another monitor, and the game re-renders at the new size
+instead of scaling a boot-time image. The feature landed; getting it stable took a chain of
+fixes, several of them regressions caused by the previous fix. The full technical ledger is
+[`OPEN-ITEMS.md`](OPEN-ITEMS.md) §0k–§0o; this section is the narrative and the lessons.
+
+### 8.1 What shipped, in order
+
+1. **08-27 — ordinary window resize** (engine `dd771d95c`). The wasm window was created
+   `SDL_WINDOW_RESIZABLE`; on SDL3's Emscripten backend that means "the canvas follows the page",
+   so SDL rewrote the canvas on every resize with the engine's internal resolution never told —
+   stale frame, cursor offset growing with distance. Fixed by dropping the flag.
+2. **08-28 — genuine fullscreen** (engine `531cf08f8`). SDL has a *separate* rule: once its
+   internal `SDL_WINDOW_FULLSCREEN` flag is set it fills the canvas to the viewport on any resize,
+   independent of RESIZABLE. Added the queue-then-apply bridge: `web/game-keys.js` →
+   `gx_request_render_resolution` (stores two ints, thread-agnostic) → `gx_apply_pending_render_resolution`
+   on the engine thread (touching the GL context from a DOM handler aborts under
+   `-sPROXY_TO_PTHREAD=1`).
+3. **08-28 — pass 3, and the regression** (engine `27c22c9eb`). Copied the Options menu's
+   post-`setDisplayMode` sequence to make the UI re-lay-out. Shipped a regression: on the user's
+   ultrawide the game "reset like going from fullscreen to window."
+4. **08-28 — root-caused, five defects** (engine `2a1d61e60`, game `c050ea6`). See §8.2.
+5. **08-28 — HiDPI + replay controls + a menu-started skirmish gate** (engine `beed93ded`,
+   game `ec6d665`): render at *device* pixels (`innerWidth × devicePixelRatio`, `?dpr=` override);
+   rebuild `ReplayControl.wnd` on a resolution change; a gate that starts a skirmish through the
+   menu so the `exitGame` consequence is *observed*, not just its cause.
+6. **08-28 — boot clamp + ESC-menu cache** (engine `c88140113`, game `fcd5ce4`): boot goes through
+   the same 4:3..16:9 clamp as every resize (a 21:9 screen no longer boots at 21:9 and snaps on the
+   first resize); the cached ESC/quit menu is rebuilt after a mid-match resolution change so it
+   stops opening at the old geometry.
+7. **08-28 — the hairlines** (SDK `53c63fd`): D3D's pixel-centre convention, a 7/16-px clip-space
+   translation on every vertex path. See §8.3.
+8. **08-28 — one FPS readout** (engine `009439015`): the web's always-on `FPS N` was drawing over
+   the SuperHackers HUD row; suppressed when the HUD's own render-fps display is on.
+9. **08-28 — the black-scene chain** (SDK `4be7ebb`/`29a91b7`/`297dc3b`, engine `e411951c5`).
+   Three occurrences, one real fix. See §8.4.
+10. **08-28 — glyph dash + Options window** (engine `3b0fc1dda`): the FreeType glyph copy
+    overflowed its atlas cell (a dash above flat-topped letters, pre-existing on both backends and
+    native Linux); the Options window hides Resolution/Gamma/AA/GameSpy controls on wasm.
+
+Every step deployed to generals.fadilabib.com and verified by md5 of the served wasm against the
+local build. The resize behaviour is gated by `web-runtime/resize-resolution-test.mjs` (menu +
+skirmish, geometry + a menu-visibility pixel oracle + a "scene not black" oracle at 21:9 and dpr 2)
+and `web-runtime/skirmish-resize-test.mjs` (menu-started match), both in the `ci.sh` heavy path.
+
+### 8.2 The pass-3 regression was five defects, each reproduced headlessly first
+
+The Options menu's `setDisplayMode` sequence is only valid from an idle top-level main menu, and
+every way it was run outside that context broke something:
+
+1. **`Shell::recreateWindowLayouts()` re-runs every stacked screen's init.** The shell stack is
+   kept during a match; mid-match this re-runs `MainMenuInit` → `showShellMap(TRUE)` →
+   `TheGameLogic->exitGame()` — the match torn down, the shell map loaded. *That* is the reset.
+2. **`recreateControlBar()` without the match-start setup** (scheme, shortcut bar, `ShowControlBar`)
+   leaves the HUD scattered over the terrain.
+3. **`recreateControlBar()` leaks the old bar** — it looks it up under `"ControlBar.wnd"`, a name no
+   window carries (the root is `ControlBar.wnd:ControlBarParent`), so `deleteInstance` gets null.
+   Hidden in the shell; mid-match the player gets two HUDs.
+4. **No debounce** — a fullscreen transition emits `fullscreenchange` *and* `resize`: two rebuilds
+   per gesture; a window drag would run one per mouse move.
+5. **A rebuild while a menu transition is mid-flight kills the menu.** `TheTransitionHandler` binds
+   window *pointers*; destroy them mid-group and the group never finishes and every later `setGroup`
+   (the fresh menu's own logo fade) queues behind it forever — menu gone, no crash. The Options path
+   only ever rebuilds from an idle menu, which is why it never saw this. **Caught only by the new
+   gate's screenshot**, while every geometry and counter check was green.
+
+A premise was also corrected: pass 2's "SDL auto-fills the canvas on fullscreen" is **false for the
+⛶ path** — SDL matches the fullscreen element's *id* against its canvas, and ⛶ fullscreens `<html>`.
+Measured directly with the bridge neutralised.
+
+Fix: `gx_apply_pending_render_resolution` branches shell-vs-match; the shell rebuild is deferred
+until `TheShell->isAnimFinished()` (with a ~3 s cap that resets the transition handler); the HUD is
+rebuilt as `startNewGame` sets it up, stale bar destroyed first, money label re-seeded.
+
+### 8.3 The menu-button hairlines were D3D's pixel-centre convention
+
+User: "the menus/text have split visible lines like a misplaced printer head." Every menu button
+had one brighter column every 10 px. The button middle is a 10-texel atlas piece drawn as repeated
+native-size quads; the seam column carried exactly half the alpha of its uniform fill — a 50/50
+blend with the transparent atlas texel beside it, i.e. sampling on the texel *boundary*.
+
+Cause: D3D8/9 puts pixel centres at integer coordinates, GL at +0.5. `Render2DClass` compensates
+the D3D way (`Set_Screen_UV_Bias(TRUE)`, −0.5 px geometry offset) and submits plain **XYZ**
+clip-space vertices with identity matrices — not `XYZRHW`. Under GL every sample lands half a texel
+off. Fix (`ff_shader.cpp`): translate clip space by **7/16 px** on every vertex path (wined3d's
+approach; 7/16 not 1/2 because an exact half lands D3D-aligned samples on primitive edges where GL's
+tie-break is implementation-defined — measured 1/16-px snapping, y-max edge exclusive,
+`point_light_smoke` lost its pixel at 63/128 and 15/32). Three smokes pin it, each red-checked.
+
+### 8.4 The black-scene chain: one bug, three triggers, and the fix that finally held
+
+`DX8Wrapper::Find_Color_Mode` required the requested resolution to exist in the adapter's enumerated
+modes; no match fell through from the 32-bit format table to the 16-bit one, where
+`Get_Valid_Texture_Format` strips texture alpha — every transparent sprite becomes an opaque square,
+the 3D viewport stops matching the canvas, the scene renders black and the HUD is misplaced. It is
+decided **once** at device creation; no later `Reset` revisits it. So a boot that goes black stays
+black through resizes.
+
+The SDK builds its mode list from the browser (`window.innerWidth/Height`). Three times the engine
+asked for a resolution the list didn't contain:
+
+- **21:9 boot** (`4be7ebb`): the boot clamp asked for the 16:9 box; the list had the raw viewport,
+  the 4:3 box and 1024×768. Added the 16:9 box.
+- **Any `devicePixelRatio ≠ 1`** (`29a91b7`): the engine asks for *device* pixels; the list was in
+  *CSS* pixels. Made the list device-pixel and put the **canvas backing itself** first.
+- **1280×713** (headless Chrome's window) (`297dc3b` logs it, engine `e411951c5` fixes it): the
+  engine asked for its 768 height floor; the canvas-backing entry read 712 because SDL's resize
+  hadn't landed at `Direct3DCreate8` time.
+
+No list built from the page can always contain what the engine is about to request. The durable fix
+moved to the engine: on `__EMSCRIPTEN__`, `Find_Color_Mode` accepts any resolution for the 32-bit
+formats — there is no display mode to switch to on the web, the canvas is whatever the engine sets,
+and the exact-match rule only ever decided 32- vs 16-bit here.
+
+### 8.5 Lessons
+
+- **A sequence copied from another call site carries that call site's preconditions.** The Options
+  path's idle main menu, disabled-in-match combo and hidden control bar were all load-bearing, and
+  none were written next to the code that depended on them (§8.2). They are now.
+- **A change to what a consumer requests must be checked against what the provider offers** — and
+  when the two live in different repos with no shared rule, "verified" only means "verified where
+  they happened to coincide." Three rounds of guessing the list better each fixed one window shape
+  and lost to the next (§8.4). The fix was to stop predicting and remove the rule.
+- **Gate sizes are part of coverage.** 1280×800, 1920×1080 and 2560×1080 were all "safe"; the size
+  that failed was 1280×713, used only because an existing harness's window happened to be that tall.
+- **Geometry green is not picture green.** The pass-3 menu-kill and every black scene passed
+  backing-store and counter checks; only a pixel oracle (menu-fill, scene-brightness) caught them.
+  Three "verified" passes over two days each shipped a defect a screenshot would have caught in
+  seconds — the gates now screenshot.
+- **`grep | head` on a test log hides failures.** A "no failures" read of the SDK suite was a
+  truncated `head`; check the pass *count*, not the absence of red in the first screenful.
+- **A harness that dispatches clicks in canvas pixels breaks the moment the canvas stops equalling
+  the viewport.** Since the clamp/floor, the canvas is CSS-scaled and letterboxed; every such
+  harness must map through the canvas's live CSS box (`resize-resolution-test` and
+  `skirmish-resize-test` do; `options-roundtrip-test` was fixed to).
+
+### 8.6 Still open
+
+- **Intermittent "mouse has no effect while the game runs"** (§0o) — not reproduced; suspects:
+  window-manager capture pointing at a window a rebuild destroyed, pointer scale stale for one frame
+  during the debounced apply, keyboard-lock/focus on fullscreen exit.
+- The 120 Hz sim-speed measurement (§4 of the work queue) and the Windows/Android platform captures
+  remain the pre-existing open items, unchanged by this work.
