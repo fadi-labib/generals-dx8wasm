@@ -32,6 +32,15 @@ const bootMs = Number(process.argv[3] || 90000);
 const OPTIONS_BUTTON = { x: 1029, y: 301 };  // main menu: "OPTIONS" row
 const TOGGLE         = { x: 266, y: 372 };   // Options screen: "Alternate Mouse Setup" check box
 const BACK_BUTTON    = { x: 625, y: 645 };   // Options screen: "ACCEPT" (saves + returns to menu)
+// These are fractions of a 1280x713 CANVAS, not page pixels. Since 2026-08-28 the engine renders at
+// a clamped/floored resolution (a 713 px window gets the 768 floor) and web/game-html.mjs fit()
+// CSS-scales the canvas into the viewport, letterboxed -- so canvas pixels and page pixels differ.
+// P() maps a constant through the canvas's live CSS box, which is what the pointer sees. Without it
+// this harness clicked the background and reported the check box "did not toggle".
+const REF = { w: 1280, h: 713 };
+let canvasBox = { left: 0, top: 0, width: REF.w, height: REF.h };
+const P = (pt) => ({ x: Math.round(canvasBox.left + pt.x * canvasBox.width / REF.w),
+                     y: Math.round(canvasBox.top + pt.y * canvasBox.height / REF.h) });
 
 // The shell boots its main menu HIDDEN and reveals it only after ~20px of pointer MOVEMENT,
 // so a teleporting synthetic pointer never wakes it and the session's first click lands on a
@@ -213,15 +222,18 @@ async function main() {
       // be assumed either way before someone checks it against a human session.
       //   PRIME_VIA=none  -> control; expected to FAIL. If it ever PASSES the reveal gate is
       //                      gone and this step can be deleted outright.
+      canvasBox = JSON.parse(await evalOk('canvas box',
+        `(() => { const r = document.querySelector('canvas').getBoundingClientRect(); return JSON.stringify({ left: r.left, top: r.top, width: r.width, height: r.height }); })()`));
+      logs.push('[canvasBox] ' + JSON.stringify(canvasBox));
       const primeVia = process.env.PRIME_VIA || 'motion';
       if (primeVia === 'click') {
-        await clickAt(send, sessionId, PRIME_POINT.x, PRIME_POINT.y);
+        await clickAt(send, sessionId, P(PRIME_POINT).x, P(PRIME_POINT).y);
       } else if (primeVia === 'motion') {
         // ~200px of travel in 20px steps, no button, ending well away from the menu panel so
         // nothing here can be confused with hovering the target button.
         for (let i = 0; i < 10; i++) {
           await send('Input.dispatchMouseEvent',
-            { type: 'mouseMoved', x: PRIME_POINT.x + i * 20, y: PRIME_POINT.y }, sessionId);
+            { type: 'mouseMoved', x: P(PRIME_POINT).x + i * 20, y: P(PRIME_POINT).y }, sessionId);
           await sleep(40);
         }
       }
@@ -237,7 +249,7 @@ async function main() {
       // ---- 4. Open Options ------------------------------------------------------------
       // Keep the last menu frame so the magnitude of the change is on record too.
       await evalOk('keep menu frame', '(window.__gxMenu = window.__gxCur, true)');
-      await clickAt(send, sessionId, OPTIONS_BUTTON.x, OPTIONS_BUTTON.y);
+      await clickAt(send, sessionId, P(OPTIONS_BUTTON).x, P(OPTIONS_BUTTON).y);
       await sleep(2500);
       writeFileSync('/tmp/options-open.png', await screenshot());
 
@@ -264,7 +276,7 @@ async function main() {
       // HILITED but unactivated), which is why these variants differ by event TYPE.
       const toggleVia = process.env.TOGGLE_VIA || 'native';
       if (toggleVia === 'native') {
-        await clickAt(send, sessionId, TOGGLE.x, TOGGLE.y);
+        await clickAt(send, sessionId, P(TOGGLE).x, P(TOGGLE).y);
       } else {
         // Both variants are dispatched from inside the page, exactly as touch-controls.js does
         // it, so they carry isTrusted:false and bypass CDP's own pointer-event synthesis.
@@ -288,7 +300,7 @@ async function main() {
         })()` }, sessionId);
       }
       await sleep(1000);
-      await clickAt(send, sessionId, BACK_BUTTON.x, BACK_BUTTON.y);
+      await clickAt(send, sessionId, P(BACK_BUTTON).x, P(BACK_BUTTON).y);
       await sleep(2000);
 
       // ---- 6. Assert the round trip from Options.ini, not from pixels ------------------
