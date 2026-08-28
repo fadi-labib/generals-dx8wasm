@@ -88,10 +88,10 @@ const chromePath = existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrom
 const browser = await chromium.launch({
   headless: true, executablePath: chromePath,
   args: chromePath
-    ? ['--use-gl=angle', '--use-angle=gl', '--ignore-gpu-blocklist', '--enable-gpu', '--no-sandbox', '--disable-dev-shm-usage']
+    ? ['--use-gl=angle', `--use-angle=${process.env.GX_ANGLE || 'gl'}`, '--ignore-gpu-blocklist', '--enable-gpu', '--no-sandbox', '--disable-dev-shm-usage']
     : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
-console.log(`browser: ${chromePath || 'playwright chromium (SwiftShader)'}`);
+console.log(`browser: ${chromePath ? `google-chrome, ANGLE ${process.env.GX_ANGLE || 'gl'} (GX_ANGLE=vulkan to switch)` : 'playwright chromium (SwiftShader)'}`);
 
 // --- pixel oracle: mean/stddev luminance of a patch of the GAME CANVAS around a canvas-pixel
 // coordinate. Screenshot the clip, decode it in a blank page (no PNG dependency here, same trick as
@@ -351,8 +351,22 @@ console.log(`\nA6. ultrawide boot on :${PORT}`);
   const dl = Date.now() + BOOT_MS; let g = null;
   while (Date.now() < dl) { g = await page6.evaluate(() => { const cv = document.getElementById('canvas'); const r = cv.getBoundingClientRect(); return { bw: cv.width, bh: cv.height, cw: Math.round(r.width), ch: Math.round(r.height), left: Math.round(r.left) }; }).catch(() => null); if (g && g.bh === 1080 && g.bw >= 1900) break; g = null; await sleep(500); }
   check(!!g && g.bw === 1920 && g.bh === 1080, 'A6 a 2560x1080 (21:9) viewport BOOTS at 1920x1080 -- clamped, not snapped later', JSON.stringify(g));
-  if (g) { await sleep(2000); g = await page6.evaluate(() => { const cv = document.getElementById('canvas'); const r = cv.getBoundingClientRect(); return { cw: Math.round(r.width), ch: Math.round(r.height), left: Math.round(r.left) }; });
-    check(g.cw === 1920 && g.left === 320, 'A6 fit() letterboxes the 16:9 backing centred in the 21:9 viewport', JSON.stringify(g)); }
+  if (g) {
+    await sleep(10000);   // shell map + menu settle
+    g = await page6.evaluate(() => { const cv = document.getElementById('canvas'); const r = cv.getBoundingClientRect(); return { cw: Math.round(r.width), ch: Math.round(r.height), left: Math.round(r.left) }; });
+    check(g.cw === 1920 && g.left === 320, 'A6 fit() letterboxes the 16:9 backing centred in the 21:9 viewport', JSON.stringify(g));
+    // The boot-clamped resolution must be a mode the SDK enumerates, or DX8Wrapper falls back to a
+    // 16-bit backbuffer (alpha stripped -> black squares) and the 3D scene renders into the wrong
+    // viewport (black behind the menu, HUD misplaced) -- the 2026-08-28 21:9 report. Two oracles
+    // that cannot pass on that failure: the SOLO PLAY fill (menu drawn at the right place) and the
+    // 3D shell map actually showing through the left half of the canvas (not black).
+    const st6 = { page: page6, geom: () => page6.evaluate(() => { const cv = document.getElementById('canvas'); return { bw: cv.width, bh: cv.height }; }) };
+    const r = await waitMenuVisible(st6);
+    if (menuOracleArmed) check(r.ok === true, 'A6 the main menu is visible at its clamped position', r.why);
+    const scene = await samplePatch(page6, 480, 540, 60);   // 120x120 patch, left-centre of the 1920x1080 canvas
+    check(scene.mean > 25 || scene.std > 8, 'A6 the 3D shell map renders behind the menu (not a black scene)', `scene patch mean=${scene.mean.toFixed(1)} std=${scene.std.toFixed(1)}`);
+    await page6.screenshot({ path: join(OUT, 'A6-ultrawide-boot.png') });
+  }
   await ctx6.close();
 }
 

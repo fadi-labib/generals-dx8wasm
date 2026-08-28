@@ -681,6 +681,42 @@ the UI stayed striped — because the UI never uses the RHW path; and an earlier
 the SDK suite was a `head` truncation hiding a real assertion. Check the pass COUNT, not the
 absence of red in the first screenful.
 
+## 0m. 21:9 boot: black shell map, black squares around icons, misplaced HUD — **FIXED in the SDK 2026-08-28** ✅
+
+User report (ultrawide, live site, minutes after §0k's boot clamp shipped): the menu background
+"turns black", black boxes around the map-preview markers, HUD misplaced in a match. **Caused by the
+boot clamp**, reproduced headlessly at a 2560×1080 viewport on GL and Vulkan alike (1280×800 and
+1920×1080 boots were fine, which is why every gate stayed green).
+
+Root cause: dx8wasm's `Direct3DCreate8` enumerates adapter modes from `window.innerWidth/Height` —
+the raw viewport, its 4:3 box, and 1024×768. The boot clamp now asks for the **16:9 box** (1920×1080
+for a 2560×1080 window), which was not in the list, so `DX8Wrapper::Find_Color_Mode` found no match
+and fell back to a **16-bit** backbuffer. `d3d8.cpp`'s own comment already described the consequence
+from a previous incarnation of the same bug: `Get_Valid_Texture_Format` strips texture alpha
+(A8R8G8B8 → R5G6B5/A4R4G4B4), so every transparent sprite renders as an opaque square — the marker
+boxes — and the 3D viewport no longer matched the canvas, so the shell map rendered black and the HUD
+landed at the wrong offset. A resize to the same size worked because `Reset_Device` does not consult
+the mode list; only device creation does — hence "works nicely after a resize, broken at boot".
+
+Fix (dx8wasm `d3d8.cpp`): the mode list now derives from the same band rule the engine clamps with —
+native, 4:3 box, **16:9 box**, 1024×768 — so whatever the boot or a resize requests is enumerated.
+Gate A6 (`resize-resolution-test`) gained the two oracles that would have caught it: the menu-fill
+oracle at the clamped position and a "3D scene not black" brightness check on the left half of the
+canvas; geometry alone had passed on the broken build.
+
+Lesson: **a change to what the engine asks for must be checked against what the SDK offers** — the
+two lists lived in different repos with no shared rule, and the first fix (§0k boot clamp) was
+verified only where the two happened to coincide.
+
+## 0n. Small dash above glyphs (top of `E`, `T`) — pre-existing, open ⚠️
+
+Visible on both backends and in builds from before 2026-08-28 (checked against a screenshot of the
+pre-SDK-change engine), so unrelated to today's rendering work. `Render2DSentenceClass` packs glyph
+cells `char_height + 1` rows apart in its atlas; the mark sits just above the glyph's top row, which
+points at the wasm font rasteriser (the platform replacement for GDI in `FontCharsClass::Blit_Char`)
+emitting a stray row rather than at sampling. Not investigated further yet.
+- [ ] Rasterise one glyph via the wasm path and dump its cell to see whether the row is in the raster.
+
 ## 1. Untested — real code exists, never confirmed in a live tab ⚠️
 
 These are indistinguishable from "missing" until a human checks. Headless capture cannot verify

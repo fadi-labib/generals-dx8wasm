@@ -73,9 +73,10 @@ process.on('exit', () => { try { srv.kill('SIGKILL'); } catch {} });
 
 const chromePath = existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined;
 const browser = await chromium.launch({ headless: true, executablePath: chromePath,
-  args: chromePath ? ['--use-gl=angle', '--use-angle=gl', '--ignore-gpu-blocklist', '--enable-gpu', '--no-sandbox', '--disable-dev-shm-usage']
+  args: chromePath ? ['--use-gl=angle', `--use-angle=${process.env.GX_ANGLE || 'gl'}`, '--ignore-gpu-blocklist', '--enable-gpu', '--no-sandbox', '--disable-dev-shm-usage']
                    : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+const VW = Number(process.env.VW || 1280), VH = Number(process.env.VH || 800);   // VW/VH: boot viewport (e.g. 2560x1080 for a 21:9 window, which boots clamped + letterboxed)
+const ctx = await browser.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: 1 });
 const page = await ctx.newPage();
 await page.addInitScript(() => {   // engine stderr -> console, for the Shell::doPush oracle (see resize-resolution-test.mjs)
   let mod;
@@ -101,8 +102,8 @@ console.log(`booting the shell on :${PORT} (${BUILD})`);
 await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'load', timeout: 60000 });
 {
   const dl = Date.now() + BOOT_MS; let g = null;
-  while (Date.now() < dl) { g = await geom().catch(() => null); if (g && g.bw === g.vw && g.bh === g.vh) break; g = null; await sleep(500); }
-  check(!!g, 'booted: canvas sized to the 1280x800 viewport');
+  while (Date.now() < dl) { g = await geom().catch(() => null); if (g && g.bh === g.vh && g.bw >= 1000) break; g = null; await sleep(500); }
+  check(!!g, `booted: canvas sized for the ${VW}x${VH} viewport (${g && g.bw}x${g && g.bh})`);
   if (!g) { await browser.close(); process.exit(1); }
   await sleep(12000);   // shell map + main menu settle
 }
@@ -110,17 +111,19 @@ await page.screenshot({ path: join(OUT, '1-menu.png') });
 const g0 = await geom();
 
 // Motion prime: the main menu reveals its buttons on a >20 px mouse move (MainMenu.cpp doShow).
-for (let i = 0; i < 10; i++) { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 8 + i * 20, y: g0.bh - 60 }); await sleep(40); }
+{ const b = await page.locator('#canvas').boundingBox(); for (let i = 0; i < 10; i++) { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: Math.round(b.x + 8 + i * 20), y: Math.round(b.y + b.height - 60) }); await sleep(40); } }
 await sleep(1500);
 
 // SOLO PLAY (top level) -> flyout -> SKIRMISH. Same x column; the flyout replaces the list in
 // place, hence the approach-from-away nudge clickAt provides (see its approachFrom note).
-const away = [Math.round(g0.bw * 0.25), Math.round(g0.bh * 0.5)];
-const solo = centre(mainMenu, 'ButtonSinglePlayer', g0.bw, g0.bh);
+const box = await page.locator('#canvas').boundingBox();
+const toPage = (c) => ({ x: Math.round(box.x + c.x * box.width / g0.bw), y: Math.round(box.y + c.y * box.height / g0.bh) });
+const away = [Math.round(box.x + box.width * 0.25), Math.round(box.y + box.height * 0.5)];
+const solo = toPage(centre(mainMenu, 'ButtonSinglePlayer', g0.bw, g0.bh));
 await clickAt(send, undefined, solo.x, solo.y, { approachFrom: away });
 await sleep(2000);
 await page.screenshot({ path: join(OUT, '2-solo-flyout.png') });
-const skirmish = centre(mainMenu, 'ButtonSkirmish', g0.bw, g0.bh);
+const skirmish = toPage(centre(mainMenu, 'ButtonSkirmish', g0.bw, g0.bh));
 await clickAt(send, undefined, skirmish.x, skirmish.y, { approachFrom: away });
 await sleep(3000);
 await page.screenshot({ path: join(OUT, '3-skirmish-setup.png') });
@@ -133,7 +136,7 @@ if (!setupPushed) { await browser.close(); process.exit(1); }
 // filled first, the screenshot after the click will still show the setup screen and the match
 // oracle below will say so -- rather than this file guessing at slot combo coordinates.
 const fBefore = frames.length;
-const start = centre(skirmishMenu, 'ButtonStart', g0.bw, g0.bh);
+const start = toPage(centre(skirmishMenu, 'ButtonStart', g0.bw, g0.bh));
 await clickAt(send, undefined, start.x, start.y, { approachFrom: away });
 console.log('  START clicked; waiting for the match (logic.frame must step backwards, then advance)...');
 let started = null;
