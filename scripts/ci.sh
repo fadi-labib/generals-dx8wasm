@@ -349,4 +349,9 @@ node web-runtime/byo-boot-test.mjs
 # whole-branch review. It covers the OPFS -> MEMFS copy that every non-isolated browser gets,
 # plus the placeholder shape of the default path. An ungated test is a test that rots.
 node web-runtime/byo-mount-test.mjs
+# The render resolution follows the viewport (windowed resize AND fullscreen) with exactly one
+# debounced UI rebuild per gesture, the main menu still visible afterwards (pixel oracle), and a
+# running skirmish left untouched (no shell rebuild mid-match -- the 2026-08-28 "game resets on
+# fullscreen" regression). Boots a menu page and a -file skirmish against the engine built above.
+GX_BUILD_DIR=build/wasm-engine node web-runtime/resize-resolution-test.mjs
 echo "ALL GREEN"

@@ -525,71 +525,88 @@ ANGLE's documented per-platform defaults. **Neither has been run.**
 - [ ] **Neither claim should be repeated as fact until then.** This session spent four hours on a
       mechanism that explained every symptom and was false (`AB-05`).
 
-## 0k. Fullscreen (and any page resize) broke the canvas and the cursor — PAUSED, regression live ⚠️
+## 0k. Render resolution follows the viewport — windowed AND fullscreen — **FIXED 2026-08-28** ✅
 
-**Not fixed.** The canvas/cursor half below (passes 1-2) is holding; a *third* pass, attempting to
-also fix the resulting UI layout, introduced a new, currently-live, not-yet-root-caused regression
-— see [`RESULTS-2026-08-28-fullscreen-native-resolution-findings.md`](RESULTS-2026-08-28-fullscreen-native-resolution-findings.md)
-for the full three-pass history, the architectural question a next session should open with, and
-why two rounds of this session's own testing (headless geometry checks, then hand-reviewed
-screenshots) both missed what the user's real hardware found in seconds. Read that doc FIRST,
-before touching this code again.
+**What the player gets:** resize the Chrome window, enter or leave fullscreen (⛶, F11), drag the
+window to another screen — the engine re-renders at the new size (width clamped to the engine's own
+4:3..16:9 band, floor 1024×768; the page CSS-letterboxes whatever results), the menus re-lay out,
+and a running match keeps running with its HUD rebuilt in place. One rebuild per settled gesture.
+The previous contract — backing fixed at boot, windowed resize = CSS scaling only — was rejected by
+the user ("resizing the chrome window doesn't adjust the resolution"), so windowed resizes now
+re-resolve too.
 
-User report on generals.fadilabib.com: click the ⛶ button, and the layout shifts, the frame looks
-stale, and the cursor lands far from the pointer — much larger than the fixed ~15 px hotspot
-defect fixed the day before, and scale-dependent (worse the farther from the top-left the pointer
-moved). Fixed in two passes; the first (2026-08-27) turned out to be necessary but not sufficient
-— it closed the *ordinary resize* half of the defect and left the *fullscreen* half, the one the
-report was actually about, still live.
+**History** (three passes, full record in
+[`RESULTS-2026-08-28-fullscreen-native-resolution-findings.md`](RESULTS-2026-08-28-fullscreen-native-resolution-findings.md),
+outcome appended there): pass 1 dropped `SDL_WINDOW_RESIZABLE` (SDL rewrote the canvas behind the
+engine's back on every resize); pass 2 added the queue-then-apply bridge (`game-keys.js` →
+`gx_request_render_resolution` → `gx_apply_pending_render_resolution` on the engine thread, because
+touching GL from a DOM handler aborts under `-sPROXY_TO_PTHREAD`); pass 3 copied the Options menu's
+post-`setDisplayMode` sequence and shipped a regression: on the user's ultrawide the game "reset like
+going from fullscreen to window".
 
-**Pass 1 — ordinary resize (`SDL3Main.cpp`).** The wasm window was created with
-`SDL_WINDOW_RESIZABLE`. On SDL3's Emscripten backend that flag means "the canvas follows the
-page": `Emscripten_HandleResize` reads the canvas's CSS size on every browser `resize` event and
-**rewrites** `canvas.width/height` to it, so the boot-resolution frame drew into a canvas of
-another size (the "stale" look) while the pointer scale collapsed to 1:1 CSS pixels — an offset
-growing with distance from the origin. **Fix:** drop `SDL_WINDOW_RESIZABLE`. Without it SDL never
-touches the canvas backing on an *ordinary* resize.
+**Root causes of the regression — each reproduced headlessly before being fixed:**
+1. **`Shell::recreateWindowLayouts()` re-runs every stacked screen's init callback.** The shell stack
+   is deliberately KEPT during a match (`Shell::hideShell`'s own comment), so mid-match this re-runs
+   `MainMenuInit` → `TheShell->showShellMap(TRUE)` → "we're in some other kind of game, clear it
+   out" → `TheGameLogic->exitGame()` + `MSG_NEW_GAME(GAME_SHELL)`: the match is torn down and the
+   shell map loads. That is the reset. The stock engine never runs this sequence in a match — the
+   Options menu's resolution combo is disabled there (`comboBoxResolution->winEnable(FALSE)`).
+2. **`recreateControlBar()` without the match-start setup** (`setControlBarSchemeByPlayer`,
+   `initSpecialPowershortcutBar`, `ShowControlBar`) leaves the HUD frame gone and its gadgets
+   scattered over the terrain (screenshot-reproduced on a `-file` skirmish).
+3. **`recreateControlBar()` leaks the old bar.** It looks it up under the id `"ControlBar.wnd"`, a
+   name no window in that layout carries (the one root is `ControlBar.wnd:ControlBarParent`), so its
+   `deleteInstance()` gets a null. Hidden in the shell, so the Options path never noticed; visible
+   mid-match — `HideControlBar()` then finds only the NEW root by name — the player gets two HUDs.
+4. **No debounce.** A fullscreen transition emits `fullscreenchange` AND `resize`: 2 shell rebuilds
+   measured for one ⛶ press; a window drag would run one per mouse move.
+5. **A rebuild while a menu transition is mid-flight kills the menu.** `TheTransitionHandler` binds
+   window POINTERS when a group fires (`TransitionWindow::init`), `isFinished()` only asks the
+   current group, and `setGroup()` queues behind it. Any mouse move starts the menu's reveal group;
+   a rebuild inside it destroys the windows the group holds, the group never finishes, and the fresh
+   menu's own logo-fade waits in the pending slot forever — shell map visible, menu gone, no crash.
+   The Options path only ever rebuilds from an idle menu, which is why it never saw this. Found by
+   the new gate's **screenshot**, while every geometry and counter check was green.
 
-**Pass 2 — genuine fullscreen (the actual reported defect).** SDL3's Emscripten backend has a
-SEPARATE rule, independent of `SDL_WINDOW_RESIZABLE`, found by reading its vendored source
-(`SDL_emscriptenevents.c:533`): `const bool fullscreen = (window_data->window->flags &
-SDL_WINDOW_FULLSCREEN) != 0; // fullscreen windows can resize on Emscripten, and the canvas
-should fill it.` That flag flips via SDL's own `fullscreenchange` listener — registered
-separately, inside the wasm module — the instant the browser grants fullscreen, and once it's
-set, the very next `resize` event fills the canvas to the viewport **unclamped**, with the
-engine's internal resolution and camera never told. Confirmed directly: a synthetic repro
-(fullscreenchange dispatch, then a resize) reproduced the exact reported look — a screenshot
-showed the old 1280×800 frame rendered into the corner of a 1920×1200 canvas, black everywhere
-else. Pass 1's headless test and the live production check the same day both happened to boot in
-environments where fullscreen never actually grows the viewport, so neither ever exercised this
-path — the gap shipped as "verified."
+**A premise corrected along the way:** pass 2's "SDL auto-fills the canvas on any resize once its
+fullscreen flag is set" is false for the ⛶ path. `Emscripten_HandleFullscreenChangeGlobal` matches
+the fullscreen element's *id* against its canvas id; ⛶ fullscreens `<html>`, so SDL's flag never
+flips. Measured 2026-08-28 with the bridge neutralised: ⛶ + resize → backing untouched; canvas-element
+fullscreen (what `canvas-resize-test.mjs` faked) → filled. The bridge is the only thing that touches
+the backing in the live flow, which is what made the fix below tractable.
 
-**Fix:** `web/game-keys.js` now reacts to both `fullscreenchange` (always, either direction — by
-the time it fires the viewport has already changed) and `resize` (only while genuinely
-fullscreen, so the ordinary-resize case stays untouched) by calling
-`Module._gx_request_render_resolution(innerWidth, innerHeight)`. This can't call straight into
-the engine's `setDisplayMode`: that touches the GL context, which under `-sPROXY_TO_PTHREAD=1`
-only lives on the worker thread `main()` runs on, while DOM events fire on the browser's separate
-main JS thread — a direct call crashed the engine outright (`unreachable`, confirmed by direct
-repro) before this was found. `gx_request_render_resolution` (W3DDisplay.cpp) just queues the two
-ints; `gx_apply_pending_render_resolution` consumes them once per frame from `wasm_engine_frame`
-(GameEngine.cpp), the correct thread, and calls `TheDisplay->setDisplayMode()` — the same
-call the options menu's resolution picker already uses — with the width clamped to the engine's
-existing 4:3..16:9 band (`clampWidthToAspectBand`, shared with `buildFilteredResolutions`, so an
-ultrawide screen narrows instead of distorting or drawing into a corner, and 16:10 renders
-natively since it's already inside that band).
+**Fix.** Engine (`W3DDisplay.cpp`, `gx_apply_pending_render_resolution`): `setDisplayMode` +
+global/header/mouse updates always; then by context. **Shell** (no game, or the shell-map game): the
+Options-menu sequence, but only once `TheShell->isAnimFinished()` — otherwise deferred per frame,
+with a ~3 s cap that resets `TheTransitionHandler` and proceeds. **Match**: the HUD is rebuilt the
+way `GameLogic::startNewGame` sets it up (stale `ControlBarParent` and shortcut-bar layout destroyed
+first, scheme + shortcut bar + `ShowControlBar`, money label re-seeded because `InGameUI` only
+refreshes it on change), the cached Options popup is dropped (and reopened if it was showing), the
+camera is left alone, and the shell rebuild is deferred until the shell game is back — its screens
+are hidden meanwhile. Page (`web/game-keys.js`): one trailing-edge 250 ms debounce feeding both
+`fullscreenchange` and `resize`, and `resize` is no longer gated on fullscreen.
 
-**Gate:** `web-runtime/canvas-resize-test.mjs` — boots the Release build; asserts the canvas
-backing is unchanged across two ordinary non-uniform resizes (pass 1's regression guard); then,
-on a fresh page, deliberately reproduces the fullscreen race in the same order a real transition
-produces it (fullscreenchange dispatches first, flipping SDL's internal flag, THEN the viewport
-changes, so SDL's reactive unclamped fill actually fires) and asserts the FINAL state is the
-correctly clamped one for an ultrawide viewport, an exact match for 16:10, a correct restore on
-exit, and no change at all for a plain resize with no fullscreenchange. The live "does the cursor
-visually line up at native fullscreen resolution" check is [`MANUAL-TESTS.md`](MANUAL-TESTS.md)
-T8 — headless Chromium (and this project's own WM-less test display) can't actually grow the
-viewport on fullscreen, so that specific look has still never been confirmed with real eyes; the
-mechanism is what's proven here.
+**Gate:** `web-runtime/resize-resolution-test.mjs` (heavy path; Release build; a menu page and a
+`-file` skirmish page). Oracles: backing geometry after each change (band clamp, floor); the engine's
+`Shell::doPush('Menus/MainMenu.wnd')` stderr count — exactly 1 per settled gesture at the menu
+(debounce, incl. a 5-event burst and ⛶+resize), exactly 0 mid-match; `logic.frame` monotonic; a
+**menu-visibility pixel oracle** (the flat dark interior of `MainMenu.wnd:ButtonSinglePlayer`,
+positioned via `scripts/wnd-coords.mjs`, calibrated on the boot screenshot so it cannot pass
+vacuously) after every rebuild including a mouse-move-then-resize case; zero aborts. **Red on the
+pass-3 build (8 failures), green on this one.** What it does not judge: HUD layout correctness
+mid-match (screenshots `B0/B1/B2` in its output dir — reviewed by eye 2026-08-28: bar, minimap,
+portrait and command buttons at their new positions, no stale copy) and how real fullscreen looks
+on real hardware ([`MANUAL-TESTS.md`](MANUAL-TESTS.md) T8).
+
+**Still open here:**
+- [ ] **HiDPI.** The bridge sends `innerWidth/innerHeight` (CSS px). On a `devicePixelRatio > 1`
+      screen the game renders at CSS resolution, not device pixels — sharp enough, not native.
+- [ ] **Replay controls.** `ReplayControl.wnd` (`InGameUI::m_replayWindow`) is not re-created on a
+      resize during replay playback; the control bar is.
+- [ ] **The exitGame consequence is asserted by its cause, not observed.** The `-file` boot sets
+      `m_initialFile`, which makes `showShellMap()` return early, so a `-file` skirmish cannot show
+      the match being torn down; the gate asserts no `MainMenu.wnd` re-push mid-match instead. A
+      GUI-started skirmish (as `mp-lobby-n` does for LAN) would close that gap.
 
 ## 1. Untested — real code exists, never confirmed in a live tab ⚠️
 
@@ -1578,6 +1595,7 @@ import actually needs. Two touchpoints: the probe (`byo-assets.js:311`) and the 
 | `web-runtime/options-lod-test.mjs` | a persisted detail level boots to a drawn menu (`none`/`Low`/`Medium`/`High`) |
 | `web-runtime/options-roundtrip-test.mjs` | Main Menu -> Options -> toggle a setting -> Back works end to end via synthetic clicks, asserted from `Options.ini` |
 | `web-runtime/save-load-test.mjs` | in a live match: ESC -> Save/Load -> Save -> confirm writes a real `.sav`, then row-select -> Load -> confirm runs a restore. Coordinates derived from `.wnd` layouts and calibrated; oracles are filesystem, not pixels or timing. Writes one PNG per click to `/tmp/save-load-*.png` |
+| `web-runtime/resize-resolution-test.mjs` | the render resolution follows the viewport (windowed + ⛶) with one debounced UI rebuild per gesture, the menu still visible after it, and a running match untouched (§0k) |
 | `web-runtime/mp-mesh-n.mjs` | N-player mesh, broadcast, joiner↔joiner unicast, drop/rejoin |
 | `web-runtime/byo-mount-test.mjs` | BYO stored install mounts from OPFS into the engine FS |
 | `web-runtime/touch-test.mjs` | touch gestures map to the right mouse/wheel/key events |

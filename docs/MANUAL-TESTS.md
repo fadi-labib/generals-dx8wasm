@@ -257,16 +257,21 @@ Load any build, click the canvas, then — with at least two tabs open so a swit
 - [ ] a single Esc press should open the game's menu, NOT exit fullscreen; **holding** Esc is the
       exit gesture (Chrome's designed escape hatch — the ⛶ tooltip says so).
 - [ ] leave fullscreen: do Ctrl+W / Ctrl+T work as browser shortcuts again?
-- [ ] **cursor tracking and native resolution (§0k):** after entering fullscreen, does the game
-      actually re-render at the screen's real resolution (sharp, filling the whole screen, HUD
-      re-laid out) rather than a stretched/pillarboxed boot-time image? Then move the mouse to
-      several points near the edges and corners. Does the in-game cursor land exactly under the
-      OS pointer, with no growing offset the farther it moves from the top-left? On an ultrawide
-      monitor, the render should narrow to a 16:9-equivalent width (letterboxed) rather than
-      distort — `canvas-resize-test.mjs` covers the mechanism (the canvas backing store, the
-      4:3..16:9 clamp, the exit-restore) end to end; this is the only check on how it actually
-      looks, since headless Chromium (and this project's own test display) can't genuinely grow
-      the viewport on fullscreen.
+- [ ] **native resolution follows the viewport (§0k):** with the game at the main menu, drag the
+      Chrome window to a clearly different size and let go. Within a moment the menu should re-lay
+      out for the new size (sharp, not a scaled copy of the old frame) — once, not flickering
+      repeatedly during the drag. Then ⛶: the game should re-render at the screen's real resolution
+      (sharp, filling the screen, HUD re-laid out) rather than a stretched/pillarboxed boot-time
+      image; on an ultrawide the render narrows to a 16:9-equivalent width (letterboxed) rather than
+      distorting. Move the mouse to points near the edges and corners: the in-game cursor lands under
+      the OS pointer with no growing offset. Now do the same **inside a skirmish**: the match must keep
+      running (no menu, no reload, no reset), the HUD rebuilt at the new size with no stale copy of
+      the old bar left on screen, the money label showing the real amount. Finally open the ESC menu
+      → Options while in the match, then resize: the options popup should come back at the new size.
+      `resize-resolution-test.mjs` covers the mechanism end to end (geometry, one rebuild per
+      gesture, menu visible afterwards, match untouched); this is the only check on how it looks on
+      real hardware, since headless Chromium cannot genuinely grow the viewport on fullscreen — and
+      real hardware found two defects in one day (2026-08-28) that synthetic screenshots had missed.
 
 ---
 

@@ -1,5 +1,8 @@
 # Results — 2026-08-28: Fullscreen native-resolution lock — three fixes in, still broken
 
+> **Outcome, later the same day: FIXED — see the section at the end and [`OPEN-ITEMS.md`](OPEN-ITEMS.md) §0k.**
+> The history below is kept as written at the pause.
+
 **Status: PAUSED, deliberately.** Three fix attempts in a row each surfaced a new problem in a
 different place (crash → broken UI layout → game "resets" and stops resizing). That pattern is
 the signal to stop patching and question the architecture, not attempt a fourth fix blind. The
@@ -186,3 +189,41 @@ pass:
 2. Even deliberately-inspected screenshots from a synthetic repro can miss what real hardware
    surfaces in seconds — real user testing found problems twice in one session that this session's
    own visual review did not.
+
+---
+
+## Outcome — later on 2026-08-28: root-caused and fixed
+
+The fresh session opened with the architectural question above and answered it with evidence rather
+than a fourth guess. Summary; the authoritative write-up is [`OPEN-ITEMS.md`](OPEN-ITEMS.md) §0k.
+
+**Symptom #2 resolved by asking.** "The window doesn't resize when changing the screen" meant:
+resizing the Chrome window does not change the render resolution. That was pass 1's *deliberate*
+contract (CSS scaling only) — not a bug in what shipped, but not what the user wants. So the revert
+option was off the table, and the bar for the remaining option rose: a window drag emits a resize per
+mouse move, so the apply had to be debounced and non-destructive.
+
+**Symptom #1 root-caused (five mechanisms, all reproduced headlessly first).** The Options-menu
+sequence pass 3 copied is only valid from an idle top-level main menu, and every way it was being
+run outside that context broke something: `recreateWindowLayouts()` re-runs `MainMenuInit`, whose
+`showShellMap(TRUE)` calls `exitGame()` on a real match (the reset); `recreateControlBar()` lacks the
+match-start scheme setup (scattered HUD) and leaks the old bar (two HUDs, because it looks the old
+one up under a name no window has); the trigger fired twice per fullscreen gesture; and a rebuild
+during a menu transition orphans the transition group's window pointers so the fresh menu never
+appears. That last one was invisible to every geometry/counter check and was caught only because the
+new gate screenshots the menu after each rebuild — the lesson this document ends with, applied.
+
+**A premise corrected.** Pass 2's SDL auto-fill does not happen on the ⛶ path: SDL matches the
+fullscreen element's id against its canvas, and ⛶ fullscreens `<html>`. Measured with the bridge
+neutralised. The old test faked canvas-element fullscreen, which is the one case where it does happen.
+
+**Fix and gate.** Engine: context-aware apply (shell vs match), deferral until
+`TheShell->isAnimFinished()` / until the shell game is back, stale-HUD destruction, match-start HUD
+setup. Page: one debounce, resize no longer gated on fullscreen. Gate:
+`web-runtime/resize-resolution-test.mjs` replaces `canvas-resize-test.mjs` (whose contract is the
+rejected one) — red on the pass-3 build (8 failures), green after; includes a calibrated
+menu-visibility pixel oracle and a mid-match half.
+
+**Lesson to add to the two above:** *a sequence copied from another call site carries that call
+site's preconditions.* The Options path's idle main menu, disabled-in-match combo and hidden control
+bar were all load-bearing, and none of them were written down next to the code that depended on them.

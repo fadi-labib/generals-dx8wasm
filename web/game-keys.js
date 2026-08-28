@@ -66,41 +66,37 @@
     }
   });
 
-  // Fullscreen resolution locking. SDL3's Emscripten backend fills the canvas to the viewport on
-  // ANY resize once its internal fullscreen flag is set (SDL_emscriptenevents.c -- "fullscreen
-  // windows can resize on Emscripten, and the canvas should fill it"), independent of the
-  // SDL_WINDOW_RESIZABLE-gated tracking SDL3Main.cpp disables for the ordinary-resize case. That
-  // flag flips via SDL's OWN fullscreenchange listener the instant the browser grants fullscreen,
-  // so a real transition still auto-fills the canvas UNCLAMPED with the engine never told --
-  // reproduced directly: the old boot-resolution frame stays in a corner of the bigger canvas,
-  // black everywhere else, same look as the original defect this session already fixed once.
-  //
-  // gx_request_render_resolution (W3DDisplay.cpp) just queues the real screen size; the engine's
+  // Render-resolution follows the viewport. Every window resize and every fullscreenchange
+  // queues gx_request_render_resolution(innerWidth, innerHeight) (W3DDisplay.cpp); the engine's
   // own frame loop re-resolves it through setDisplayMode, clamped to the same 4:3..16:9 band the
   // options menu's resolution list uses, so 16:10 renders natively and anything wider narrows
-  // instead of distorting or drawing into a corner. It has to be a queue, not a direct call: this
-  // handler runs on the browser's main JS thread, but setDisplayMode touches the GL context,
-  // which under -sPROXY_TO_PTHREAD=1 only lives on the separate worker thread main() runs on --
-  // calling straight into it from here crashes the engine outright (confirmed by direct repro).
+  // instead of distorting. It has to be a queue, not a direct call: this handler runs on the
+  // browser's main JS thread, but setDisplayMode touches the GL context, which under
+  // -sPROXY_TO_PTHREAD=1 only lives on the separate worker thread main() runs on -- calling
+  // straight into it from here crashes the engine outright (confirmed by direct repro).
   //
-  // Two listeners, gated differently, because "currently fullscreen" means something different
-  // for each event. fullscreenchange fires exactly once per transition, in EITHER direction, and
-  // both directions are legitimate: entering should lock to the new screen size, exiting should
-  // restore to whatever the window is now -- by the time this fires, fullscreenElement already
-  // reflects the new (post-transition) state either way, so it always re-resolves unconditionally.
-  // resize is different: it also fires for ordinary windowed resizing, which must stay untouched
-  // (scaled only via fit()'s CSS letterbox, yesterday's fix) -- so it only acts while genuinely
-  // fullscreen, catching a resize *during* an active session (e.g. a display change) without
-  // touching the plain-window case.
-  function requestFullscreenResolution(){
+  // Debounced (trailing edge) because the apply is heavy and stateful -- at the menu it rebuilds
+  // every shell screen, in a match the whole HUD -- and a window drag emits a resize per mouse
+  // move; a fullscreen transition emits fullscreenchange AND one or more resizes as the viewport
+  // settles. One settled gesture must become exactly one apply. Gate:
+  // web-runtime/resize-resolution-test.mjs (counts the engine's shell rebuilds per gesture).
+  //
+  // Windowed resizes are NOT exempt any more (2026-08-28, user: "resizing the chrome window
+  // doesn't adjust the resolution"): the previous contract -- backing fixed at boot, CSS
+  // letterbox scaling only -- traded sharpness for simplicity, and the user wants the sharpness.
+  var RESOLUTION_SETTLE_MS = 250;
+  var resolutionTimer = 0;
+  function requestRenderResolution(){
     var fn = window.Module && window.Module._gx_request_render_resolution;
     if (typeof fn !== 'function') return;
     fn(window.innerWidth, window.innerHeight);
   }
-  document.addEventListener('fullscreenchange', requestFullscreenResolution);
-  window.addEventListener('resize', function(){
-    if (document.fullscreenElement) requestFullscreenResolution();
-  });
+  function scheduleRenderResolution(){
+    if (resolutionTimer) clearTimeout(resolutionTimer);
+    resolutionTimer = setTimeout(function(){ resolutionTimer = 0; requestRenderResolution(); }, RESOLUTION_SETTLE_MS);
+  }
+  document.addEventListener('fullscreenchange', scheduleRenderResolution);
+  window.addEventListener('resize', scheduleRenderResolution);
 
   function mountButton(){
     var bar = document.getElementById('mpbar');
@@ -119,5 +115,5 @@
     mountButton();
 
   window.GXKeys = { shouldCapture: shouldCapture, enterFullscreen: enterFullscreen,
-    requestFullscreenResolution: requestFullscreenResolution };
+    requestRenderResolution: requestRenderResolution, scheduleRenderResolution: scheduleRenderResolution };
 })();
