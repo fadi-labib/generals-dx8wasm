@@ -257,10 +257,16 @@ Load any build, click the canvas, then — with at least two tabs open so a swit
 - [ ] a single Esc press should open the game's menu, NOT exit fullscreen; **holding** Esc is the
       exit gesture (Chrome's designed escape hatch — the ⛶ tooltip says so).
 - [ ] leave fullscreen: do Ctrl+W / Ctrl+T work as browser shortcuts again?
-- [ ] **cursor tracking (§0k):** after entering fullscreen, move the mouse to several points near
-      the edges and corners of the screen. Does the in-game cursor land exactly under the OS
-      pointer, with no growing offset the farther it moves from the top-left? `canvas-resize-test.mjs`
-      covers the mechanism (the canvas backing store); this is the only check on how it looks.
+- [ ] **cursor tracking and native resolution (§0k):** after entering fullscreen, does the game
+      actually re-render at the screen's real resolution (sharp, filling the whole screen, HUD
+      re-laid out) rather than a stretched/pillarboxed boot-time image? Then move the mouse to
+      several points near the edges and corners. Does the in-game cursor land exactly under the
+      OS pointer, with no growing offset the farther it moves from the top-left? On an ultrawide
+      monitor, the render should narrow to a 16:9-equivalent width (letterboxed) rather than
+      distort — `canvas-resize-test.mjs` covers the mechanism (the canvas backing store, the
+      4:3..16:9 clamp, the exit-restore) end to end; this is the only check on how it actually
+      looks, since headless Chromium (and this project's own test display) can't genuinely grow
+      the viewport on fullscreen.
 
 ---
 

@@ -525,39 +525,63 @@ ANGLE's documented per-platform defaults. **Neither has been run.**
 - [ ] **Neither claim should be repeated as fact until then.** This session spent four hours on a
       mechanism that explained every symptom and was false (`AB-05`).
 
-## 0k. Fullscreen (and any page resize) broke the canvas and the cursor — FIXED 2026-08-27 ✅
+## 0k. Fullscreen (and any page resize) broke the canvas and the cursor — FIXED 2026-08-28 ✅
 
 User report on generals.fadilabib.com: click the ⛶ button, and the layout shifts, the frame looks
 stale, and the cursor lands far from the pointer — much larger than the fixed ~15 px hotspot
-defect fixed earlier the same day, and scale-dependent (worse the farther from the top-left the
-pointer moved).
+defect fixed the day before, and scale-dependent (worse the farther from the top-left the pointer
+moved). Fixed in two passes; the first (2026-08-27) turned out to be necessary but not sufficient
+— it closed the *ordinary resize* half of the defect and left the *fullscreen* half, the one the
+report was actually about, still live.
 
-**Root cause.** `SDL3Main.cpp` created the wasm window with `SDL_WINDOW_RESIZABLE`. On SDL3's
-Emscripten backend that flag means "the canvas follows the page": `Emscripten_HandleResize` reads
-the canvas's CSS size on every browser `resize` event and **rewrites** `canvas.width/height` to
-it, then reports `SDL_EVENT_WINDOW_RESIZED` so `window->w` becomes the CSS width. This engine
-fixes its resolution at boot (`-xres`/`-yres`, sized from the viewport) and `handleWindowEvent`
-ignores `RESIZED`, so the result was the boot-resolution frame drawn into a canvas of another
-size (the "stale" look) and a pointer scale (`window->w / css_w`) that collapsed to 1:1 CSS
-pixels while the engine still divided by its boot resolution — an offset that grows with distance
-from the origin. Entering fullscreen via ⛶ is simply the largest resize a player ever performs
-(`web/game-html.mjs`'s `fit()` re-lays the CSS box on every resize, fullscreen included), so it's
-where the defect was most visible, but any window resize triggered the same mechanism.
+**Pass 1 — ordinary resize (`SDL3Main.cpp`).** The wasm window was created with
+`SDL_WINDOW_RESIZABLE`. On SDL3's Emscripten backend that flag means "the canvas follows the
+page": `Emscripten_HandleResize` reads the canvas's CSS size on every browser `resize` event and
+**rewrites** `canvas.width/height` to it, so the boot-resolution frame drew into a canvas of
+another size (the "stale" look) while the pointer scale collapsed to 1:1 CSS pixels — an offset
+growing with distance from the origin. **Fix:** drop `SDL_WINDOW_RESIZABLE`. Without it SDL never
+touches the canvas backing on an *ordinary* resize.
 
-**Fix.** Drop `SDL_WINDOW_RESIZABLE` from the `SDL_CreateWindow` call. Without it, SDL never
-touches the canvas backing on a page resize; `fit()`'s CSS-only aspect-fit scales the fixed
-backing and the browser's own CSS-to-canvas mapping keeps the pointer scale exact. The
-options-menu resolution change path (`SDL_SetWindowSize` in `W3DDisplay::SDL3_ApplyWindowModeForRenderConfig`)
-is unaffected — that call still resizes the window/canvas on demand; only the *implicit*
-page-resize path is gone.
+**Pass 2 — genuine fullscreen (the actual reported defect).** SDL3's Emscripten backend has a
+SEPARATE rule, independent of `SDL_WINDOW_RESIZABLE`, found by reading its vendored source
+(`SDL_emscriptenevents.c:533`): `const bool fullscreen = (window_data->window->flags &
+SDL_WINDOW_FULLSCREEN) != 0; // fullscreen windows can resize on Emscripten, and the canvas
+should fill it.` That flag flips via SDL's own `fullscreenchange` listener — registered
+separately, inside the wasm module — the instant the browser grants fullscreen, and once it's
+set, the very next `resize` event fills the canvas to the viewport **unclamped**, with the
+engine's internal resolution and camera never told. Confirmed directly: a synthetic repro
+(fullscreenchange dispatch, then a resize) reproduced the exact reported look — a screenshot
+showed the old 1280×800 frame rendered into the corner of a 1920×1200 canvas, black everywhere
+else. Pass 1's headless test and the live production check the same day both happened to boot in
+environments where fullscreen never actually grows the viewport, so neither ever exercised this
+path — the gap shipped as "verified."
 
-**Gate:** `web-runtime/canvas-resize-test.mjs` — boots the Release build, asserts the canvas
-backing (`canvas.width/height`) is unchanged across two different non-uniform viewport resizes
-(one growing, one shrinking, both picked so a broken re-fit-to-CSS build cannot pass by
-coincidence with the boot size), and best-effort re-asserts it for a real ⛶ fullscreen transition
-where headless Chromium actually grows the viewport. The live "does the cursor visually line up"
-check — eyes on the pointer at several screen positions after entering fullscreen — is
-[`MANUAL-TESTS.md`](MANUAL-TESTS.md) T8.
+**Fix:** `web/game-keys.js` now reacts to both `fullscreenchange` (always, either direction — by
+the time it fires the viewport has already changed) and `resize` (only while genuinely
+fullscreen, so the ordinary-resize case stays untouched) by calling
+`Module._gx_request_render_resolution(innerWidth, innerHeight)`. This can't call straight into
+the engine's `setDisplayMode`: that touches the GL context, which under `-sPROXY_TO_PTHREAD=1`
+only lives on the worker thread `main()` runs on, while DOM events fire on the browser's separate
+main JS thread — a direct call crashed the engine outright (`unreachable`, confirmed by direct
+repro) before this was found. `gx_request_render_resolution` (W3DDisplay.cpp) just queues the two
+ints; `gx_apply_pending_render_resolution` consumes them once per frame from `wasm_engine_frame`
+(GameEngine.cpp), the correct thread, and calls `TheDisplay->setDisplayMode()` — the same
+call the options menu's resolution picker already uses — with the width clamped to the engine's
+existing 4:3..16:9 band (`clampWidthToAspectBand`, shared with `buildFilteredResolutions`, so an
+ultrawide screen narrows instead of distorting or drawing into a corner, and 16:10 renders
+natively since it's already inside that band).
+
+**Gate:** `web-runtime/canvas-resize-test.mjs` — boots the Release build; asserts the canvas
+backing is unchanged across two ordinary non-uniform resizes (pass 1's regression guard); then,
+on a fresh page, deliberately reproduces the fullscreen race in the same order a real transition
+produces it (fullscreenchange dispatches first, flipping SDL's internal flag, THEN the viewport
+changes, so SDL's reactive unclamped fill actually fires) and asserts the FINAL state is the
+correctly clamped one for an ultrawide viewport, an exact match for 16:10, a correct restore on
+exit, and no change at all for a plain resize with no fullscreenchange. The live "does the cursor
+visually line up at native fullscreen resolution" check is [`MANUAL-TESTS.md`](MANUAL-TESTS.md)
+T8 — headless Chromium (and this project's own WM-less test display) can't actually grow the
+viewport on fullscreen, so that specific look has still never been confirmed with real eyes; the
+mechanism is what's proven here.
 
 ## 1. Untested — real code exists, never confirmed in a live tab ⚠️
 
