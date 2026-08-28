@@ -718,14 +718,21 @@ two lists lived in different repos with no shared rule, and the first fix (§0k 
 verified only where the two happened to coincide. The durable fix was to stop mirroring arithmetic
 and let the SDK read the answer (the canvas) instead.
 
-## 0n. Small dash above glyphs (top of `E`, `T`) — pre-existing, open ⚠️
+## 0n. Small dash above glyphs (top of `E`, `T`) — **FIXED 2026-08-28** ✅ (pre-existing)
 
-Visible on both backends and in builds from before 2026-08-28 (checked against a screenshot of the
-pre-SDK-change engine), so unrelated to today's rendering work. `Render2DSentenceClass` packs glyph
-cells `char_height + 1` rows apart in its atlas; the mark sits just above the glyph's top row, which
-points at the wasm font rasteriser (the platform replacement for GDI in `FontCharsClass::Blit_Char`)
-emitting a stray row rather than at sampling. Not investigated further yet.
-- [ ] Rasterise one glyph via the wasm path and dump its cell to see whether the row is in the raster.
+Visible on both backends and in builds from before the 2026-08-28 rendering work. Root cause in
+`FontCharsClass::Store_Freetype_Char` (Core `render2dsentence.cpp`): glyph bitmaps were copied from
+`y_offset` for `bitmap.rows` rows with **no bound against `CharHeight`** into a shared buffer that is
+never cleared. A glyph whose descender reached past its cell wrote its bottom rows into the *next*
+glyph's cell; that glyph only fills its own rows from its `y_offset` down, so the leftover bar
+survived above it — dash, gap, then the letter. Fix: clear the cell, clamp rows and columns. Verified
+by 6× crops of `EXIT GAME` / `CREDITS` before and after. Affects native Linux (FreeType) builds too.
+
+**Options window on wasm (same commit):** Resolution, Gamma, Anti-Aliasing and the GameSpy-era
+Online IP / HTTP proxy / firewall controls are hidden and disabled — each is inert or meaningless in a
+browser (resolution follows the window; `setGamma` is a no-op in windowed mode and the SDK ignores
+gamma ramps; no multisample path; GameSpy servers are gone). Detail, Advanced display options, audio,
+controls, LAN IP and Send Delay remain and work.
 
 ## 0o. Intermittent: mouse stops having any effect while the game keeps running — open, unreproduced ⚠️
 
