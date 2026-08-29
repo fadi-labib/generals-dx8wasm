@@ -782,6 +782,16 @@ things are running but the mouse has no effect". Not reproduced yet; no repro co
 First step when it recurs: note what happened in the 10 s before (resize? fullscreen? ESC?), whether
 the cursor still moves in-game, and whether keyboard still works. `?touchdebug=1` is not relevant here.
 
+## MP. Multiplayer trust model — peers trusted by content, not identity ⚠️ (documented, not fixed)
+
+A 2026-08-29 review found the WebRTC transport trusts connected peers by message content: the packet
+`srcIP` is spoofable (`netbridge.js`), any room-key holder can hijack any vip incl. the host's
+(`lobby.js _onJoin` rejoin), and `welcome`/`meet` control messages are unauthenticated. Threat model
+and the hardening sketch are in [`SECURITY-MP.md`](SECURITY-MP.md). **Accepted for now**: this is a
+private-lobby-over-a-shared-key setup, there is no RCE exposure, and the engine's CRC/desync
+detection ends a match a diverging peer would corrupt. Fix is deferred (not a one-liner: bind vip↔
+connection, per-session rejoin token, pin the host id).
+
 ## 1. Untested — real code exists, never confirmed in a live tab ⚠️
 
 These are indistinguishable from "missing" until a human checks. Headless capture cannot verify

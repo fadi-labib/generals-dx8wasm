@@ -682,11 +682,25 @@
           'color:#fff;font-weight:600;cursor:pointer', 'Delete');
         yes.id = 'gxw-delete-confirm';
         yes.onclick = function () {
+          // removeEntry throws NoModificationAllowedError if the on-demand OPFS I/O worker still
+          // holds a sync-access handle on an archive (the default boot path keeps them open for the
+          // page's life). Swallowing that and reporting "deleted" is a lie -- the multi-GB archives
+          // would survive, possibly with the manifest already gone (half-deleted). Surface the real
+          // outcome so the caller can tell the player to reload first, rather than claim success.
+          yes.disabled = true;
           navigator.storage.getDirectory().then(function (root) {
             return root.removeEntry(window.GXByo.OPFS_DIR || 'gx-assets', { recursive: true });
-          }).catch(function () {}).then(function () {
+          }).then(function () {
             return window.GXByoHandle ? window.GXByoHandle.clear() : null;
-          }).then(function () { ctx.finish({ action: 'deleted' }); });
+          }).then(function () {
+            ctx.finish({ action: 'deleted' });
+          }).catch(function (e) {
+            var locked = e && (e.name === 'NoModificationAllowedError' || e.name === 'InvalidStateError');
+            ctx.finish({ action: 'delete-failed', error: (e && e.name) || 'unknown',
+              message: locked
+                ? 'Could not delete: the game is still using this data. Reload the page and try again before starting the game.'
+                : 'Could not delete the game data (' + ((e && e.message) || 'unknown error') + ').' });
+          });
         };
         box.appendChild(yes);
         host.appendChild(box);
