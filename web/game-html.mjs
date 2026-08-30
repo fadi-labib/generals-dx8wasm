@@ -349,6 +349,66 @@ window.gxContextLost = function(){
   setInterval(function(){ if (cv.width !== lw || cv.height !== lh) { lw = cv.width; lh = cv.height; fit(); } }, 250);
   fit();
 })();
+// --- Input-loss watchdog + self-heal (2026-08-30) -------------------------------------------
+// Symptom: mid-game the mouse stops having any effect while the game keeps rendering, and the
+// console spams "AudioContext must be resumed after a user gesture". Not a lost GL context
+// (emscripten_is_webgl_context_lost is false; there is no "[gl] WebGL context lost" line). This
+// captures the decisive state the moment it recurs -- above all whether something is covering the
+// canvas (document.elementFromPoint at the canvas centre != the canvas) -- and self-heals what it
+// safely can: re-focus the canvas and resume any suspended AudioContext on any user gesture and on
+// tab re-show. Logging is rate-limited so it never becomes spam of its own.
+(function(){
+  var cv = document.getElementById('canvas'); if (!cv) return;
+  var lastPointer = Date.now(), lastReport = 0, healed = 0;
+  ['pointerdown','pointermove','mousedown','wheel'].forEach(function(ev){
+    window.addEventListener(ev, function(){ lastPointer = Date.now(); }, { capture:true, passive:true });
+  });
+  function audioContexts(){
+    var out = [];
+    try { if (window.Module && Module.SDL2 && Module.SDL2.audioContext) out.push(Module.SDL2.audioContext); } catch(e){}
+    try { if (window.Module && Module.SDL3 && Module.SDL3.audioContext) out.push(Module.SDL3.audioContext); } catch(e){}
+    try { (window.__gxAudioCtx || []).forEach(function(a){ out.push(a); }); } catch(e){}
+    return out;
+  }
+  function resumeAudio(){ audioContexts().forEach(function(a){ try { if (a && a.state === 'suspended') a.resume().catch(function(){}); } catch(e){} }); }
+  function editing(){ var a = document.activeElement; return a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); }
+  function heal(reason){
+    resumeAudio();                              // always safe
+    if (editing()) return;                      // never steal focus from a text field (MP room key, rename)
+    try { if (document.activeElement !== cv) cv.focus(); } catch(e){}
+    if (healed++ < 3) try { console.log('[gxinput] self-heal on ' + reason + ' (refocus + audio resume)'); } catch(e){}
+  }
+  window.addEventListener('pointerdown', function(){ heal('pointerdown'); }, { capture:true });
+  window.addEventListener('keydown', function(){ heal('keydown'); }, { capture:true });
+  document.addEventListener('visibilitychange', function(){ if (!document.hidden) heal('visible'); });
+  window.addEventListener('focus', function(){ heal('focus'); });
+  // Watchdog: once a second, if the game is still simulating (logic.frame advancing) but no pointer
+  // event has arrived for a while, dump the state -- this is the "mouse has no effect" window.
+  var lastFrame = -1, lastFrameChange = Date.now();
+  setInterval(function(){
+    var buf = window.gxTelemetryBuffer || [];
+    for (var i = buf.length - 1; i >= 0 && i > buf.length - 40; i--) {
+      var m = buf[i].indexOf('logic.frame'); if (m < 0) continue;
+      var v = parseInt((buf[i].match(/"v":\\s*(\\d+)/) || [])[1], 10);
+      if (!isNaN(v)) { if (v !== lastFrame) { lastFrame = v; lastFrameChange = Date.now(); } break; }
+    }
+    var simRunning = (Date.now() - lastFrameChange) < 3000;   // logic frames advanced in the last 3s
+    var mouseIdle  = (Date.now() - lastPointer) > 4000;       // but no pointer event for 4s
+    if (simRunning && mouseIdle && (Date.now() - lastReport) > 8000) {
+      lastReport = Date.now();
+      var r = cv.getBoundingClientRect();
+      var cxp = r.left + r.width / 2, cyp = r.top + r.height / 2;
+      var el = null, hit = null; try { el = document.elementFromPoint(cxp, cyp); hit = el ? (el.tagName + (el.id ? '#' + el.id : '')) : null; } catch(e){}
+      var st = { hasFocus: document.hasFocus(), active: (document.activeElement && (document.activeElement.tagName + (document.activeElement.id ? '#' + document.activeElement.id : ''))) || null,
+        pointerLock: !!document.pointerLockElement, fullscreen: !!document.fullscreenElement, hidden: document.hidden,
+        canvasCoversCentre: el === cv, elementAtCentre: hit,
+        audio: audioContexts().map(function(a){ return a && a.state; }),
+        backing: [cv.width, cv.height], css: [Math.round(r.width), Math.round(r.height), Math.round(r.left), Math.round(r.top)],
+        viewport: [window.innerWidth, window.innerHeight], secSincePointer: ((Date.now() - lastPointer) / 1000) | 0 };
+      try { console.warn('[gxinput] mouse idle while sim runs -> ' + JSON.stringify(st)); } catch(e){}
+    }
+  }, 1000);
+})();
 // The engine fprintf's thousands of debug lines/sec to stderr. Routing every one to
 // console.error makes DevTools capture a stack per line and hang the game the moment
 // F12 opens. Keep only real errors/warnings on the console; drop the routine spam.
