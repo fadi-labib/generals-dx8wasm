@@ -766,21 +766,45 @@ hits "both menus vanish after resizing with Options open mid-match", this is the
 the reorder (rebuild the Quit menu while Options is dropped) is the first thing to try *with a
 repro in hand*.
 
-## 0o. Intermittent: mouse stops having any effect while the game keeps running — open, unreproduced ⚠️
+## 0o. Mouse stops having any effect while the game keeps running — root cause found, fixed 2026-09-03 ✅ (deploy pending)
 
-User report (2026-08-28, live site): "sometimes the mouse click or the mouse seems to get lost, like
-things are running but the mouse has no effect". Not reproduced yet; no repro conditions known
-(after a resize? after a fullscreen toggle? after ESC → Options? after alt-tab?). Suspects, in order:
-- [ ] `GameWindowManager` mouse capture/modal state left pointing at a window destroyed by one of the
-      resolution rebuilds (`winDestroy` clears `m_mouseCaptor`/`m_modalHead` for the window being
-      destroyed, but not for a *pending* capture set the same frame).
-- [ ] SDL's pointer scale (`window->w / css width`) going stale for one frame during the debounced
-      apply — would show as clicks landing elsewhere, not as no effect.
-- [ ] The Keyboard Lock / fullscreen exit path (`game-keys.js`) — Chrome's hold-Esc exit — leaving
-      the page without focus.
-- [ ] `TheMouse->setVisibility` / cursor capture after `recreateControlBar()` mid-match.
-First step when it recurs: note what happened in the 10 s before (resize? fullscreen? ESC?), whether
-the cursor still moves in-game, and whether keyboard still works. `?touchdebug=1` is not relevant here.
+Player repro (2026-09-03, live site): in a skirmish, ESC -> Options -> ESC; "the cursor still moved
+but clicking didn't bring anything back". The page watchdog showed `hasFocus:false`, the canvas still
+`document.activeElement`, and a 678x1067 viewport -- DevTools docked beside the game, i.e. a RESIZE
+while the menus were open.
+
+Reproduced headlessly by `web-runtime/esc-options-input-test.mjs` (scenario B, real GPU). With the ESC
+menu and Options open, a browser resize runs the mid-match GUI rebuild (`W3DDisplay.cpp`,
+`gx_rebuildHudForResolution`), which (1) dropped and REOPENED the Options popup, then (2) destroyed
+the ESC menu (`destroyQuitMenu()`, which leaves the match paused) and asked `ToggleQuitMenu()` to
+bring it back -- but ToggleQuitMenu's first branch is "an Options layout is up -> close it and
+return", so the ESC menu never came back. End state: game paused, in-game input disabled
+(`GameLogic::pauseGameInput`), no menu on screen -- every click dead, the hardware cursor still
+moving. ToggleQuitMenu has a second early return, `canOpenQuitMenu()`, which needs
+`TheGameEngine->isActive()`: FALSE whenever the SDL window has lost focus, which docking DevTools
+does -- so ESC could not reopen the menu either. Two details that misled the earlier hunt: the
+`logic.frame` gauge keeps advancing while the game is paused (the watchdog's "sim runs" said
+nothing), and the Options popup is never modal in this build (`winSetModal` refuses it: the .wnd's
+root is a backdrop and `OptionsMenuParent` is its child), so ESC is handled by the in-game hotkey
+path (`CommandXlat` -> `ToggleQuitMenu`), not by the menu.
+
+Fix (engine `wasm-build`): the rebuild reopens the ESC menu BEFORE putting Options back on top, and if
+the menu still cannot come back it unpauses the match instead of leaving it frozen (a playable match
+with no menu beats a dead one; ESC reopens it). Gate: `esc-options-input-test.mjs` in `ci.sh`'s heavy
+path -- scenario A (the plain sequence) and B (the resize) both assert every click still reaches the
+world and ESC still opens the menu afterwards. §0n2's static trace was right after all; it "did not
+reproduce" then because that check only looked at whether Options stayed on screen.
+
+Instrumentation kept for next time: counters `input.sdl_left_down` / `input.wm_left_down` /
+`input.wm_left_down_used` (which hop dropped a click) and per-second gauges `gui.quit_menu_visible`,
+`gui.options_open`, `gui.modal` (2 = an entry pointing at a destroyed window), `gui.captor`,
+`gui.grab`, `gui.kbd_focus`, `gui.input_enabled`, `logic.paused`, `engine.active`; the page watchdog
+prints them in its `[gxinput]` report as `engine: {...}`; `[gxwm]` / `[gxquit]` stderr traces mark
+every modal-stack and ESC-menu transition.
+
+Not proven: that the player's exact key order matched scenario B -- the plain ESC -> Options -> ESC
+sequence passes on this machine. Everything in the capture is consistent with B. If it recurs after
+the deploy, the watchdog report now settles it in one line.
 
 ## MP. Multiplayer trust model — peers trusted by content, not identity ⚠️ (documented, not fixed)
 

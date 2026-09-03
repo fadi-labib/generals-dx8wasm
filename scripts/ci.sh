@@ -374,4 +374,9 @@ GX_BUILD_DIR=build/wasm-engine node web-runtime/resize-resolution-test.mjs
 # not return early) must survive a resize with no second logic.frame rewind -- the signature of
 # exitGame + the shell map reloading. The -file boot the gate above uses cannot show this.
 GX_BUILD_DIR=build/wasm-engine node web-runtime/skirmish-resize-test.mjs
+# OPEN-ITEMS §0o: ESC -> Options -> (resize) -> ESC must leave the match playable. Drives the sequence
+# on a menu-started skirmish and reads the engine's input-hop counters and gui.*/logic.paused gauges
+# after every step; scenario B (a browser resize while Options is open) used to leave the match
+# paused, input disabled and no menu on screen -- every click dead.
+GX_BUILD_DIR=build/wasm-engine node web-runtime/esc-options-input-test.mjs
 echo "ALL GREEN"

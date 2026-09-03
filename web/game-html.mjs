@@ -399,7 +399,17 @@ window.gxContextLost = function(){
       var r = cv.getBoundingClientRect();
       var cxp = r.left + r.width / 2, cyp = r.top + r.height / 2;
       var el = null, hit = null; try { el = document.elementFromPoint(cxp, cyp); hit = el ? (el.tagName + (el.id ? '#' + el.id : '')) : null; } catch(e){}
+      // Engine-side state from the telemetry gauges (GameClient GxFrameEnd, once a second): whether the
+      // match is paused, whether a menu is up, whether the SDL window thinks it has focus. These are
+      // what decide if a click can do anything, and they are what the 2026-09-03 capture lacked --
+      // logic.frame keeps advancing while the game is paused, so it cannot stand in for them.
+      var eng = {}, want = { 'logic.paused': 1, 'gui.quit_menu_visible': 1, 'gui.options_open': 1, 'gui.input_enabled': 1, 'gui.modal': 1, 'engine.active': 1 };
+      for (var j = buf.length - 1, left = 6; j >= 0 && j > buf.length - 600 && left > 0; j--) {
+        var mm = buf[j].match(/"k":"gauge","n":"([^"]+)","v":([-0-9.e+]+)/);
+        if (mm && want[mm[1]] === 1) { eng[mm[1]] = Number(mm[2]); want[mm[1]] = 0; left--; }
+      }
       var st = { hasFocus: document.hasFocus(), active: (document.activeElement && (document.activeElement.tagName + (document.activeElement.id ? '#' + document.activeElement.id : ''))) || null,
+        engine: eng,
         pointerLock: !!document.pointerLockElement, fullscreen: !!document.fullscreenElement, hidden: document.hidden,
         canvasCoversCentre: el === cv, elementAtCentre: hit,
         audio: audioContexts().map(function(a){ return a && a.state; }),
