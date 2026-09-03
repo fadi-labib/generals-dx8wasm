@@ -382,8 +382,53 @@ window.gxContextLost = function(){
   window.addEventListener('keydown', function(){ heal('keydown'); }, { capture:true });
   document.addEventListener('visibilitychange', function(){ if (!document.hidden) heal('visible'); });
   window.addEventListener('focus', function(){ heal('focus'); });
+  // Second watchdog (2026-09-03): the first one only speaks when the PAGE stops seeing pointer
+  // events. The reproduced §0o state is the opposite -- the page sees every click, SDL sees every
+  // click, and the engine drops them because the match is paused with input disabled and no menu on
+  // screen. So: count trusted left presses on the canvas, sum the engine's per-hop click counters
+  // out of the telemetry buffer (by seq, so a record is never counted twice), and every 2 s say
+  // which hop lost them and what the engine state was. Each verdict is rate-limited.
+  var pageClicks = 0, hops = { sdl: 0, wm: 0, used: 0 }, lastSeq = -1, lastVerdict = {};
+  cv.addEventListener('pointerdown', function (e) { if (e.isTrusted && e.button === 0) pageClicks++; }, { capture: true, passive: true });
+  var HOP = { 'input.sdl_left_down': 'sdl', 'input.wm_left_down': 'wm', 'input.wm_left_down_used': 'used' };
+  function ingestHops() {
+    var buf = window.gxTelemetryBuffer || [];
+    for (var i = 0; i < buf.length; i++) {
+      var m = buf[i].match(/^\{"seq":(\d+),"k":"counter","n":"(input\.[a-z_]+)","v":(\d+)/);
+      if (!m) continue;
+      var seq = +m[1]; if (seq <= lastSeq) continue;
+      lastSeq = seq; if (HOP[m[2]]) hops[HOP[m[2]]] += +m[3];
+    }
+  }
+  function engineState() {
+    var buf = window.gxTelemetryBuffer || [], eng = {}, want = { 'logic.paused': 1, 'gui.quit_menu_visible': 1, 'gui.options_open': 1, 'gui.input_enabled': 1, 'gui.modal': 1, 'gui.captor': 1, 'engine.active': 1 }, left = 7;
+    for (var j = buf.length - 1; j >= 0 && j > buf.length - 800 && left > 0; j--) {
+      var mm = buf[j].match(/"k":"gauge","n":"([^"]+)","v":([-0-9.e+]+)/);
+      if (mm && want[mm[1]] === 1) { eng[mm[1]] = Number(mm[2]); want[mm[1]] = 0; left--; }
+    }
+    return eng;
+  }
+  function verdict(kind, detail) {
+    var now = Date.now(); if (lastVerdict[kind] && now - lastVerdict[kind] < 8000) return;
+    lastVerdict[kind] = now;
+    try { console.warn('[gxinput] ' + kind + ' -> ' + JSON.stringify(detail)); } catch (e) {}
+  }
+  var prev = { page: 0, sdl: 0, wm: 0, used: 0 };
+  setInterval(function () {
+    ingestHops();
+    var d = { page: pageClicks - prev.page, sdl: hops.sdl - prev.sdl, wm: hops.wm - prev.wm, used: hops.used - prev.used };
+    prev = { page: pageClicks, sdl: hops.sdl, wm: hops.wm, used: hops.used };
+    if (!d.page && !d.sdl) return;                       // nothing was clicked in this window
+    var eng = engineState();
+    var noMenu = eng['gui.quit_menu_visible'] === 0 && eng['gui.options_open'] === 0;
+    if (d.page >= 2 && d.sdl === 0) verdict('clicks reach the page but not SDL', { clicks: d, engine: eng, hasFocus: document.hasFocus(), active: document.activeElement && document.activeElement.tagName });
+    else if (d.sdl > 0 && eng['gui.input_enabled'] === 0 && noMenu) verdict('clicks reach the engine but in-game input is disabled with no menu up (the §0o dead state)', { clicks: d, engine: eng });
+    else if (d.sdl > 0 && d.wm > 0 && d.used === d.wm && noMenu && eng['gui.modal'] !== 1) verdict('the GUI swallowed every click with no menu up (stale modal/captor?)', { clicks: d, engine: eng });
+  }, 2000);
   // Watchdog: once a second, if the game is still simulating (logic.frame advancing) but no pointer
   // event has arrived for a while, dump the state -- this is the "mouse has no effect" window.
+  // NOTE logic.frame advances while the match is paused, so "sim runs" does not mean unpaused; the
+  // engine: {...} block in the report is what says so.
   var lastFrame = -1, lastFrameChange = Date.now();
   setInterval(function(){
     var buf = window.gxTelemetryBuffer || [];

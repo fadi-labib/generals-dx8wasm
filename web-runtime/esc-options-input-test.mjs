@@ -112,7 +112,8 @@ async function refreshGeometry() {
   away = [Math.round(box.x + box.width * 0.25), Math.round(box.y + box.height * 0.5)];
 }
 const toPage = (cv) => ({ x: Math.round(box.x + cv.x * box.width / g0.bw), y: Math.round(box.y + cv.y * box.height / g0.bh) });
-// A left click on open terrain (above the HUD, off the menus). Returns the hop deltas.
+// A left click on open terrain (above the HUD, off the menus), with the hop deltas it produced:
+// the GUI must pass it to the world (sdl +1, wm +1, used +0).
 async function probe(label) {
   const before = { sdl: c('input.sdl_left_down'), wm: c('input.wm_left_down'), used: c('input.wm_left_down_used') };
   const x = Math.round(box.x + box.width * 0.62), y = Math.round(box.y + box.height * 0.42);
@@ -121,6 +122,20 @@ async function probe(label) {
   const d = { sdl: c('input.sdl_left_down') - before.sdl, wm: c('input.wm_left_down') - before.wm, used: c('input.wm_left_down_used') - before.used };
   console.log(`  probe ${label}: click at (${x},${y}) -> sdl +${d.sdl}, wm +${d.wm}, used +${d.used}   [${state()}]`);
   return d;
+}
+async function probePair(name, label) {
+  const t = await probe(label);
+  check(t.sdl === 1 && t.wm === 1 && t.used === 0, `${name}: ${label}: a terrain click reaches the world (sdl 1, wm 1, used 0)`, JSON.stringify(t));
+}
+// POSITION check: open the ESC menu and CLICK its Return button at .wnd-derived coordinates in the
+// current geometry. A hop count cannot tell a click that landed from one that landed somewhere else;
+// this can -- a stale mouse->render mapping after a resize would miss the button and leave the menu up.
+async function returnByClick(name) {
+  await step('after ESC (menu for the click check)', esc, 2500);
+  check(g('gui.quit_menu_visible') === 1, `${name}: ESC can still open the quit menu afterwards`, state());
+  const ret = toPage(centre(quitMenu, 'ButtonReturn', g0.bw, g0.bh));
+  await step(`after CLICK Return at (${ret.x},${ret.y})`, () => clickAt(send, undefined, ret.x, ret.y, { approachFrom: away }), 3000);
+  check(g('gui.quit_menu_visible') === 0 && g('logic.paused') === 0, `${name}: the Return click LANDED (menu closed, unpaused) -- the mouse->render mapping is right in this geometry`, state());
 }
 async function step(label, action, settleMs, shot) {
   const f0 = frames.at(-1);
@@ -164,8 +179,7 @@ check(c('input.wm_left_down') > 0, 'the instrumented engine is running (menu cli
 async function scenario(name, resizeWhileOptionsOpen) {
   console.log(`\n--- scenario ${name}: ESC -> Options -> ${resizeWhileOptionsOpen ? 'RESIZE -> ' : ''}ESC -> ESC -> probe ---`);
   await refreshGeometry();
-  const base = await probe('baseline (before any menu)');
-  check(base.sdl === 1 && base.wm === 1 && base.used === 0, `${name}: baseline terrain click reaches the world (sdl 1, wm 1, used 0)`, JSON.stringify(base));
+  await probePair(name, 'baseline (before any menu)');
 
   await step('after ESC (quit menu)', esc, 2500, `${name}-1-quitmenu.png`);
   check(g('gui.quit_menu_visible') === 1, `${name}: ESC opened the quit menu (gui.quit_menu_visible = 1)`, state());
@@ -194,14 +208,8 @@ async function scenario(name, resizeWhileOptionsOpen) {
   check(g('gui.quit_menu_visible') === 0, `${name}: second ESC closed the quit menu (gui.quit_menu_visible = 0)`, state());
   check(g('logic.paused') === 0, `${name}: the game is unpaused again`, state());
 
-  const d = await probe('after the sequence');
-  check(d.sdl === 1, `${name}: the click reached SDL (sdl +1)`, JSON.stringify(d));
-  check(d.wm === 1, `${name}: the click reached the window manager (wm +1)`, JSON.stringify(d));
-  check(d.used === 0, `${name}: the window manager passed it to the world (used +0)`, JSON.stringify(d));
-
-  await step('after ESC (reopen quit menu?)', esc, 2500, `${name}-6-reopen.png`);
-  check(g('gui.quit_menu_visible') === 1, `${name}: ESC can still open the quit menu afterwards`, state());
-  await step('after ESC (close it again)', esc, 3000);
+  await probePair(name, 'after the sequence');
+  await returnByClick(name);
   if (resizeWhileOptionsOpen) { await page.setViewportSize({ width: VW, height: VH }); await sleep(5000); await refreshGeometry(); }
 }
 
