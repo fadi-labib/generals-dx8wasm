@@ -1805,6 +1805,9 @@ import actually needs. Two touchpoints: the probe (`byo-assets.js:311`) and the 
 | `web-runtime/save-load-test.mjs` | in a live match: ESC -> Save/Load -> Save -> confirm writes a real `.sav`, then row-select -> Load -> confirm runs a restore. Coordinates derived from `.wnd` layouts and calibrated; oracles are filesystem, not pixels or timing. Writes one PNG per click to `/tmp/save-load-*.png` |
 | `web-runtime/resize-resolution-test.mjs` | the render resolution follows the viewport (windowed + ⛶) with one debounced UI rebuild per gesture, the menu still visible after it, and a running match untouched (§0k) |
 | `web-runtime/skirmish-resize-test.mjs` | a skirmish started through the menu survives a mid-match resize — no second `logic.frame` rewind, i.e. `exitGame` never ran (§0k) |
+| `web-runtime/esc-options-input-test.mjs` | ESC → Options → (resize) → ESC → ESC on a menu-started skirmish leaves every click reaching the world: per-hop click counters and `gui.*`/`logic.paused` gauges after each step, a terrain-click probe, and a layout-coordinate click on the ESC menu's Return button as the position oracle (§0o) |
+| `web-runtime/player-name-default-test.mjs` | a *saved* `emscripten` player name (the old hostname default, persisted on every lobby exit) is treated as unset: seeded through `Module.FS` in the engine's quoted-printable-over-UTF-16 form, reloaded, lobby opened and left, `Skirmish.ini` read back must decode to `Commander` |
+| `web-runtime/about-panel-test.mjs` | the game page carries the About panel (GPL-3.0, the three source repos, EA non-affiliation, "modified version", build stamp) and the game-naming tab title; pure node, in the fast list |
 | `web-runtime/mp-mesh-n.mjs` | N-player mesh, broadcast, joiner↔joiner unicast, drop/rejoin |
 | `web-runtime/byo-mount-test.mjs` | BYO stored install mounts from OPFS into the engine FS |
 | `web-runtime/touch-test.mjs` | touch gestures map to the right mouse/wheel/key events |

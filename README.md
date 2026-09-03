@@ -280,6 +280,8 @@ console prints `[MAP] no objects in the world`, so it doesn't look like a render
 | | Default | |
 |---|---|---|
 | `BUILD_TYPE` | `Debug` | `Release` builds into `build/wasm-engine-release` |
+| `GX_WEB_CREDIT` | `GeneralsX built for Web - generals.fadilabib.com` | The main-menu credit line (replaces "GeneralsX - Multiplatform C&C Generals" on the web build); a changed value is pushed into an existing build tree's cache |
+| `GX_WEB_DEFAULT_PLAYER` | `Commander` | The lobby name a profile starts with; a saved `emscripten` (the old hostname default) is treated as unset and replaced on the next lobby exit |
 
 **`scripts/serve-game.mjs`**
 
@@ -345,6 +347,13 @@ SKIRMISH_ONLY=1 GX_BUILD_DIR=build/wasm-engine-release BYO=1 node scripts/build-
 COOP/COEP headers threads require, so it works on hosts that can't set headers — GitHub Pages,
 object storage, itch.io.
 
+The page carries an **About (i) panel** with the GPL-3.0 source links for the three repos the served
+wasm is built from (this one, the engine's `wasm-build`, dx8wasm), the EA non-affiliation line, and a
+**build stamp** — the three short commit hashes plus the date — that `build-static.mjs` computes.
+Verify a deploy by that stamp and by the served `GeneralsXZH.wasm`'s md5 against `dist/`, not by the
+upload tool's "done". Released builds are tagged in all three repos (`v0.1.0` / `web-v0.1.0` /
+`v0.1.0`), one triple per deployed build.
+
 With `BYO=1` the entire download is the ~3.1 MB engine. **Don't** publish a non-BYO build with the
 default symlinked `assets.data`: most upload tools skip the symlink and the site 404s on boot. Use
 `COPY_ASSETS=1` if you genuinely mean to ship the data.
@@ -360,6 +369,9 @@ Headless harnesses live in this repo under [`web-runtime/`](web-runtime/README.m
 | | Proves |
 |---|---|
 | `user-data-test.mjs` | Saves, replays and settings survive a reload |
+| `esc-options-input-test.mjs` | ESC → Options → (resize) → ESC leaves every click reaching the world, read from the engine's per-hop click counters and state gauges |
+| `player-name-default-test.mjs` | a saved `emscripten` lobby name is replaced by the default and written back |
+| `about-panel-test.mjs` | the page's About panel, GPL source links, EA lines, build stamp and tab title (pure node) |
 | `mp-mesh-n.mjs` | N-player mesh, broadcast, peer-to-peer routing, drop and rejoin |
 | `mp-2p.mjs` | A 2-player match through the real lobby |
 | `byo-mount-test.mjs` | A stored install mounts from browser storage into the engine |

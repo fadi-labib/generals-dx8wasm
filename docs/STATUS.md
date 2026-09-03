@@ -228,6 +228,24 @@ limitation — see [RESULTS-hud-and-slowdown.md](RESULTS-hud-and-slowdown.md)).
 
 ---
 
+## Since 2026-09-03 — release v0.1.0
+
+- **The lost-mouse bug (§0o) is root-caused and fixed:** a browser resize while the ESC menu and
+  Options were open (DevTools docking is one) rebuilt the menus in the wrong order and left the match
+  paused, input disabled, no menu on screen. The ESC menu now comes back first and the match is
+  unpaused if it cannot. Gate: `esc-options-input-test.mjs`. One occurrence during plain play is
+  still unexplained; the page watchdog now names the layer that dropped a click.
+- **First public release, tagged in all three repos** (`v0.1.0`, engine `web-v0.1.0`, dx8wasm
+  `v0.1.0`, the last made public that day). The page's About panel prints the deployed triple.
+- **Branding:** main-menu credit line and default lobby name are per-deployment build strings
+  (`GX_WEB_CREDIT`, `GX_WEB_DEFAULT_PLAYER`, with a migration for the saved old default), tab title
+  "GeneralsX - Zero Hour in the browser", GPU-backend notice moved to the top edge off the lobby's
+  buttons.
+- **Engine diagnostics kept:** per-hop click counters and `gui.*` / `logic.paused` / `engine.active`
+  gauges; `[gxwm]` / `[gxquit]` traces on every modal-stack and ESC-menu transition.
+- Record: [`SESSION-RECORD-2026-09.md`](SESSION-RECORD-2026-09.md); lessons `IL`, `GT-30…33`, `RL`
+  in [`LESSONS-2026-09-03.md`](LESSONS-2026-09-03.md).
+
 ## History — bring-up harness ✅
 
 *(The section below predates the engine integration; kept for the record.)*
