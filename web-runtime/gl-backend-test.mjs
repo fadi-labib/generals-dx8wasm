@@ -136,6 +136,22 @@ check(hit.overBanner === 'fake-canvas',
 check(hit.overButton === 'BUTTON',
   'but the Dismiss button itself is still clickable', hit.overButton);
 
+// --- and the one clickable part must not sit on the game's buttons -------------------------
+// The engine draws its own buttons along the BOTTOM of the canvas: the skirmish lobby's PLAY GAME /
+// BACK TO MAIN MENU row and the in-match command bar. A banner anchored at the bottom put its
+// Dismiss button exactly over BACK TO MAIN MENU at 1280x800 (found 2026-09-03 by
+// player-name-default-test.mjs: the Back click dismissed the banner instead). Nothing of the game
+// that takes clicks lives along the top edge (the main menu's logo and the lobby's column headers
+// only), so the banner belongs there: its whole box, Dismiss included, must stay within the top
+// third of the viewport.
+const place = await page.evaluate(() => {
+  const r = document.getElementById('gx-gl-hint').getBoundingClientRect();
+  return { top: Math.round(r.top), bottom: Math.round(r.bottom), limit: Math.round(innerHeight / 3) };
+});
+check(place.bottom <= place.limit,
+  `the banner (Dismiss included) stays in the top third of the viewport, clear of the game's bottom buttons (bottom ${place.bottom} <= ${place.limit})`,
+  JSON.stringify(place));
+
 await page.evaluate(() => document.querySelector('#gx-gl-hint button').click());
 check(await page.evaluate(() => !document.getElementById('gx-gl-hint')), 'Dismiss removes it');
 check(await page.evaluate(() => localStorage.getItem('gx-gl-hint-dismissed')) === '1',

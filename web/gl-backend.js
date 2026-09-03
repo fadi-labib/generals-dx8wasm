@@ -76,7 +76,12 @@
     // capture gates failed on options-roundtrip-test because this box covered the Options screen's
     // ACCEPT button, and the harness's click landed on the banner instead. Only the Dismiss button
     // re-enables pointer events, below.
-    box.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:70;max-width:760px;' +
+    // TOP, not bottom: the engine's own buttons run along the bottom of the canvas (the lobby's PLAY
+    // GAME / BACK TO MAIN MENU row, the in-match command bar), and a bottom-anchored banner put the
+    // Dismiss button -- the one part of this box that takes clicks -- exactly over BACK TO MAIN MENU
+    // at 1280x800, so a player's first click on Back only dismissed the banner (2026-09-03). Along the
+    // top edge nothing of the game is clickable. gl-backend-test.mjs pins the placement.
+    box.style.cssText = 'position:fixed;left:12px;right:12px;top:12px;z-index:70;max-width:760px;' +
       'margin:0 auto;padding:13px 15px;border-radius:10px;background:#3a2a12;border:1px solid #7a5a1e;' +
       'color:#e7e2d6;font:14px/1.55 system-ui,sans-serif;display:flex;gap:12px;align-items:flex-start;' +
       'box-shadow:0 10px 30px rgba(0,0,0,.5);pointer-events:none';
