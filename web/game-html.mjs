@@ -110,6 +110,7 @@ export function gameHtml(opts = {}) {
     byoAssets = false,
     brokerUrl = '',
     brokerOnly = false,
+    build = null,   // { game, engine, sdk, date } short hashes + ISO date, stamped by build-static.mjs; absent on the dev server
   } = opts;
   // A static host cannot run the dev server's on-origin relay, and the fallback list in
   // web-mp/signaling.js is three FREE PUBLIC MQTT brokers — shared, rate-limited, best-effort,
@@ -177,7 +178,26 @@ export function gameHtml(opts = {}) {
   // The PWA icon is GeneralsX's own 512px art, NOT EA's. EA's .ico tops out at 48px and would look
   // soft as an app icon, and EA's licence term says modified versions must not be identified as the
   // original program -- so the installed app is honestly named "GeneralsX", which is what it is.
-  return `<!doctype html><meta charset=utf-8><title>GeneralsX (wasm)</title>
+  // What a GPL deployment must carry and what a player wants to find, one panel: the served wasm
+  // is conveyed object code, so the corresponding source (all three repos it is built from) must be
+  // reachable from the page (GPLv3 §6); EA's §7 terms want no implied affiliation and a modified
+  // version marked as such; and a build stamp lets a bug report name the build it saw.
+  const stamp = build
+    ? `<div class=gxrow>Build <code>${build.game || '?'}</code> · engine <code>${build.engine || '?'}</code> · dx8wasm <code>${build.sdk || '?'}</code> · ${build.date || ''}</div>`
+    : '';
+  const aboutPanel = `<button id=gxaboutbtn title="About this build">i</button>
+<div id=gxabout hidden>
+  <div class=gxrow><b>GeneralsX built for Web</b> — by Fadi Labib, <a href="https://fadilabib.com" target=_blank rel=noopener>fadilabib.com</a></div>
+  <div class=gxrow>A modified version of <a href="https://github.com/fbraz3/GeneralsX" target=_blank rel=noopener>GeneralsX</a>, the cross-platform port of EA's GPL-3.0 <i>Command &amp; Conquer: Generals — Zero Hour</i> source, compiled to WebAssembly.</div>
+  <div class=gxrow>Free software, <b>GPL-3.0</b>. Source of everything this page runs:
+    <a href="https://github.com/fadi-labib/generals-dx8wasm" target=_blank rel=noopener>generals-dx8wasm</a> (this site),
+    <a href="https://github.com/fadi-labib/GeneralsX/tree/wasm-build" target=_blank rel=noopener>GeneralsX wasm-build</a> (the engine),
+    <a href="https://github.com/fadi-labib/dx8wasm" target=_blank rel=noopener>dx8wasm</a> (DirectX 8 on WebGL2).</div>
+  <div class=gxrow>Not affiliated with or endorsed by Electronic Arts. "Command &amp; Conquer" is an EA trademark. No game assets are distributed: you bring your own copy of the game.</div>
+  ${stamp}
+  <div class=gxrow><button id=gxaboutclose>Close</button></div>
+</div>`;
+  return `<!doctype html><meta charset=utf-8><title>GeneralsX - Zero Hour in the browser</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b0f17">
 <link rel="icon" href="favicon.ico">
@@ -198,12 +218,20 @@ canvas{display:block;width:100vw;height:100vh;background:#000;outline:none;
 #mpwrap{display:flex;gap:5px;align-items:center}
 #mpkey{width:88px;text-transform:uppercase;font:12px monospace}
 #mpbar button{font:12px system-ui;cursor:pointer}
-#mpstat{opacity:.85;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}</style>
+#mpstat{opacity:.85;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#gxaboutbtn{position:fixed;bottom:6px;right:6px;z-index:10;width:22px;height:22px;border-radius:50%;border:1px solid #fff6;
+  background:#000a;color:#fff;font:italic 13px Georgia,serif;cursor:pointer;opacity:.55}
+#gxaboutbtn:hover{opacity:1}
+#gxabout{position:fixed;right:6px;bottom:34px;z-index:11;max-width:min(520px,calc(100vw - 24px));background:#0b0f17f2;color:#dfe6f2;
+  font:13px/1.45 system-ui,sans-serif;padding:12px 14px;border-radius:8px;border:1px solid #fff3;box-shadow:0 10px 30px #0008}
+#gxabout a{color:#8fc1ff}#gxabout code{font:12px monospace;color:#cbd5e1}#gxabout .gxrow{margin:0 0 8px}#gxabout .gxrow:last-child{margin:0}
+#gxabout button{font:12px system-ui;cursor:pointer}</style>
 <canvas id=canvas tabindex=0></canvas>
 <!-- Multiplayer room rendezvous overlay: establishes the WebRTC mesh + window.gxNet
      BEFORE you enter the game's in-game LAN lobby, which then runs unchanged over it
      (WebUDP.cpp answers Bind/Write/Read from gxNet). Host generates a key if blank.
      Collapsed by default to a small ⚔ MP button so it doesn't clutter the game. -->
+${aboutPanel}
 <div id=mpbar class=collapsed>
   <button id=mptoggle title="Multiplayer (host/join by room key)">MP &#9662;</button>
   <span id=mpwrap>
@@ -482,6 +510,16 @@ ${brokerTag}<script src="${mpPrefix}lobby.js"></script>
   var bar=document.getElementById('mpbar');
   // Collapsed by default; the ⚔ MP button expands the host/join controls on demand.
   document.getElementById('mptoggle').onclick=function(){ bar.classList.toggle('collapsed'); };
+  // About panel: a toggle, closed again by its own button, Escape, or a click elsewhere. Clicks on
+  // it must not reach the game canvas (SDL listens on the canvas, and these overlays sit above it).
+  (function(){
+    var ab = document.getElementById('gxabout'), btn = document.getElementById('gxaboutbtn');
+    btn.onclick = function(e){ e.stopPropagation(); ab.hidden = !ab.hidden; };
+    document.getElementById('gxaboutclose').onclick = function(){ ab.hidden = true; };
+    ab.addEventListener('pointerdown', function(e){ e.stopPropagation(); });
+    document.addEventListener('pointerdown', function(e){ if (!ab.hidden && !ab.contains(e.target) && e.target !== btn) ab.hidden = true; }, true);
+    window.addEventListener('keydown', function(e){ if (e.key === 'Escape' && !ab.hidden) ab.hidden = true; }, true);
+  })();
   function ready(){
     if(!window.gxLobby||!window.gxGenRoomKey){ return setTimeout(ready,150); }
     gxLobby.onStatus=function(t){ stat.textContent=t; };

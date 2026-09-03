@@ -55,11 +55,23 @@ embuilder build zlib freetype
 # Keyed on build.ninja rather than CMakeCache.txt: a *failed* configure still leaves a cache behind
 # (a glm FetchContent error, say, aborts long before Compression/CMakeLists.txt is even read), and
 # keying on the cache made this skip straight to `cmake --build` against a never-generated tree.
+# This deployment's strings (cmake/emscripten.cmake declares them with generic defaults, so the
+# engine branch carries no one's domain): the main-menu credit line and the player name a lobby
+# starts with before one is saved. Override per build with the same-named environment variables.
+GX_WEB_CREDIT="${GX_WEB_CREDIT:-GeneralsX built for Web - generals.fadilabib.com}"
+GX_WEB_DEFAULT_PLAYER="${GX_WEB_DEFAULT_PLAYER:-Commander}"
 if [ ! -f "$BD/build.ninja" ]; then
   emcmake cmake -G Ninja -S engine/GeneralsX -B "$BD" \
     -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
     -DDX8WASM_DIR="$PWD/../dx8wasm" \
+    -DGX_WEB_CREDIT="$GX_WEB_CREDIT" -DGX_WEB_DEFAULT_PLAYER="$GX_WEB_DEFAULT_PLAYER" \
     -DRTS_BUILD_ZEROHOUR=ON -DRTS_BUILD_GENERALS=OFF
+elif ! grep -qF "GX_WEB_CREDIT:STRING=$GX_WEB_CREDIT" "$BD/CMakeCache.txt" 2>/dev/null \
+  || ! grep -qF "GX_WEB_DEFAULT_PLAYER:STRING=$GX_WEB_DEFAULT_PLAYER" "$BD/CMakeCache.txt" 2>/dev/null; then
+  # An existing tree keeps its CACHED strings through ninja's own reconfigures, so a changed value
+  # must be pushed into the cache explicitly -- a cheap reconfigure, only when they differ.
+  echo "updating GX_WEB_CREDIT / GX_WEB_DEFAULT_PLAYER in $BD"
+  emcmake cmake -S engine/GeneralsX -B "$BD" -DGX_WEB_CREDIT="$GX_WEB_CREDIT" -DGX_WEB_DEFAULT_PLAYER="$GX_WEB_DEFAULT_PLAYER"
 fi
 echo "building $BUILD_TYPE in $BD"
 cmake --build "$BD" --target "${1:?usage: build-engine.sh <target>}"

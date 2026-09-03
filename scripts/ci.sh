@@ -133,6 +133,9 @@ node web-runtime/gl-backend-test.mjs
 # events), and the fullscreen button must wire navigator.keyboard.lock() to fullscreenchange.
 # What it cannot decide -- a REAL windowed keystroke of Ctrl+1 -- is docs/MANUAL-TESTS.md T8.
 node web-runtime/game-keys-test.mjs
+# The game page's About panel: GPL source links for the served wasm, the EA non-affiliation line, the
+# build stamp, and the tab title. Pure node, so it belongs in the fast list.
+node web-runtime/about-panel-test.mjs
 
 # web-mp/broker-test.mjs is a plain WebSocket/MQTT client against the standalone
 # broker (web-mp/broker-server.mjs) -- no browser, no engine boot. Spawn the broker,

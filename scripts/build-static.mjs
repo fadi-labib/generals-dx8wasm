@@ -16,9 +16,20 @@
 import { writeFileSync, mkdirSync, copyFileSync, existsSync, symlinkSync, rmSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execSync } from 'node:child_process';
 import { gameHtml } from '../web/game-html.mjs';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
+// Build stamp for the page's About panel: the three repos the served wasm is built from, plus the
+// date. Best effort -- a missing sibling checkout (the SDK lives beside this repo) stamps '?', it
+// never fails the build.
+const shortHash = (dir) => { try { return execSync('git rev-parse --short HEAD', { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { return '?'; } };
+const buildStamp = {
+  game: shortHash(repo),
+  engine: shortHash(join(repo, 'engine', 'GeneralsX')),
+  sdk: shortHash(join(repo, '..', 'dx8wasm')),
+  date: new Date().toISOString().slice(0, 10),
+};
 // GX_BUILD_DIR selects the build tree. A real deployment wants a RELEASE tree: a Debug wasm is
 // roughly an order of magnitude larger, and with BYO-assets removing the game data it is now the
 // dominant part of the download.
@@ -76,7 +87,8 @@ if (brokerUrl) {
 // Static page: MP scripts under a copied mp/ dir, COI service worker, broker per the above.
 writeFileSync(join(out, 'index.html'),
   gameHtml({ arguments: engineArgs, mpPrefix: 'mp/', localBroker: false, coiServiceWorker: true,
-    byoAssets: byo, brokerUrl, brokerOnly }));
+    byoAssets: byo, brokerUrl, brokerOnly, build: buildStamp }));
+console.log(`  build stamp: game ${buildStamp.game}, engine ${buildStamp.engine}, dx8wasm ${buildStamp.sdk}, ${buildStamp.date}`);
 
 // Root redirect: the game lives at /GeneralsMD/, and the deployment's ROOT URL is the first
 // thing a person types — it 404'd live on generals.fadilabib.com before this existed. A meta
@@ -84,7 +96,7 @@ writeFileSync(join(out, 'index.html'),
 // keeps it correct if dist/ is ever served under a path prefix.
 writeFileSync(join(repo, 'dist', 'index.html'), `<!doctype html><meta charset=utf-8>
 <meta http-equiv="refresh" content="0; url=GeneralsMD/">
-<title>GeneralsX (wasm)</title>
+<title>GeneralsX - Zero Hour in the browser</title>
 <p><a href="GeneralsMD/">GeneralsX</a></p>
 <script>location.replace('GeneralsMD/' + location.search + location.hash);</script>`);
 
