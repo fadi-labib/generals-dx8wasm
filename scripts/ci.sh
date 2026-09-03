@@ -382,4 +382,8 @@ GX_BUILD_DIR=build/wasm-engine node web-runtime/skirmish-resize-test.mjs
 # after every step; scenario B (a browser resize while Options is open) used to leave the match
 # paused, input disabled and no menu on screen -- every click dead.
 GX_BUILD_DIR=build/wasm-engine node web-runtime/esc-options-input-test.mjs
+# The lobby's default player name on the web: a SAVED "emscripten" (the hostname the old fallback
+# persisted for every existing player) is treated as unset and replaced by GX_WEB_DEFAULT_PLAYER,
+# and leaving the lobby writes the replacement back. Read through Module.FS, not a screenshot.
+GX_BUILD_DIR=build/wasm-engine node web-runtime/player-name-default-test.mjs
 echo "ALL GREEN"
