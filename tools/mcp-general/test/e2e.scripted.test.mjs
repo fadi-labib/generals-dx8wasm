@@ -41,9 +41,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 process.env.PORT = String(PORT);
 process.env.MAP = MAP;
-// EXTRA=bridge (Phase 4 bridge-player slot + slow-mo) is opt-in via the caller's
-// env — not forced here, so this E2E runs against any engine build. Without it,
-// build/team ops act on the AI's owned slot (the default bridge player).
+// The engine bridge is opt-in: default to -control (bridge only, human in slot 0, real
+// time) so this E2E runs against any engine build. EXTRA=-bridge from the caller's env
+// runs it against the full Phase 4 setup instead (bridge-player slot, opponent, slow-mo).
+process.env.EXTRA = process.env.EXTRA || '-control';
 
 // 1) Boot game server + control channel in-process, build the MCP server on it,
 //    and connect an in-process MCP client to it.

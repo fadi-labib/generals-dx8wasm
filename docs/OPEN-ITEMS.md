@@ -816,6 +816,29 @@ private-lobby-over-a-shared-key setup, there is no RCE exposure, and the engine'
 detection ends a match a diverging peer would corrupt. Fix is deferred (not a one-liner: bind vip↔
 connection, per-session rejoin token, pin the host id).
 
+## LG. LLM-general control channel — review follow-ups ⚠️ (2026-09-23)
+
+The pre-merge review of `llm-general-mcp` (`tools/mcp-general/`, `web-mp/control.js`,
+`ControlBridge.cpp`) found ten issues. Five were fixed before the merge: the bridge is now opt-in
+(`-control`, implied by `-bridge`) instead of ticking in every game, its player binding resets per
+map load, an oversized request gets an error reply instead of vanishing, in-flight requests fail
+at once when the tab disconnects, and unclaimed WebSocket upgrades are closed. Open:
+
+- **One tab owns the channel.** `control-channel.mjs` keeps a single `socket`; a second tab (local
+  LAN testing loads `control.js` in every tab) silently takes over, and closing it leaves the first
+  tab unreachable until reload. Either pin to the first `-bridge` tab or route by a tab id.
+- **No reconnect.** `control.js` opens `/control` once. Restarting the MCP server (which hosts
+  `serve-game` in-process) strands the tab until a reload, which throws away the match.
+- **No auth on `/control`.** No Origin check and no token. With `HOST=0.0.0.0` anything on the LAN
+  — or a web page opening `ws://127.0.0.1:<port>/control` — can take the channel and forge replies.
+  Check `Origin` against the served origin and require a per-launch token in the URL.
+- **The per-match `match` span never ends**, so `SimpleSpanProcessor` never exports it: every
+  `tool.call` span in `$OTEL_FILE` names a parent that is not in the file. End it on exit and call
+  `provider.shutdown()`.
+- **`observe` before the bridge binds reads player 0** (the neutral player) and returns its cash,
+  structures and fog as if they were the bridge player's. Reply `{"ready":false}` until
+  `m_bridgePlayerIndex >= 0`; the wire tests that observe early will need to wait for the bind.
+
 ## 1. Untested — real code exists, never confirmed in a live tab ⚠️
 
 These are indistinguishable from "missing" until a human checks. Headless capture cannot verify

@@ -115,9 +115,17 @@ export function attachControlChannel(server, opts = {}) {
         waiter.resolve(msg.result);
       }
     });
+    // Losing the current tab fails every in-flight request at once: its replies can
+    // never arrive, and waiting out each 10s timeout would only hide the disconnect.
     const drop = () => {
-      if (socket === sock) socket = null;
+      if (socket !== sock) return;               // a superseded socket; its successor owns pending
+      socket = null;
       log('browser gone');
+      for (const [id, waiter] of pending) {
+        clearTimeout(waiter.timer);
+        waiter.reject(new Error(`control channel: browser disconnected (id=${id})`));
+      }
+      pending.clear();
     };
     sock.on('close', drop);
     sock.on('error', drop);

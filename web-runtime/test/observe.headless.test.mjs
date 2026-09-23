@@ -40,7 +40,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // 1) Boot the game server straight into the skirmish.
 const srv = spawn('node', [join(repo, 'scripts', 'serve-game.mjs')], {
   cwd: repo,
-  env: { ...process.env, PORT: String(PORT), MAP },
+  env: { ...process.env, PORT: String(PORT), MAP, EXTRA: process.env.EXTRA || '-control' },   // -control: the bridge is opt-in
   stdio: ['ignore', 'inherit', 'inherit'],
 });
 

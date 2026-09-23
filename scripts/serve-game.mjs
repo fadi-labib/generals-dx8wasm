@@ -126,6 +126,12 @@ attachLocalBroker(server, { path: '/mqtt', log: (m) => console.log('[broker]', m
 // WS client (web-mp/control.js); this holds the server side so the Phase 5 MCP
 // server can drive the game via control.send({op, args}).
 export const control = attachControlChannel(server, { path: '/control' });
+// Each upgrade handler above ignores paths that are not its own so the others can claim
+// them; this one closes whatever nobody claims, so a stray upgrade cannot hold a socket open.
+const UPGRADE_PATHS = new Set(['/mqtt', '/control']);
+server.on('upgrade', (req, sock) => {
+  if (!UPGRADE_PATHS.has((req.url || '').split('?')[0])) sock.destroy();
+});
 
 // Listen with graceful port-in-use handling instead of a raw unhandled 'error' throw.
 // One persistent 'listening' handler prints the ACTUAL bound port (each failed attempt used

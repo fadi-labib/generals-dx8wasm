@@ -130,7 +130,7 @@ async function main() {
 
   // Boot the game HTTP server + /control endpoint in-process and grab the
   // Node-side control channel. Requires a built engine (build/wasm-engine).
-  // Configure the skirmish via env: MAP=..., EXTRA=bridge, PORT=... (Phase 4).
+  // Configure the skirmish via env: MAP=..., EXTRA=-bridge, PORT=... (Phase 4).
   const serveGame = new URL('../../scripts/serve-game.mjs', import.meta.url);
   const { control } = await import(serveGame.href);
 

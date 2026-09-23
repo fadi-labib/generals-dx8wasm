@@ -54,11 +54,11 @@ path and pick the map / port via `env`:
   "mcpServers": {
     "generals": {
       "command": "node",
-      "args": ["/ABSOLUTE/PATH/generals-dx8wasm/.worktrees/llm-general-mcp/tools/mcp-general/mcp-server.mjs"],
+      "args": ["/ABSOLUTE/PATH/generals-dx8wasm/tools/mcp-general/mcp-server.mjs"],
       "env": {
         "PORT": "8100",
         "MAP": "Maps\\Alpine Assault.map",
-        "EXTRA": "bridge"
+        "EXTRA": "-bridge"
       }
     }
   }
@@ -69,13 +69,16 @@ Claude Code CLI equivalent:
 
 ```bash
 claude mcp add generals \
-  --env PORT=8100 --env 'MAP=Maps\Alpine Assault.map' --env EXTRA=bridge \
-  -- node /ABSOLUTE/PATH/tools/mcp-general/mcp-server.mjs
+  --env PORT=8100 --env 'MAP=Maps\Alpine Assault.map' --env EXTRA=-bridge \
+  -- node /ABSOLUTE/PATH/generals-dx8wasm/tools/mcp-general/mcp-server.mjs
 ```
 
 - `PORT` — the game's HTTP port (the browser opens `http://127.0.0.1:$PORT/`).
 - `MAP` — boots straight into that skirmish (omit for the menu).
-- `EXTRA=bridge` — enables the bridge-controlled player slot + slow-mo (Phase 4).
+- `EXTRA=-bridge` — enables the control bridge, the bridge-controlled player slot, a fighting
+  AI opponent and slow-mo (Phase 4). EXTRA is passed to the engine verbatim, so the leading `-`
+  is required. Without `-bridge` (or `-control`, the bridge alone) no bridge exists and every
+  tool call times out: the tab connects, but nothing in the engine reads the channel.
 
 Starting the MCP server also starts the game's HTTP server in this process. Open
 `http://127.0.0.1:8100/` in Chrome so the game tab connects to `/control`; then

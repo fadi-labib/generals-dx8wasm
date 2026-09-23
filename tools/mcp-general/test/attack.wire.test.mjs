@@ -53,7 +53,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 process.env.PORT = String(PORT);
 process.env.MAP = MAP;
 // Brutal AI + huge starting cash -> an army builds fast (see file header).
-process.env.EXTRA = process.env.EXTRA || '-stress';
+process.env.EXTRA = process.env.EXTRA || '-control -stress';   // -control: the bridge is opt-in
 const { control } = await import(pathToFileURL(join(repo, 'scripts', 'serve-game.mjs')).href);
 
 // ── Headless Chrome + CDP (mirrors set-team-priorities.wire.test.mjs) ────────

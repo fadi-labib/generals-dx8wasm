@@ -29,20 +29,31 @@
     }
 
     // Called from wasm (MAIN_THREAD_EM_ASM_INT): copy next request into heap buf.
-    // Returns byte length written, 0 if none.
+    // Returns byte length written, 0 if none. The engine does not retry, so a
+    // request too big for its buffer is answered here with an error reply rather
+    // than dropped (the caller would otherwise wait out its timeout for nothing).
     poll(bufPtr, bufLen) {
       if (!this._inbox.length) return 0;
       const s = this._inbox.shift();
       const bytes = new TextEncoder().encode(s);
-      if (bytes.length > bufLen) return 0;               // caller retries w/ bigger buf
+      if (bytes.length > bufLen) {
+        let id = null;
+        try { id = JSON.parse(s).id; } catch (_) {}
+        this._reply(JSON.stringify({ id, result: { accepted: false,
+          reason: `request too large (${bytes.length} bytes, limit ${bufLen})` } }));
+        return 0;
+      }
       HEAPU8.set(bytes, bufPtr);
       return bytes.length;
     }
 
+    _reply(s) {
+      if (this._ws && this._ws.readyState === 1) this._ws.send(s);
+    }
+
     // Called from wasm: send a reply string back over the WS.
     deliver(strPtr, strLen) {
-      const s = UTF8ToString(strPtr, strLen);
-      if (this._ws && this._ws.readyState === 1) this._ws.send(s);
+      this._reply(UTF8ToString(strPtr, strLen));
     }
   }
 

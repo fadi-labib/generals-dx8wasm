@@ -40,6 +40,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 process.env.PORT = String(PORT);
 process.env.MAP = MAP;
+// -control creates the engine's ControlBridge (off by default) without the rest of -bridge.
+process.env.EXTRA = process.env.EXTRA || '-control';
 const { control } = await import(pathToFileURL(join(repo, 'scripts', 'serve-game.mjs')).href);
 
 // ── Headless Chrome + CDP (mirrors observe.wire.test.mjs) ───────────────────
