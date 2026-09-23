@@ -11,6 +11,10 @@
 //                      (a static host has no relay of its own).
 //   coiServiceWorker - true: register coi-serviceworker.js first, so pthreads/SharedArrayBuffer
 //                      work on static hosts that can't send COOP/COEP headers.
+//   logTags          - engine stderr tags (e.g. ['BRIDGE']) whose literal "[TAG]" lines are
+//                      forwarded to the console alongside errors/warnings. Dev server only.
+//   controlChannel   - true: load the LLM-general control client (control.js, window.gxControl)
+//                      before the engine. Dev server only; the static export never drives a bot.
 // Asset-bundle prefetch: halves the peak memory of the download.
 //
 // file_packager's own loader (assets.js) streams the .data into a chunks[] array and THEN
@@ -111,6 +115,8 @@ export function gameHtml(opts = {}) {
     brokerUrl = '',
     brokerOnly = false,
     build = null,   // { game, engine, sdk, date } short hashes + ISO date, stamped by build-static.mjs; absent on the dev server
+    logTags = [],
+    controlChannel = false,
   } = opts;
   // A static host cannot run the dev server's on-origin relay, and the fallback list in
   // web-mp/signaling.js is three FREE PUBLIC MQTT brokers — shared, rate-limited, best-effort,
@@ -121,7 +127,15 @@ export function gameHtml(opts = {}) {
   if (brokerOnly && !brokerUrl)
     throw new Error('brokerOnly needs a brokerUrl — otherwise the page would have no broker at all');
   const mapArg = JSON.stringify(argList);
+  if (!logTags.every((t) => /^[A-Za-z0-9_-]+$/.test(t)))
+    throw new Error(`logTags must be plain words, got ${JSON.stringify(logTags)}`);
+  // Tags match only as a literal, case-sensitive "[TAG]", never as a substring: 'BRIDGE' under
+  // the error filter's /i would promote every engine line that mentions a map bridge.
+  const tagTest = logTags.length ? ` || /\\[(${logTags.join('|')})\\]/.test(t)` : '';
 
+  // LLM General control channel: define window.gxControl on the main thread before the engine,
+  // so the bridge's MAIN_THREAD_EM_ASM(gxControl.poll/deliver) resolve.
+  const controlTag = controlChannel ? `<script src="${mpPrefix}control.js"></script>\n` : '';
   const coiTag = coiServiceWorker ? '<script src="coi-serviceworker.js"></script>\n' : '';
   // Assets come from either the emscripten preload bundle (assets.js) or, for public/static
   // deployment where we can't ship the retail data, the bring-your-own loader (byo-assets.js).
@@ -497,13 +511,13 @@ window.gxContextLost = function(){
 // F12 opens. Keep only real errors/warnings on the console; drop the routine spam.
 var Module={canvas:document.getElementById('canvas'), arguments:${mapArg},
   print:function(t){},
-  printErr:function(t){ if(/error|fatal|fail|warn|exception|abort/i.test(t)) console.error(t); }};
+  printErr:function(t){ if(/error|fatal|fail|warn|exception|abort/i.test(t)${tagTest}) console.error(t); }};
 </script>
 <!-- MP transport bridge: define window.gxNet on the main thread before the engine,
      so WebUDP.cpp's MAIN_THREAD_EM_ASM(gxNet.bind/send/recv) resolve during LAN play. -->
 <script src="${mpPrefix}netbridge.js"></script>
 <script src="${mpPrefix}signaling.js"></script>
-${brokerTag}<script src="${mpPrefix}lobby.js"></script>
+${controlTag}${brokerTag}<script src="${mpPrefix}lobby.js"></script>
 <script>
 (function(){
   var stat=document.getElementById('mpstat'), key=document.getElementById('mpkey');

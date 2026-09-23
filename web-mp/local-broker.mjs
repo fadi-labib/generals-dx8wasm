@@ -102,10 +102,20 @@ function topicMatch(pat, topic) {
 export function attachLocalBroker(server, opts = {}) {
   const path = opts.path || '/mqtt';
   const log = opts.log || (() => {});
+  // shared: another 'upgrade' handler on this server owns other paths, so leave them alone.
+  // Standalone (web-mp/broker-server.mjs, the default) this broker is the only handler and
+  // closes every upgrade it does not own, or a stray one would hold its socket open forever.
+  const shared = !!opts.shared;
   const clients = new Set();            // { socket, subs:Set<topic>, send(buf) }
 
   server.on('upgrade', (req, socket) => {
-    if ((req.url || '').split('?')[0] !== path) { socket.destroy(); return; }
+    // serve-game.mjs attaches multiple 'upgrade' handlers to this same http
+    // server (this broker at /mqtt, tools/mcp-general/control-channel.mjs at
+    // /control) and Node fires ALL of them for every upgrade. So when shared, a
+    // non-matching path must be left alone for the other handler to claim --
+    // destroying it here would kill /control sockets too, regardless of listener
+    // order. serve-game closes whatever nobody claims.
+    if ((req.url || '').split('?')[0] !== path) { if (!shared) socket.destroy(); return; }
     const key = req.headers['sec-websocket-key'];
     if (!key) { socket.destroy(); return; }
     // Echo the 'mqtt' subprotocol the client requests (GxMqttClient asks for it).

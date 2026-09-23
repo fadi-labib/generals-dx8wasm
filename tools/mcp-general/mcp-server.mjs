@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// MCP server for the LLM General. Exposes the six v1 tools (tools.mjs) over the
+// Model Context Protocol; every tools/call validates the tool name, then
+// forwards one control-channel op to the running game via `control.send({op,
+// args})` and returns the bridge's JSON reply as the tool result. This is the
+// piece any MCP client (Claude Desktop / Claude Code / the Phase 6 chat mode)
+// connects to.
+//
+// Architecture: an MCP client launches this file over stdio. On startup it
+// imports scripts/serve-game.mjs, which starts the game's HTTP server + the
+// /control WebSocket endpoint IN THIS PROCESS and exports the Node-side
+// `control` channel. The user opens the printed URL in a browser (which
+// connects to /control); tool calls then drive that game tab. Because MCP's
+// stdio transport owns stdout for JSON-RPC, serve-game's console.log is routed
+// to stderr before it is imported (see the entrypoint below).
+//
+// Testability: createMcpServer({control}) takes the control channel as a
+// dependency so tests can inject a mock (no game/browser needed) — see
+// test/tools-list.test.mjs and test/tools-forward.test.mjs.
+
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import {
+  ListToolsRequestSchema,
+  CallToolRequestSchema,
+} from '@modelcontextprotocol/sdk/types.js';
+import { pathToFileURL } from 'node:url';
+import { trace, context } from '@opentelemetry/api';
+import { TOOLS } from './tools.mjs';
+
+// Build an MCP server whose tools forward to the given control channel.
+// `control` must expose `send({op, args}) => Promise<result>` (the Task-2.2
+// Node control channel, or a mock in tests). Optional `tracer` (Phase 7) records
+// one OpenTelemetry span per tools/call, child of a per-match root span.
+export function createMcpServer({ control, tracer } = {}) {
+  const server = new Server(
+    { name: 'mcp-general', version: '0.1.0' },
+    { capabilities: { tools: {} } },
+  );
+
+  // A single root span represents the match; each tools/call is a child of it
+  // (spec §12). Created lazily on the first tool call, when telemetry is on.
+  let matchSpan = null;
+  const childCtx = () => {
+    if (!tracer) return undefined;
+    if (!matchSpan) matchSpan = tracer.startSpan('match');
+    return trace.setSpan(context.active(), matchSpan);
+  };
+
+  // tools/list — the discovery mechanism (spec Appendix B): return every tool's
+  // name, description, and JSON Schema. This is the entire way the agent
+  // "learns" the API.
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: TOOLS.map(({ name, description, inputSchema }) => ({
+      name,
+      description,
+      inputSchema,
+    })),
+  }));
+
+  // The bare forwarding logic: validate the name, run one op, return the reply.
+  async function dispatch(name, args) {
+    const tool = TOOLS.find((t) => t.name === name);
+    if (!tool) {
+      return { isError: true, content: [{ type: 'text', text: `unknown tool: ${name}` }] };
+    }
+    let result;
+    try {
+      if (tool.name === 'wait') {
+        // No bridge op: the sim runs in real-time slow-mo the whole interval;
+        // sleep, then report the current frame via a plain observe so the agent
+        // can choose to just pass time. (spec A.6)
+        const seconds = Math.max(1, Math.min(30, Number(args.seconds ?? 5)));
+        await new Promise((r) => setTimeout(r, seconds * 1000));
+        const obs = await control.send({ op: 'observe', args: {} });
+        result = { accepted: true, waited_seconds: seconds, frame: obs ? obs.frame : undefined };
+      } else {
+        // Forward the validated args as the envelope's `args`; the C++ bridge
+        // reads args.order / args.teams / args.target_region / args.region.
+        result = await control.send({ op: tool.op, args });
+      }
+    } catch (e) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: `control channel error: ${e && e.message ? e.message : e}` }],
+      };
+    }
+    // The observation / apply reply is one JSON object; return it as the tool
+    // result's text content (spec A.1: "returned as the tool result's text").
+    return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+  }
+
+  // tools/call — wrap dispatch() in a span (attributes per spec §12) when a
+  // tracer is present; otherwise call it directly.
+  server.setRequestHandler(CallToolRequestSchema, async (req) => {
+    const { name } = req.params;
+    const args = req.params.arguments ?? {};
+    if (!tracer) return dispatch(name, args);
+
+    const span = tracer.startSpan(`tool.call ${name}`, undefined, childCtx());
+    span.setAttribute('tool.name', name);
+    span.setAttribute('actor', 'agent'); // co-op-ready: distinguishes callers in v2
+    try {
+      const res = await dispatch(name, args);
+      span.setAttribute('tool.result', res.isError ? 'error' : 'ok');
+      const text = res && !res.isError ? res.content?.[0]?.text : undefined;
+      if (text) {
+        try {
+          const parsed = JSON.parse(text);
+          if (typeof parsed.accepted === 'boolean') span.setAttribute('tool.accepted', parsed.accepted);
+          if (parsed.warning) span.setAttribute('warning', String(parsed.warning)); // fog annotation
+        } catch { /* result wasn't JSON; skip enrichment */ }
+      }
+      return res;
+    } finally {
+      span.end();
+    }
+  });
+
+  return server;
+}
+
+// Entrypoint: run this file directly (as an MCP client would over stdio).
+async function main() {
+  // MCP stdio uses stdout for the JSON-RPC stream — anything else on stdout
+  // corrupts it. serve-game.mjs (and the local broker) log via console.log;
+  // route those to stderr BEFORE importing it so the protocol stays clean.
+  console.log = (...a) => console.error(...a);
+
+  // Boot the game HTTP server + /control endpoint in-process and grab the
+  // Node-side control channel. Requires a built engine (build/wasm-engine).
+  // Configure the skirmish via env: MAP=..., EXTRA=-bridge, PORT=... (Phase 4).
+  const serveGame = new URL('../../scripts/serve-game.mjs', import.meta.url);
+  const { control } = await import(serveGame.href);
+
+  // File-based OpenTelemetry (spec §12): one span per tool call → $OTEL_FILE
+  // (default ./mcp-general.otel.ndjson). Set OTEL_DISABLE=1 to turn it off.
+  let tracer;
+  if (!process.env.OTEL_DISABLE) {
+    const { initTelemetry } = await import(new URL('./telemetry.mjs', import.meta.url).href);
+    ({ tracer } = initTelemetry({ filePath: process.env.OTEL_FILE }));
+    console.error(`[mcp-general] telemetry -> ${process.env.OTEL_FILE || 'mcp-general.otel.ndjson'}`);
+  }
+
+  const server = createMcpServer({ control, tracer });
+  await server.connect(new StdioServerTransport());
+  console.error('[mcp-general] MCP server connected over stdio; game control channel ready');
+}
+
+// Only run main() when executed directly, not when imported by a test.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((e) => {
+    console.error('[mcp-general] fatal:', e);
+    process.exit(1);
+  });
+}

@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# Optional OpenTelemetry Collector config for the LLM General MCP server.
+#
+# The server ships a zero-setup built-in file exporter (telemetry.mjs →
+# FileSpanExporter, NDJSON to $OTEL_FILE), so you do NOT need a collector for
+# file-based traces. This config is for teams that prefer the standard OTLP →
+# collector → file pipeline (spec §12).
+#
+# To use it:
+#   1. Run a collector with this config:  otelcol --config otel-collector.yaml
+#   2. Point the server at it by giving telemetry.mjs an OTLP exporter instead of
+#      the default FileSpanExporter (add @opentelemetry/exporter-trace-otlp-http
+#      and pass it to initTelemetry({ exporter })). The collector then writes the
+#      spans to ./otel-spans.json via the file exporter below.
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+      grpc:
+        endpoint: 127.0.0.1:4317
+
+exporters:
+  file:
+    path: ./otel-spans.json
+  debug:
+    verbosity: normal
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [file, debug]

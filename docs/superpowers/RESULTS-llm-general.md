@@ -1,0 +1,270 @@
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+# LLM General (MCP-controlled Zero Hour) — Results & Findings Log
+
+Running log for the implementation of
+`docs/superpowers/plans/2026-07-21-llm-general-mcp.md`.
+Every phase records: what was done, what was found, evidence, and decisions.
+
+---
+
+## Phase −1 — Workspace setup (2026-07-21)
+
+### What was done
+- Chose **subagent-driven execution in an isolated worktree**, per user instruction.
+- Created worktree of the **`generals-dx8wasm`** repo (not `dx8wasm` — the session's
+  primary dir — because all implementation lives in `generals-dx8wasm`):
+  - Branch: **`llm-general-mcp`**
+  - Path: `generals-dx8wasm/.worktrees/llm-general-mcp`
+  - Branched from `main` HEAD, which already carries the approved spec + plan.
+
+### Findings (thoroughly documented per instruction)
+
+**F1 — Native worktree tool doesn't fit; used git fallback.**
+The harness's `EnterWorktree` tool only creates worktrees of the *current* repo
+(`dx8wasm`) or a repo nested inside it. `generals-dx8wasm` is a **sibling** repo,
+not nested, so the native tool can't target it. Fell back to `git worktree add`
+(the using-git-worktrees skill's Step 1b), which is the correct path here.
+
+**F2 — `.worktrees/` was not git-ignored.**
+Added `/.worktrees/` to `generals-dx8wasm/.gitignore` and committed
+(`chore: ignore local .worktrees/ dir`) before creating the worktree, so worktree
+contents can never be accidentally tracked.
+
+**F3 — `engine/GeneralsX` is a git SUBMODULE, not a normal directory.**
+`.gitmodules`: path `engine/GeneralsX`, url `https://github.com/fadi-labib/GeneralsX.git`,
+branch `wasm-build`. **All C++ bridge work (ControlBridge, GameEngine.cpp edits) are
+commits in the SUBMODULE's own repo**, after which the parent repo records the new
+submodule pointer. Execution implication (folded into the commit flow below):
+  1. Make engine edits under `engine/GeneralsX/...`.
+  2. Commit them **inside the submodule** on branch `wasm-build`
+     (`git -C engine/GeneralsX commit ...`).
+  3. In the parent worktree, `git add engine/GeneralsX` and commit the pointer bump.
+  Non-engine changes (`web-mp/`, `tools/`, `scripts/`, `docs/`) commit normally in
+  the parent worktree.
+
+**F4 — The recorded submodule commit was LOCAL-ONLY (not on the fork remote).**
+`git submodule update --init` in the fresh worktree tried to clone the fork and
+**failed**: `upload-pack: not our ref f8946d8b5...` — the fork
+(`fadi-labib/GeneralsX`) does not contain the recorded commit `f8946d8b5`. It exists
+only in the **main checkout's** submodule working copy (local commits ahead of the
+pushed fork). Fixed by fetching directly from the local main submodule and checking
+it out on `wasm-build`:
+```bash
+cd .worktrees/llm-general-mcp/engine/GeneralsX
+git fetch /home/fla/projects/personal/generals-dx8wasm/engine/GeneralsX \
+    'refs/heads/wasm-build:refs/remotes/local-main/wasm-build'
+git fetch /home/fla/projects/personal/generals-dx8wasm/engine/GeneralsX f8946d8b5...
+git checkout -B wasm-build f8946d8b5...
+```
+Result: worktree submodule now at `f8946d8b5` on `wasm-build`; parent submodule
+status is clean.
+**Consequence for later:** the engine submodule (both here and in main) is **ahead
+of the pushed fork**. Any push of engine work must go to `fadi-labib/GeneralsX`
+`wasm-build`, and the local-only base commits must be pushed too (or the fork will
+still be missing history). Flagged for the finish/merge step; not blocking local dev.
+
+**F5 — No quick baseline test suite; the game is a heavy wasm build.**
+`generals-dx8wasm` has no root `package.json` and no fast unit-test target — the
+"baseline" is a full Emscripten game build (minutes) plus a headless boot. Per the
+using-git-worktrees skill I did **not** run a redundant full build now; `main` is
+known-good (it builds and runs per recent commits `aa3198e`, etc.). The first real
+build happens in Phase 0 Task 0.1, which is also the first gate.
+
+### State at end of Phase −1
+- Worktree: `generals-dx8wasm/.worktrees/llm-general-mcp` on `llm-general-mcp`.
+- Submodule `engine/GeneralsX`: `wasm-build` @ `f8946d8b5` (matches recorded pointer).
+- Spec + plan present. Ready to start Phase 0 (the runtime knob-mutation spike).
+
+---
+
+### More findings (build environment)
+
+**F6 — The game is a ~3 GB from-scratch Emscripten build; none exists in the worktree.**
+Build command is `scripts/build-engine.sh <target>` (sources `~/emsdk/emsdk_env.sh`;
+`emcc` is not on PATH by default). Output lands at **parent-repo** `build/wasm-engine`
+(Debug) — the main checkout's is **2.9 GB** (plus a 641 MB `build/wasm-engine-rel`).
+The worktree has **no** `build/` dir, so the first engine build here is **from
+scratch** — a long (tens of minutes to hours) compile of the full Generals ZH engine,
+and ~3 GB of disk. Every engine task after the first is incremental (fast), but the
+first build is the dominant cost of Phase 0.
+
+**F7 — Submodule commit flow for engine work (execution rule).**
+Because `engine/GeneralsX` is a submodule (F3), each engine task commits **inside the
+submodule** on `wasm-build`, then the parent worktree records the pointer bump. The
+plan's per-task "git add engine/... && commit" steps must be executed as this
+two-step flow. Subagents doing engine tasks will be briefed with this rule explicitly.
+
+## Phase 0 — Runtime knob mutation spike — ✅ PROCEED
+
+**Decision (Task 0.2): PROCEED.** The §8 de-risk question — *can a live skirmish-AI
+player's build list + team priorities be mutated at runtime safely?* — is answered
+**YES**. The `apply()`-mutates-`Player`-knobs design stands.
+
+**Evidence (Task 0.1, DONE_WITH_CONCERNS).** Commits: submodule `60eaa4e54`
+(`engine/GeneralsX` @ `wasm-build`), parent `c51e668`. From a clean (non-`-stress`)
+real-GPU headless skirmish on *Alpine Assault*, captured verbatim:
+```
+[SPIKE] build list old head=ChinaCommandCenter
+[SPIKE] build list reordered; new head=ChinaWarFactory
+[SPIKE] bumped 116 team priorities
+```
+Player 3 (skirmish-AI China, 18-entry build list) reordered head→`ChinaWarFactory`;
+116 team prototypes `m_productionPriority += 5`. Game ran ~150 s at 36 FPS, **no
+crash / no CRC fault**; a post-fire monitor confirms the mutation **persists** (head
+stays `ChinaWarFactory`, no revert).
+
+### Concerns carried forward (do not lose these)
+
+**C1 — Headless logic-clock slowdown blocks "AI visibly acts" confirmation.**
+Step 6 was INCONCLUSIVE: after 300 s wall-clock the sim reached only ~frame 601, so
+the AI had ~10 s of sim time — not enough to construct the reordered building
+(`headObjId` stayed 0). This is the **pre-existing** wasm logic slowdown (project
+memory: HUD/slowdown work), **not** a rejected mutation.
+→ **Plan impact:** Phase 3 and Phase 8 acceptance criteria must assert what's
+observable headless — mutation **persistence**, tool **round-trip**, and state
+**deltas over available frames** — NOT "the AI wins the match." Softening Phase 8's
+"win/army-advantage threshold" accordingly. Full-behavior verification needs a
+faster-logic context (addressing the slowdown is out of scope for this feature).
+
+**C2 — Worktree build requires a `.worktrees/dx8wasm` symlink (F8).**
+`build-engine.sh` passes `-DDX8WASM_DIR="$PWD/../dx8wasm"`, which from the worktree
+resolves to `.worktrees/dx8wasm`. Fixed by `ln -s /home/fla/projects/personal/dx8wasm
+.worktrees/dx8wasm` (outside the git worktree, uncommitted, persistent). **Every
+engine build in this worktree depends on this symlink.** Recreate it if lost.
+
+**C3 — `serve-game.mjs` silently drops non-error stderr.** Its `printErr` filter only
+forwards lines matching `/error|fatal|fail|warn|exception|abort/i`; the spike added
+`|SPIKE`. When the real bridge lands (WS-based, not stderr), Task 3.5 should decide
+whether to revert the `|SPIKE` filter addition.
+
+### Deviations (spike code — all TEMPORARY, deleted in Task 3.5)
+Fire-once latch `getFrame() >= 300` (robust vs multi-frame rAF catch-up);
+`findAIPlayer()` prefers a skirmish-AI with a **non-empty** build list (the brief's
+"first skirmish-AI" hit an empty-list slot → silent no-op); a Step-6 monitor block.
+
+### Review note
+The spike is throwaway code (removed in Task 3.5); its only shipping change is the
+1-line `serve-game.mjs` filter. Rather than dispatch a code-quality reviewer on
+soon-deleted code, the controller verified the de-risk **evidence** directly (quoted
+`[SPIKE]` lines + persistence monitor). Full subagent task-reviews resume for Phase 1
+(shipping code).
+
+---
+
+## Phase 1 — Control bridge: observe() — ✅ COMPLETE
+
+**Task 1.1** (bridge skeleton + region derivation): review **Approved**. Commits
+submodule `b7c9c05c8`, parent `1b486914e`. `[BRIDGE] 258 regions derived` on Alpine
+Assault; init moved to `GameLogic.cpp` after `loadMap` (correct — `startGame` only
+flips a flag). Minors: cosmetic include order; `m_regionsBuilt` used in 1.2; singleton
+not freed (matches `The*` idiom).
+
+**Task 1.2** (`observe()` fog-limited JSON): review **Approved**. Commits submodule
+`6c1bdf362`, parent `60757b5`. Fog gating independently verified correct + defensive
+(equality-checks `CLEAR`/`PARTIAL_CLEAR`, avoids an edge-case the engine's own radar
+idiom has). Controller re-ran the headless test GREEN: real frame-90 observation, enemy
+China `visible_objects:0` (unscouted base absent). Test asserts the fog invariant
+structurally (`visible_objects == listed count`), not by eyeballing.
+
+### Plan reconciliation — RESOLVE BEFORE PHASE 5 (controller decisions, user may veto)
+Two Important review findings are **spec/plan** issues, not code defects (Task 1.2 did
+exactly what its brief said). Decisions made to keep the autonomous run moving:
+
+- **R1 — `enemy` shape: ADOPT `players[]` (array).** observe() emits
+  `enemy.players[{player,faction,last_seen,visible_objects,threats_near_me}]` instead of
+  §4's single `enemy` object. Decision: **keep the array** — it's the multi-opponent /
+  agent-vs-agent shape §2 already anticipates; v1 (single built-in AI opponent) just uses
+  `players[0]`. Action at Phase 5: `get_game_state` (Appendix A.1) exposes the array
+  as-is; update spec §4 to the array shape when building the tool contract.
+- **R2 — semantic map + region noise: DEFER to Phase 5 tool layer.** observe() ships a
+  flat `map.regions:[…258 names]` (brief Step 2 authorized this), NOT §4's semantic keys
+  (`my_base`/`enemy_bases`/`supply_points`/`tech_buildings`/`chokepoints`). The flat list
+  also includes non-region noise (`CombatZone`, `Railroad277Tunnel`, path waypoints) —
+  poor LLM vocabulary. Decision: v1 does **not** ship the semantic classification;
+  instead, when Phase 5 builds the `Region` enum for the `attack`/`scout` tools, it will
+  **curate** the region list (drop path-only/railroad/internal-trigger noise; keep player
+  starts, named areas, supply/tech points) and the agent reasons over curated raw names.
+  Full semantic labeling (which region *is* my_base) is a v2 enhancement. Action at
+  Phase 5: add region-curation to the tool-surface task; amend §4/Appendix A accordingly.
+
+Minors (for final review): `under_attack` hardcoded `false` and `speed` hardcoded `1.0`
+are stubs — `speed` gets wired in Phase 4 (slow-mo); `under_attack` computation deferred
+(add a `// TODO` or compute from recent damage in a later task).
+
+---
+
+## Phase 2 — WS transport — ✅ COMPLETE
+
+End-to-end control channel: Node `control.send({op,args})` → browser `gxControl` →
+wasm `ControlBridge::tick()` (render-loop, MAIN_THREAD_EM_ASM poll/deliver) →
+`observe`/`apply` → reply. `observe` round-trips returning a valid §4 observation.
+
+- **2.1** browser `gxControl` singleton + wire envelope `{id,op,args}`/`{id,result}`
+  (par `334b2ef`, controller review Approved). Minor: `poll()` drops oversized
+  requests (v1-harmless, 8192 buf).
+- **2.2** Node `attachControlChannel` (RFC6455 helpers copied from `local-broker`,
+  id-matched `send()` + 10s timeout) (par `04150b7`). **Review caught an IMPORTANT
+  integration bug:** the MQTT broker's `upgrade` handler `destroy()`ed non-`/mqtt`
+  sockets, killing `/control` — fixed (`6201c8b`) so it ignores foreign paths, with
+  a coexistence test.
+- **2.3** engine `tick()` drains the WS + answers `observe` (sub `121e24785`, par
+  `efd4f8b`, review Approved; consolidated the tick call to the render loop, removed
+  a double-tick hazard). **Review caught an IMPORTANT latent parser bug** (envelope
+  emitted `args` before `id`; a nested `id`/`op` could shadow the top-level) — fixed
+  by emitting id-first (`bfe3d01`).
+
+## Phase 3 — apply() write-ops — ✅ COMPLETE
+
+All four v1 write-ops implemented in `ControlBridge::apply()` with a depth/scope-aware
+hand-rolled JSON reader; each round-trips over the WS with a headless wire test.
+
+- **3.1 `set_build_priorities`** (sub `12da0538b`+`b0c0d0218`, par `36e2495`+`74754ab`,
+  review Approved). Reorders the `Player`'s `BuildListInfo` on a `duplicate()`
+  (memory-safety verified vs real source: deep copy, only prior head freed).
+  `applied_order` read back from the mutated list. **Important fixed:** `matched==0`
+  now returns `accepted:false` (was silent success).
+- **3.2 `set_team_priorities`** (sub `4d84eba41`, par `d93107b`, review Approved).
+  Matches unit→`TeamTemplateInfo::m_unitsInfo[]`, mutates `mutable m_productionPriority`;
+  `hasProductionTeams()` selector; coverage on empty + no-match.
+- **3.3 `attack`** (sub `cdd263d38`+`2db298a0a`, par `b10391f`+`f0ffe4b`, review
+  Approved). **Fog WARNS, never blocks** (verified: shroud check runs after issuance,
+  only appends `warning`). Issues per-unit `aiAttackMoveToPosition(...)`;
+  weapon-bearing combat units only. **Important fixed:** `CMD_FROM_AI`→`CMD_FROM_PLAYER`
+  (human-mirror: map-clip + forbid-gate).
+- **3.4 `scout`** (sub `843e239`, par `26e15b7`, controller review Approved). Moves
+  one mobile unit via `aiMoveToPosition(..., CMD_FROM_PLAYER)`. See **C4** below.
+- **3.5** Phase-0 spike removed (sub `cd7a89dec`, par `b33f0c0`); build + observe GREEN.
+
+### New concern
+**C4 — scout/attack must command the OBSERVER's own units (Phase 4, load-bearing).**
+Fog is per-player, so a scout only clears the bridge player's fog if it moves the bridge
+player's OWN unit. With `m_bridgePlayerIndex` still -1 (unset until Phase 4), the
+fallback ("first player owning a mobile unit") picked a neutral civilian (`CarLuxury02`)
+— functionally useless. Phase 4 must bind `m_bridgePlayerIndex` to the bridge-controlled
+AI slot AND likely drop the cross-player fallback for attack/scout. Not a 3.4 defect
+(mirrors the accepted 3.1/3.2 fallback); a tracked dependency.
+
+## Phase 4 — slow-mo + bridge-player bootstrap — ✅ COMPLETE
+- **4.1** opt-in `-slowmo` via `FramePacer` logic-timescale (sub `9845a8d66`, par `7d3d09b`), default OFF.
+- **4.2** bound `m_bridgePlayerIndex` to the knob-having China skirmish AI; `observe()` + all 4 ops **authoritative** on it (fixes **C4** — attack committed the bridge player's own 10 units). (sub `c7eaa3672`, par `300b089`)
+- **4.3** flipped the idle human slot to a fighting `AISkirmishPlayer`; deterministic faction-side binding (`m_wasmBridgeSide`) so the bridge steers China (idx 3) not the opponent (idx 2). **Match topology: bridge China AI (LLM-steered) vs America AI (autonomous).** (sub `77216afa5`, par `b12cbe6`)
+
+## Phase 5–8 — MCP server, modes, telemetry, E2E — ✅ (rogue-lane, verified via final review)
+Committed outside the per-task loop by an autonomous agent during the session-limit window; **all verified in the final whole-branch review** (MERGE-READY):
+- **5.1–5.4** `tools/mcp-general/`: `package.json` + `@modelcontextprotocol/sdk` (`720ff29`); `tools.mjs` — 6 v1 tools, Appendix-A schemas (`d23e1c1`); `mcp-server.mjs` forwards `{op,args}` to `control.send`, `wait` handled client-side (`10a311b`); `tools/list` conformance (`419989b`).
+- **6.1** AI-autonomous mode — `AGENT.md` MCP-client config + `prompts/general-system.md` (`b690764`).
+- **6.2 core** human-via-chat NL translator (`nl-translator.mjs`, injectable Anthropic client, shared dispatch, mock-tested) (`5b2b904`).
+- **7** file-based OpenTelemetry — `telemetry.mjs` (NDJSON file exporter, span per tool call) + `otel-collector.yaml` (`fb6fa0c`).
+- **8.1** scripted-agent E2E — full MCP→`/control`→game round-trip, headless GREEN (`932112b`).
+
+## Final whole-branch review — ✅ MERGE-READY
+No blocking issues. Verified end-to-end: all 6 tool→op mappings match the engine dispatch; all schema arg names match what the engine parses (`target_region`/`region`/`order`/`teams`); R1 (`enemy.players[]`) handled; hygiene clean (SPDX ×22, correct author, zero AI co-author, no secrets, no live-key in the server path, clean stdio). The full chain lines up: MCP `tools/call` → `control.send` → id-first WS envelope → `gxControl` → `ControlBridge::tick()` → `observe`/`apply` → reply.
+
+## v1 status — what works / what's deferred
+**Works (demo-ready):** an MCP client (Claude) connects, discovers the 6 tools, `observe`s the fog-limited state, and drives production (`set_build_priorities`/`set_team_priorities`) + movement (`attack` fog-warns-not-blocks / `scout`) over the wire against a fighting AI opponent; every call traced to a file (OTel); optional slow-mo; scripted E2E green.
+
+**Deferred (documented, non-blocking for v1):**
+- **6.2 chat UI** (`web-mp/chat.js` + `/chat` endpoint) — needs a live `ANTHROPIC_API_KEY` + running game to verify; left as designed wiring (translator core done + mock-tested).
+- **R2 semantic map** (`my_base`/`enemy_bases`/curated region enum) — v2; v1 exposes raw `map.regions` (~250 names incl. noise) and the tool descriptions/prompt point the agent there.
+
+**Minor follow-ups (from reviews):** scout may pick a civilian mobile unit; telemetry NDJSON writes to the MCP client's cwd (opt-out `OTEL_DISABLE`); enum-mapped unit path untested (only substring fallback); the `attack` `commit` field is parsed but not acted on (prompt no longer coaches it).
