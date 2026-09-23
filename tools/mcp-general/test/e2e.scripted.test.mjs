@@ -25,6 +25,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { bridgeExtra } from './lib/bridge-extra.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '..', '..', '..');
@@ -44,7 +45,7 @@ process.env.MAP = MAP;
 // The engine bridge is opt-in: default to -control (bridge only, human in slot 0, real
 // time) so this E2E runs against any engine build. EXTRA=-bridge from the caller's env
 // runs it against the full Phase 4 setup instead (bridge-player slot, opponent, slow-mo).
-process.env.EXTRA = process.env.EXTRA || '-control';
+process.env.EXTRA = bridgeExtra();
 
 // 1) Boot game server + control channel in-process, build the MCP server on it,
 //    and connect an in-process MCP client to it.

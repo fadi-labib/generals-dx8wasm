@@ -29,6 +29,7 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
+import { bridgeExtra } from './lib/bridge-extra.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '..', '..', '..');
@@ -50,7 +51,7 @@ process.env.PORT = String(PORT);
 process.env.MAP = MAP;
 // -bridge: bind the bridge player to the knob-having skirmish AI (+ slow-mo).
 // -stress: Brutal AI + big cash so the AI's base/army come up fast headless.
-process.env.EXTRA = process.env.EXTRA || '-bridge -stress';
+process.env.EXTRA = bridgeExtra('-bridge -stress');
 const { control } = await import(pathToFileURL(join(repo, 'scripts', 'serve-game.mjs')).href);
 
 // ── Headless Chrome + CDP (mirrors scout.wire.test.mjs) ──────────────────────

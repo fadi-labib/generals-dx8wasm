@@ -11,8 +11,8 @@
 //                      (a static host has no relay of its own).
 //   coiServiceWorker - true: register coi-serviceworker.js first, so pthreads/SharedArrayBuffer
 //                      work on static hosts that can't send COOP/COEP headers.
-//   logTags          - extra engine stderr tags (e.g. ['BRIDGE']) forwarded to the console
-//                      alongside errors/warnings. Dev server only; empty by default.
+//   logTags          - engine stderr tags (e.g. ['BRIDGE']) whose literal "[TAG]" lines are
+//                      forwarded to the console alongside errors/warnings. Dev server only.
 //   controlChannel   - true: load the LLM-general control client (control.js, window.gxControl)
 //                      before the engine. Dev server only; the static export never drives a bot.
 // Asset-bundle prefetch: halves the peak memory of the download.
@@ -129,7 +129,9 @@ export function gameHtml(opts = {}) {
   const mapArg = JSON.stringify(argList);
   if (!logTags.every((t) => /^[A-Za-z0-9_-]+$/.test(t)))
     throw new Error(`logTags must be plain words, got ${JSON.stringify(logTags)}`);
-  const stderrFilter = ['error', 'fatal', 'fail', 'warn', 'exception', 'abort', ...logTags].join('|');
+  // Tags match only as a literal, case-sensitive "[TAG]", never as a substring: 'BRIDGE' under
+  // the error filter's /i would promote every engine line that mentions a map bridge.
+  const tagTest = logTags.length ? ` || /\\[(${logTags.join('|')})\\]/.test(t)` : '';
 
   // LLM General control channel: define window.gxControl on the main thread before the engine,
   // so the bridge's MAIN_THREAD_EM_ASM(gxControl.poll/deliver) resolve.
@@ -509,7 +511,7 @@ window.gxContextLost = function(){
 // F12 opens. Keep only real errors/warnings on the console; drop the routine spam.
 var Module={canvas:document.getElementById('canvas'), arguments:${mapArg},
   print:function(t){},
-  printErr:function(t){ if(/${stderrFilter}/i.test(t)) console.error(t); }};
+  printErr:function(t){ if(/error|fatal|fail|warn|exception|abort/i.test(t)${tagTest}) console.error(t); }};
 </script>
 <!-- MP transport bridge: define window.gxNet on the main thread before the engine,
      so WebUDP.cpp's MAIN_THREAD_EM_ASM(gxNet.bind/send/recv) resolve during LAN play. -->

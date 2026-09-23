@@ -37,8 +37,10 @@
       const s = this._inbox.shift();
       const bytes = new TextEncoder().encode(s);
       if (bytes.length > bufLen) {
-        let id = null;
-        try { id = JSON.parse(s).id; } catch (_) {}
+        // Same id rule as the engine's reader (first "id", top level first on the wire);
+        // a regex, so even a request that is not valid JSON gets its reply matched.
+        const m = /"id"\s*:\s*(-?\d+)/.exec(s);
+        const id = m ? Number(m[1]) : null;
         this._reply(JSON.stringify({ id, result: { accepted: false,
           reason: `request too large (${bytes.length} bytes, limit ${bufLen})` } }));
         return 0;

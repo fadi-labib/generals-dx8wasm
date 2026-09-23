@@ -23,6 +23,7 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
+import { bridgeExtra } from './lib/bridge-extra.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '..', '..', '..');
@@ -52,8 +53,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 process.env.PORT = String(PORT);
 process.env.MAP = MAP;
-// -control creates the engine's ControlBridge (off by default) without the rest of -bridge.
-process.env.EXTRA = process.env.EXTRA || '-control';
+process.env.EXTRA = bridgeExtra();   // the engine bridge is opt-in
 const { control } = await import(pathToFileURL(join(repo, 'scripts', 'serve-game.mjs')).href);
 
 // ── Headless Chrome + CDP (mirrors set-build-list.wire.test.mjs) ────────────

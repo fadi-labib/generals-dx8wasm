@@ -822,7 +822,10 @@ The pre-merge review of `llm-general-mcp` (`tools/mcp-general/`, `web-mp/control
 `ControlBridge.cpp`) found ten issues. Five were fixed before the merge: the bridge is now opt-in
 (`-control`, implied by `-bridge`) instead of ticking in every game, its player binding resets per
 map load, an oversized request gets an error reply instead of vanishing, in-flight requests fail
-at once when the tab disconnects, and unclaimed WebSocket upgrades are closed. Open:
+at once when the tab disconnects, and unclaimed WebSocket upgrades are closed. A second review
+of the result fixed nine more (a throwing op now gets a reply and no longer costs the frame, the
+dev page loads `control.js` only under `-control`/`-bridge`, `[BRIDGE]` log forwarding matches the
+literal tag, the standalone broker closes stray upgrades again). Open:
 
 - **One tab owns the channel.** `control-channel.mjs` keeps a single `socket`; a second tab (local
   LAN testing loads `control.js` in every tab) silently takes over, and closing it leaves the first
@@ -838,6 +841,23 @@ at once when the tab disconnects, and unclaimed WebSocket upgrades are closed. O
 - **`observe` before the bridge binds reads player 0** (the neutral player) and returns its cash,
   structures and fog as if they were the bridge player's. Reply `{"ready":false}` until
   `m_bridgePlayerIndex >= 0`; the wire tests that observe early will need to wait for the bind.
+- **`-bridge` designates China for the whole session.** `m_wasmBridgeSide` is set by the `-file`
+  bootstrap and never cleared, so after that match a menu-started game without a China AI never
+  binds. Harmless while `-bridge` sessions are one match long; clear it when a match ends if not.
+- **The bridge AI plays Easy against a Medium opponent** by default (`aiState` vs `oppState` in the
+  `-file` bootstrap). Deliberate in the original commit (strategy comes from the LLM, not the AI
+  level), but it is also the bridge player's economy: worth an explicit choice before measuring win
+  rates.
+
+## HEAP. `-file … -stress` aborts at logic frame ~315: heap address zero overwritten ❌ (found 2026-09-23)
+
+A 180 s headless soak (`MAP='Maps\Alpine Assault.map' EXTRA=-stress`, Debug build, real GPU) aborts
+with `Runtime error: The application has corrupted its heap memory area (address zero)!` at logic
+frame 315, followed by `RuntimeError: unreachable` on the game pthread. **Present on `main`**
+(engine `0144e4df8`), identical frame, so not the LLM-general branch; also reproduces there with and
+without `-control`. Something writes through a null pointer during the Brutal-AI build-up. The short
+wire tests never reach frame 315, which is why nothing caught it. Next: a `SAFE_HEAP=1` build to name
+the write, and a soak without `-stress` to see whether the stress spawn or Brutal AI is required.
 
 ## 1. Untested — real code exists, never confirmed in a live tab ⚠️
 

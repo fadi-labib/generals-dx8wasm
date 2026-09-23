@@ -52,10 +52,12 @@ const argList = process.env.MAP ? ['-file', process.env.MAP, ...extraArgs] : ext
 // Page HTML comes from the shared module (web/game-html.mjs) so the dev server and the
 // static-host export (scripts/build-static.mjs) never drift. Dev server: MP scripts under
 // /mp/, its own on-origin MQTT relay, no COI service worker (it sends COOP/COEP itself).
-// logTags lets the engine's [BRIDGE] lines through the stderr filter for
-// headless capture; controlChannel loads web-mp/control.js for the LLM-general bridge.
+// With -control or -bridge in EXTRA the engine runs the LLM-general bridge: load its control
+// client (web-mp/control.js) and let its [BRIDGE] lines through the stderr filter. A plain launch
+// gets neither, so a normal tab never opens a /control socket to a bridge that does not exist.
+const bridgeOn = argList.includes('-control') || argList.includes('-bridge');
 const html = gameHtml({ arguments: argList, mpPrefix: '/mp/', localBroker: true, coiServiceWorker: false,
-  logTags: ['BRIDGE'], controlChannel: true });
+  logTags: bridgeOn ? ['BRIDGE'] : [], controlChannel: bridgeOn });
 
 const server = createServer((q, s) => {
   const p = decodeURIComponent(q.url.split('?')[0]);
@@ -121,14 +123,15 @@ const server = createServer((q, s) => {
   createReadStream(f).pipe(s);
 });
 // Private MQTT-over-WebSocket signaling relay on this same server (ws://host/mqtt).
-attachLocalBroker(server, { path: '/mqtt', log: (m) => console.log('[broker]', m) });
+const MQTT_PATH = '/mqtt', CONTROL_PATH = '/control';
+attachLocalBroker(server, { path: MQTT_PATH, shared: true, log: (m) => console.log('[broker]', m) });
 // LLM General control channel (ws://host/control): the game tab connects as the
 // WS client (web-mp/control.js); this holds the server side so the Phase 5 MCP
 // server can drive the game via control.send({op, args}).
-export const control = attachControlChannel(server, { path: '/control' });
+export const control = attachControlChannel(server, { path: CONTROL_PATH });
 // Each upgrade handler above ignores paths that are not its own so the others can claim
 // them; this one closes whatever nobody claims, so a stray upgrade cannot hold a socket open.
-const UPGRADE_PATHS = new Set(['/mqtt', '/control']);
+const UPGRADE_PATHS = new Set([MQTT_PATH, CONTROL_PATH]);
 server.on('upgrade', (req, sock) => {
   if (!UPGRADE_PATHS.has((req.url || '').split('?')[0])) sock.destroy();
 });

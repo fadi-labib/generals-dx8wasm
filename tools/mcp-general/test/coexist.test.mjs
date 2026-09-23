@@ -20,7 +20,7 @@ async function main() {
   const port = server.address().port;
 
   // Both handlers attached to the SAME server, as serve-game.mjs does.
-  attachLocalBroker(server, { path: '/mqtt' });
+  attachLocalBroker(server, { path: '/mqtt', shared: true });
   const control = attachControlChannel(server, { path: '/control' });
 
   const ws = new WebSocket(`ws://127.0.0.1:${port}/control`);
