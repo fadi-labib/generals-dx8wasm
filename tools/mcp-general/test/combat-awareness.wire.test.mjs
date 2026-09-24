@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// When the bridge player loses something, observe must have said under_attack:true around it,
+// and the loss must show up in losses/losses_since_last_observe. Hard AI, real time, no -stress
+// (OPEN-ITEMS §HEAP). Long: up to ~12 minutes.
+import assert from 'node:assert/strict';
+import { bootGame } from './lib/game-harness.mjs';
+
+const g = await bootGame({ extra: '-bridge -aidifficulty hard -slowmofps 30', port: 8142 });
+let failure;
+try {
+  const first = await g.send({ op: 'observe', args: {} });
+  assert.equal(first.ready, true);
+  for (const k of ['units_lost', 'buildings_lost', 'units_destroyed', 'buildings_destroyed', 'units_built', 'buildings_built'])
+    assert.equal(typeof first.losses[k], 'number', `losses.${k} missing`);
+  assert.equal(typeof first.self.under_attack, 'boolean');
+
+  // Baseline rule: the first observe after a bind reports deltas equal to the cumulative
+  // values, so deltaSum must start from the first reply's own delta, not zero.
+  let sawAttack = false, sawLoss = false, lossWhileAttacked = false;
+  let deltaSum = first.losses_since_last_observe.units_lost + first.losses_since_last_observe.buildings_lost;
+  const end = Date.now() + 12 * 60 * 1000;
+  while (Date.now() < end && !(sawLoss && lossWhileAttacked)) {
+    await new Promise((r) => setTimeout(r, 3000));
+    const o = await g.send({ op: 'observe', args: {} });
+    const d = o.losses_since_last_observe;
+    deltaSum += d.units_lost + d.buildings_lost;
+    if (o.self.under_attack) sawAttack = true;
+    if (d.units_lost + d.buildings_lost > 0) {
+      sawLoss = true;
+      if (o.self.under_attack) lossWhileAttacked = true;
+      assert.ok(o.self.attacked_by.length > 0, 'a loss with no attacker recorded');
+      assert.ok(o.self.last_attacked_seconds_ago !== null && o.self.last_attacked_seconds_ago <= 10);
+    }
+  }
+  assert.ok(sawLoss, 'the hard AI never killed anything of ours in 12 minutes — cannot test');
+  assert.ok(sawAttack && lossWhileAttacked, 'lost units/buildings while under_attack never said true');
+  const last = await g.send({ op: 'observe', args: {} });
+  assert.equal(last.losses.units_lost + last.losses.buildings_lost, deltaSum + last.losses_since_last_observe.units_lost + last.losses_since_last_observe.buildings_lost,
+    'the deltas do not add up to the cumulative counters');
+  console.log('ok — under_attack, attacked_by and losses track a real attack');
+} catch (e) { failure = e; } finally { await g.close(); }
+if (failure) { console.error(failure.message); process.exit(1); }
+process.exit(0);
