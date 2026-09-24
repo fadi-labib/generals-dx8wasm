@@ -124,12 +124,16 @@ level the field; see [§13](#13-known-limitations-and-open-items).
 
 ## 4. Quick start: play a match with Claude
 
+> **Just want to play?** [`PLAY-WITH-AN-LLM.md`](PLAY-WITH-AN-LLM.md) has the exact commands, in
+> order, for Claude Code and for any other MCP client. This section is the reference behind it.
+
 ### Prerequisites
 
 1. A built engine at `build/wasm-engine/GeneralsMD/` — `bash scripts/build-engine.sh z_generals`
    (Debug) or `BUILD_TYPE=Release bash scripts/build-engine.sh z_generals`, then point at it with
    `GX_BUILD_DIR=build/wasm-engine-release`.
-2. Packed assets: `bash scripts/pack-assets.sh` (your own retail data; never committed).
+2. Packed assets: `GENERALS_DATA=/path/to/GeneralsZH IN_GAME=1 bash scripts/pack-assets.sh` (your
+   own retail data; never committed). `IN_GAME=1` is required — without it only the menu loads.
 3. `cd tools/mcp-general && npm ci` — installs the MCP SDK, the OpenTelemetry SDK and (for chat
    mode only) the Anthropic SDK.
 4. Chrome or any Chromium. Firefox and Safari do not run the game (see the BYO capability check).
@@ -139,10 +143,11 @@ level the field; see [§13](#13-known-limitations-and-open-items).
 The server **is** the game server: starting it starts `serve-game.mjs` in the same process, with
 the map, port and flags taken from `env`. Use an absolute path.
 
-Claude Code:
+Claude Code (`-s user` registers it for every directory; the default scope is only the
+directory you run the command in):
 
 ```bash
-claude mcp add generals \
+claude mcp add generals -s user \
   --env PORT=8100 --env 'MAP=Maps\Alpine Assault.map' --env EXTRA=-bridge \
   -- node /ABSOLUTE/PATH/generals-dx8wasm/tools/mcp-general/mcp-server.mjs
 ```

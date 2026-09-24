@@ -44,7 +44,8 @@ Verified either in a live tab or by a real-GPU headless capture:
 - **Authentic mouse cursors** and smooth text
 - **Touch controls** — tap, hold-for-right-click, pinch-zoom, two-finger scroll
 - **LLM General** (opt-in, `-bridge`) — a language model commands the skirmish AI over MCP;
-  off by default and invisible to a normal game ([`docs/LLM-GENERAL.md`](docs/LLM-GENERAL.md))
+  off by default and invisible to a normal game ([how to play](docs/PLAY-WITH-AN-LLM.md),
+  [reference](docs/LLM-GENERAL.md))
 
 Gaps and unverified areas are tracked in [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md), and the tests
 that need a human are in [`docs/MANUAL-TESTS.md`](docs/MANUAL-TESTS.md). The short version:
@@ -462,6 +463,7 @@ is merely **untested**, not impossible. Why it stays this way — and what a fix
 | [`docs/MANUAL-TESTS.md`](docs/MANUAL-TESTS.md) | The tests that need a human — phone, eyes, ears, a second player |
 | [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) | Hosting, bring-your-own-assets, the skirmish-only build |
 | [`docs/MULTIPLAYER.md`](docs/MULTIPLAYER.md) | The WebRTC transport and lobby |
+| [`docs/PLAY-WITH-AN-LLM.md`](docs/PLAY-WITH-AN-LLM.md) | Step by step: play or watch a match commanded by an LLM (any MCP client) |
 | [`docs/LLM-GENERAL.md`](docs/LLM-GENERAL.md) | Letting a language model command the skirmish AI over MCP — opt-in, off by default |
 | [`AGENTS.md`](AGENTS.md) | Repo layout and conventions, for contributors |
 | [`PLAN.md`](PLAN.md) | The original phased plan |

@@ -3,7 +3,8 @@
 
 > The full reference — architecture, engine flags, the wire protocol, what a normal game pays
 > (nothing), testing, security, troubleshooting — is [`docs/LLM-GENERAL.md`](../../docs/LLM-GENERAL.md).
-> This file is the MCP-client quick start.
+> This file is the MCP-client quick start. Exact step-by-step commands to play a match:
+> [`docs/PLAY-WITH-AN-LLM.md`](../../docs/PLAY-WITH-AN-LLM.md).
 
 This directory is a **Model Context Protocol (MCP) server** that exposes the
 in-game control tools of the GeneralsX (wasm) build. Point any MCP client (Claude
@@ -41,7 +42,7 @@ Region names for `attack`/`scout` come from `get_game_state`'s `map.regions`.
 
 ## Prerequisites
 
-1. A built engine at `build/wasm-engine/GeneralsMD/` (`scripts/build-engine.sh z_generals`) and packed assets (`scripts/pack-assets.sh`).
+1. A built engine at `build/wasm-engine/GeneralsMD/` (`scripts/build-engine.sh z_generals`) and packed assets (`GENERALS_DATA=/path/to/GeneralsZH IN_GAME=1 scripts/pack-assets.sh`).
 2. `npm install` in this directory (installs `@modelcontextprotocol/sdk`).
 3. System `google-chrome` (or any Chromium) to run the game tab.
 
@@ -72,7 +73,7 @@ path and pick the map / port via `env`:
 Claude Code CLI equivalent:
 
 ```bash
-claude mcp add generals \
+claude mcp add generals -s user \
   --env PORT=8100 --env 'MAP=Maps\Alpine Assault.map' --env EXTRA=-bridge \
   -- node /ABSOLUTE/PATH/generals-dx8wasm/tools/mcp-general/mcp-server.mjs
 ```
