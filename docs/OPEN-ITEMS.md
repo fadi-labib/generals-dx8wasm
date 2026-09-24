@@ -886,6 +886,64 @@ point); resolve the 21 hunks; full Emscripten rebuild; `ci.sh`, `CI_HEAVY=1`, th
 and the LLM-general wire tests; only then fast-forward `wasm-build`. Budget a session. Cherry-picking
 only the fixes is not cheaper: most sit on top of the `unify` moves.
 
+## CMP. A parallel browser port exists upstream: `feat/wasm-browser-prototype` ⚠️ (compared 2026-09-24)
+
+fbraz3/GeneralsX carries a branch by "Amir" (27 commits, all 2026-08-29/30, 231 files, +31k lines,
+`Co-authored-by: Copilot`) that integrates **meerzulee's GeneralsXWeb** prototype into the GeneralsX
+tree. It is not on their `main`. Its renderer (`d8web`) is not in the branch either: it is pulled
+from `meerzulee/dvijoke` at a pinned commit. Read-only profile taken from the branch, no checkout.
+
+**Same design, arrived at independently** — which is evidence the design is right: keep
+`dx8wrapper.cpp` and swap a static `Direct3DCreate8`; leave lockstep alone and replace only the
+`UDP` class with WebRTC DataChannels between synthetic per-slot IPs; SDL3; Zero Hour; bring-your-own
+retail data verified in the browser, stored in OPFS.
+
+**Where it is ahead of us** (each is a candidate item for us, in this order of value):
+1. **Asset integrity** — SHA-256 per file (incremental, resumable `Range`/`If-Range`, atomic
+   promotion, GC). Ours compares byte sizes only (`web/byo-manifest.js` says so itself). *Weakest
+   thing in our BYO flow; adopt.*
+2. **Compatibility gating** — rooms carry `{engine, protocol, determinism}` derived from the build
+   and bound to the SHA-256 of the exact JS/wasm; mismatched clients are refused before a slot.
+   We let a stale tab join and desync. *Adopt.*
+3. **Signaling + TURN we own** — Cloudflare Worker + Durable Objects, TURN behind HMAC room-scoped
+   admission tokens with per-IP/deployment quotas, release IDs, dry-run deploy, rollback, smoke.
+   Ours defaults to three free public MQTT brokers; TURN is open (§FUTURE). Two symmetric NATs
+   connect there and may not here. *Own the relay first, then TURN.*
+4. **Deterministic-math build check** — CI verifies `SAGE_USE_DETERMINISTIC_MATH=ON` and
+   `-ffp-contract=off`. Our wasm build turns determinism off (M3.2). Only matters if browser↔native
+   play becomes a goal.
+5. **Native↔browser interop** — optional libdatachannel backend lets a desktop client join a
+   browser room.
+6. **Upstreamable shape** — a CMake preset + `cmake/wasm-deps.cmake` + workflows inside GeneralsX.
+   If upstream ever ships an official browser build, that shape merges and ours (integration repo
+   around a submodule) does not. Positioning question, not technical.
+7. Single-threaded, so no COOP/COEP and no COI service worker. ~533 vitest tests on the web side.
+
+**Where we are ahead:**
+- **Renderer**: dx8wasm is ours, clean-room, in its own repo with pixel smokes. Theirs is an
+  external single-author dependency whose caps report no vertex/pixel shaders, 2 texture stages,
+  4096 px cap, no stencil (shadows default OFF), `SetRenderTarget` "pretend success"; terrain is
+  forced multipass and tiled at 128 px to fit. We render the in-game scene proven identical.
+- **Threads**: `PROXY_TO_PTHREAD`; the page stays live during loads. Theirs blocks the main thread
+  on map load (no ASYNCIFY/JSPI) and drains the texture loader synchronously.
+- **Memory**: theirs copies OPFS→MEMFS before `main()` (~1.9 GB in the heap, under the 4 GiB
+  ceiling); their docs say escaping it needs "a worker-hosted synchronous OPFS backend". We built
+  that (on-demand OPFS reads, default; −1133 MiB measured).
+- **Build**: their link is pinned to `-O1` (binaryen `-O3` crashes with wasm exceptions). We ship
+  a Release tree.
+- **Game surface**: campaign, save/load, replays, settings persistence, 147 maps, skirmish-only
+  variant, touch controls, LLM General. Theirs: skirmish/LAN; Bink not handled at all.
+- **Audio**: OpenAL + FFmpeg (music, SFX, voices). Theirs: threadless MiniAudio, per-file
+  in-memory decode.
+- **In-match verification**: 3- and 4-player lockstep asserted headless, real-GPU capture gates,
+  `HARNESS-TRAPS.md`. Theirs: a build-flag check, a transport probe, one manual 30-minute
+  observation; no automated in-match CRC comparison; their docs say real-match validation is pending.
+- **Onboarding**: the 8-step wizard with repair. Theirs: an operator-run manifest script.
+- Their docs contradict each other on whether anything is deployed.
+
+**Pick-up:** items 1–3 above as separate tasks (none needs their code; all are ours to build in
+our stack). Re-check the branch's status against upstream `main` when §UP is done.
+
 ## 1. Untested — real code exists, never confirmed in a live tab ⚠️
 
 These are indistinguishable from "missing" until a human checks. Headless capture cannot verify
