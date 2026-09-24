@@ -109,7 +109,14 @@ claude mcp remove generals -s user
 claude
 ```
 
-Starting the session starts the MCP server, and the MCP server starts the game server.
+Starting the session starts the MCP server, and the MCP server starts the game server. **There
+is no separate command to launch the game:** the page below exists only while a Claude Code
+session with the `generals` server is running, and only in a session started *after* step 2.
+Check with `/mcp` inside Claude Code: `generals` should show as connected.
+
+To look at the game without the LLM first, run `node scripts/serve-game.mjs` from the repo instead
+and open the same URL (the normal game, with its menu). Stop it with Ctrl+C before starting
+`claude`, or the two fight over port 8100.
 
 **2. Open the game** in Chrome:
 
