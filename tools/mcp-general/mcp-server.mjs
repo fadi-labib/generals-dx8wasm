@@ -160,6 +160,22 @@ async function main() {
   const server = createMcpServer({ control, tracer });
   await server.connect(new StdioServerTransport());
   console.error('[mcp-general] MCP server connected over stdio; game control channel ready');
+
+  // An MCP stdio server lives exactly as long as its client. Without this the HTTP server
+  // keeps Node alive after Claude Code closes or forks the session, and the orphan holds the
+  // game port: the next session's server then dies with EADDRINUSE (live match, 2026-09-24).
+  let closing = false;
+  const shutdown = (why) => {
+    if (closing) return;
+    closing = true;
+    console.error(`[mcp-general] ${why}; shutting down`);
+    setTimeout(() => process.exit(0), 1000).unref();   // do not wait on open sockets
+    server.close().catch(() => {}).finally(() => process.exit(0));
+  };
+  process.stdin.on('end', () => shutdown('client closed stdin'));
+  process.stdin.on('close', () => shutdown('client closed stdin'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 // Only run main() when executed directly, not when imported by a test.
