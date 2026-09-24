@@ -388,7 +388,7 @@ flags: zero `[BRIDGE]` lines, no errors.
 
 ```bash
 # once per checkout
-git submodule update --init --recursive
+git submodule update --init engine/GeneralsX   # not --recursive: the engine's nested submodules are unused here
 (cd web-runtime && npm ci && npx playwright install chromium)
 (cd tools/mcp-general && npm ci)
 

@@ -21,25 +21,39 @@ Everywhere below says `-bridge`. For the second mode, replace it with `-control`
 
 ## 1. One-time setup
 
-Skip any step that is already done on your machine.
+**First check whether it is already done** — if both files exist, skip straight to step 2:
+
+```bash
+ls ~/projects/personal/generals-dx8wasm/build/wasm-engine/GeneralsMD/GeneralsXZH.wasm \
+   ~/projects/personal/generals-dx8wasm/build/wasm-engine/GeneralsMD/assets.data
+```
+
+Otherwise:
 
 ```bash
 cd ~/projects/personal/generals-dx8wasm
 
-# the engine submodule
-git submodule update --init --recursive
+# the engine submodule (NOT --recursive: that also clones the engine's own nested
+# submodules -- upstream replay tests and reference repos -- which this project never uses)
+git submodule update --init engine/GeneralsX
 
 # build the engine (Debug; ~2 min incremental, much longer from scratch)
 bash scripts/build-engine.sh z_generals
 
-# pack YOUR retail Zero Hour data into the build (never committed; ~2 GB, a few minutes).
-# GENERALS_DATA = the folder holding INIZH.big, MapsZH.big, ...
-# IN_GAME=1 is required: without it only the menu loads and a match can never start.
-GENERALS_DATA=/path/to/GeneralsZH IN_GAME=1 bash scripts/pack-assets.sh
-
 # the MCP server's dependencies
-cd tools/mcp-general && npm ci && cd ../..
+(cd tools/mcp-general && npm ci)
 ```
+
+Then pack **your** retail Zero Hour data into the build (never committed; ~2 GB, a few
+minutes). Replace the path with the folder on your machine that holds `INIZH.big`,
+`MapsZH.big`, … — `/path/to/GeneralsZH` is a placeholder and will fail as written.
+`IN_GAME=1` is required: without it only the menu loads and a match can never start.
+
+```bash
+GENERALS_DATA="$HOME/GeneralsX/GeneralsZH" IN_GAME=1 bash scripts/pack-assets.sh
+```
+
+(`~/GeneralsX/GeneralsZH` is the script's default location; change it if yours differs.)
 
 Check it worked: both of these files must exist.
 
