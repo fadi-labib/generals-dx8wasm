@@ -19,61 +19,9 @@
 // with a matching id arrives (or rejects after a 10s timeout, or immediately
 // if no browser is currently connected — see the design note below).
 
-import { createHash } from 'node:crypto';
+import { wsAccept, wsFrame, wsParse } from '../../web-mp/ws-frame.mjs';
 
-const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const REPLY_TIMEOUT_MS = 10_000;
-
-// ── WebSocket framing (RFC 6455), server side, no deps ──────────────────────
-// Copied verbatim from web-mp/local-broker.mjs (attachLocalBroker) so both
-// on-origin WS endpoints share the exact same zero-dependency handshake and
-// framing logic.
-
-function wsAccept(key) {
-  return createHash('sha1').update(key + WS_GUID).digest('base64');
-}
-
-// Encode one server->client binary frame (never masked).
-function wsFrame(payload, opcode = 0x2) {
-  const len = payload.length;
-  let header;
-  if (len < 126) {
-    header = Buffer.from([0x80 | opcode, len]);
-  } else if (len < 65536) {
-    header = Buffer.from([0x80 | opcode, 126, (len >> 8) & 0xff, len & 0xff]);
-  } else {
-    header = Buffer.alloc(10);
-    header[0] = 0x80 | opcode; header[1] = 127;
-    // 64-bit length; high 32 bits are 0 for our payload sizes.
-    header.writeUInt32BE(Math.floor(len / 0x100000000), 2);
-    header.writeUInt32BE(len >>> 0, 6);
-  }
-  return Buffer.concat([header, payload]);
-}
-
-// Pull as many complete frames as `buf` holds. Returns { frames, rest }.
-// Each frame: { opcode, payload:Buffer }. Client->server frames are masked.
-function wsParse(buf) {
-  const frames = [];
-  let off = 0;
-  while (off + 2 <= buf.length) {
-    const b0 = buf[off], b1 = buf[off + 1];
-    const opcode = b0 & 0x0f;
-    const masked = (b1 & 0x80) !== 0;
-    let len = b1 & 0x7f;
-    let p = off + 2;
-    if (len === 126) { if (p + 2 > buf.length) break; len = buf.readUInt16BE(p); p += 2; }
-    else if (len === 127) { if (p + 8 > buf.length) break; len = Number(buf.readBigUInt64BE(p)); p += 8; }
-    let mask = null;
-    if (masked) { if (p + 4 > buf.length) break; mask = buf.slice(p, p + 4); p += 4; }
-    if (p + len > buf.length) break;                 // frame not fully arrived
-    let payload = buf.slice(p, p + len);
-    if (masked) { payload = Buffer.from(payload); for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3]; }
-    frames.push({ opcode, payload });
-    off = p + len;
-  }
-  return { frames, rest: buf.slice(off) };
-}
 
 // ── Control channel ──────────────────────────────────────────────────────
 
@@ -101,13 +49,16 @@ export function attachControlChannel(server, opts = {}) {
 
     sock.on('data', (chunk) => {
       wsBuf = Buffer.concat([wsBuf, chunk]);
-      const { frames, rest } = wsParse(wsBuf); wsBuf = rest;
+      let parsed;
+      try { parsed = wsParse(wsBuf); } catch (e) { log(`dropping browser: ${e.message}`); sock.destroy(); return; }
+      const { frames, rest } = parsed; wsBuf = rest;
       for (const f of frames) {
         if (f.opcode === 0x8) { sock.end(); return; }                      // close
         if (f.opcode === 0x9) { sock.write(wsFrame(f.payload, 0xA)); continue; } // ping->pong
         if (f.opcode !== 0x1 && f.opcode !== 0x2) continue;                // want text/binary
         let msg;
         try { msg = JSON.parse(f.payload.toString('utf8')); } catch { continue; }
+        if (!msg || typeof msg !== 'object') continue;   // `null`, a number, a string: not a reply
         const waiter = pending.get(msg.id);
         if (!waiter) continue;                       // unknown/late id: drop
         pending.delete(msg.id);

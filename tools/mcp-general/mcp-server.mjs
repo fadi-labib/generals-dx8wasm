@@ -28,6 +28,7 @@ import {
 import { pathToFileURL } from 'node:url';
 import { trace, context } from '@opentelemetry/api';
 import { TOOLS } from './tools.mjs';
+import { validateArgs } from './validate.mjs';
 
 // Build an MCP server whose tools forward to the given control channel.
 // `control` must expose `send({op, args}) => Promise<result>` (the Task-2.2
@@ -65,13 +66,19 @@ export function createMcpServer({ control, tracer } = {}) {
     if (!tool) {
       return { isError: true, content: [{ type: 'text', text: `unknown tool: ${name}` }] };
     }
+    // Enforce the contract tools/list advertises. The low-level Server does not, and the
+    // engine's parser should never be the first thing to see a malformed request.
+    const problems = validateArgs(tool.inputSchema, args);
+    if (problems.length) {
+      return { isError: true, content: [{ type: 'text', text: `invalid arguments for ${name}: ${problems.join('; ')}` }] };
+    }
     let result;
     try {
       if (tool.name === 'wait') {
         // No bridge op: the sim runs in real-time slow-mo the whole interval;
         // sleep, then report the current frame via a plain observe so the agent
         // can choose to just pass time. (spec A.6)
-        const seconds = Math.max(1, Math.min(30, Number(args.seconds ?? 5)));
+        const seconds = args.seconds ?? 5;   // validated: a number in 1..30
         await new Promise((r) => setTimeout(r, seconds * 1000));
         const obs = await control.send({ op: 'observe', args: {} });
         result = { accepted: true, waited_seconds: seconds, frame: obs ? obs.frame : undefined };
@@ -133,6 +140,13 @@ async function main() {
   // Configure the skirmish via env: MAP=..., EXTRA=-bridge, PORT=... (Phase 4).
   const serveGame = new URL('../../scripts/serve-game.mjs', import.meta.url);
   const { control } = await import(serveGame.href);
+  if (!control) {
+    // serve-game only opens /control when the engine will read it. Failing here beats
+    // a server that connects, then times out every tool call.
+    console.error('[mcp-general] fatal: EXTRA must contain -bridge (or -control); got',
+      JSON.stringify(process.env.EXTRA || ''), '-- see docs/LLM-GENERAL.md');
+    process.exit(2);
+  }
 
   // File-based OpenTelemetry (spec §12): one span per tool call → $OTEL_FILE
   // (default ./mcp-general.otel.ndjson). Set OTEL_DISABLE=1 to turn it off.

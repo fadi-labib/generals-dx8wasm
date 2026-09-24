@@ -14,6 +14,8 @@
 import { appendFileSync } from 'node:fs';
 import { BasicTracerProvider, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
 
+export const hrToNanos = ([sec, nanos]) => sec * 1e9 + nanos;
+
 // Minimal SpanExporter that appends one NDJSON line per finished span.
 export class FileSpanExporter {
   constructor(filePath) {
@@ -25,6 +27,10 @@ export class FileSpanExporter {
       for (const s of spans) {
         const ctx = s.spanContext();
         const parent = s.parentSpanContext?.spanId ?? s.parentSpanId ?? null;
+        // OTel keeps times as HrTime tuples [seconds, nanos]; the field names promise integers
+        // (as OTLP does), so convert. A Number holds unix nanoseconds to ~256 ns precision,
+        // which is far below anything a 1-5 s decision loop can resolve.
+        const start = hrToNanos(s.startTime), end = hrToNanos(s.endTime);
         appendFileSync(
           this.filePath,
           JSON.stringify({
@@ -32,8 +38,9 @@ export class FileSpanExporter {
             traceId: ctx.traceId,
             spanId: ctx.spanId,
             parentSpanId: parent,
-            startTimeUnixNano: s.startTime,
-            endTimeUnixNano: s.endTime,
+            startTimeUnixNano: start,
+            endTimeUnixNano: end,
+            durationMs: (end - start) / 1e6,
             attributes: s.attributes,
             status: s.status,
           }) + '\n',

@@ -126,12 +126,14 @@ const server = createServer((q, s) => {
 const MQTT_PATH = '/mqtt', CONTROL_PATH = '/control';
 attachLocalBroker(server, { path: MQTT_PATH, shared: true, log: (m) => console.log('[broker]', m) });
 // LLM General control channel (ws://host/control): the game tab connects as the
-// WS client (web-mp/control.js); this holds the server side so the Phase 5 MCP
-// server can drive the game via control.send({op, args}).
-export const control = attachControlChannel(server, { path: CONTROL_PATH });
+// WS client (web-mp/control.js); this holds the server side so the MCP server
+// (tools/mcp-general) can drive the game via control.send({op, args}). Only with
+// -control/-bridge in EXTRA: without them the endpoint does not exist, so a plain
+// dev server exposes exactly the one upgrade path (/mqtt) it did before the bridge.
+export const control = bridgeOn ? attachControlChannel(server, { path: CONTROL_PATH }) : null;
 // Each upgrade handler above ignores paths that are not its own so the others can claim
 // them; this one closes whatever nobody claims, so a stray upgrade cannot hold a socket open.
-const UPGRADE_PATHS = new Set([MQTT_PATH, CONTROL_PATH]);
+const UPGRADE_PATHS = new Set(bridgeOn ? [MQTT_PATH, CONTROL_PATH] : [MQTT_PATH]);
 server.on('upgrade', (req, sock) => {
   if (!UPGRADE_PATHS.has((req.url || '').split('?')[0])) sock.destroy();
 });

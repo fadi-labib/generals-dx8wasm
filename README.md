@@ -43,6 +43,8 @@ Verified either in a live tab or by a real-GPU headless capture:
 - **Saved games, replays and settings persist** across reloads (IndexedDB)
 - **Authentic mouse cursors** and smooth text
 - **Touch controls** — tap, hold-for-right-click, pinch-zoom, two-finger scroll
+- **LLM General** (opt-in, `-bridge`) — a language model commands the skirmish AI over MCP;
+  off by default and invisible to a normal game ([`docs/LLM-GENERAL.md`](docs/LLM-GENERAL.md))
 
 Gaps and unverified areas are tracked in [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md), and the tests
 that need a human are in [`docs/MANUAL-TESTS.md`](docs/MANUAL-TESTS.md). The short version:
@@ -257,6 +259,9 @@ bakes them into the page.
 | `-skirmishonly` | The lean variant above |
 | `-stress` | Brutal AI plus huge starting cash — a deterministic repro for performance work |
 | `-xres N` / `-yres N` | Force an internal render resolution |
+| `-control` | Create the LLM-general control bridge so an external model can steer the skirmish AI over `/control`; nothing else changes. See [`docs/LLM-GENERAL.md`](docs/LLM-GENERAL.md) |
+| `-bridge` | `-control` plus slow-mo and an AI-vs-AI `-file` match: the model's AI in slot 1, a fighting AI opponent in slot 0. What the MCP server uses |
+| `-slowmo` | Run logic at 8 fps (~0.25×) while rendering at full rate |
 
 ```bash
 # hard skirmish on a specific map
@@ -457,6 +462,7 @@ is merely **untested**, not impossible. Why it stays this way — and what a fix
 | [`docs/MANUAL-TESTS.md`](docs/MANUAL-TESTS.md) | The tests that need a human — phone, eyes, ears, a second player |
 | [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) | Hosting, bring-your-own-assets, the skirmish-only build |
 | [`docs/MULTIPLAYER.md`](docs/MULTIPLAYER.md) | The WebRTC transport and lobby |
+| [`docs/LLM-GENERAL.md`](docs/LLM-GENERAL.md) | Letting a language model command the skirmish AI over MCP — opt-in, off by default |
 | [`AGENTS.md`](AGENTS.md) | Repo layout and conventions, for contributors |
 | [`PLAN.md`](PLAN.md) | The original phased plan |
 

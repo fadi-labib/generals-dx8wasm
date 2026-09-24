@@ -69,7 +69,11 @@ export const TOOLS = [
     description:
       'Set which unit squads to train and their relative priority (higher = ' +
       'built first). The executor trains the highest-priority affordable team, ' +
-      'replacing losses by priority. Use to compose your army.',
+      'replacing losses by priority. Use to compose your army. The unit names are ' +
+      'ROLES that map to your own faction: ranger = basic infantry, ' +
+      'missile_defender = anti-tank infantry, crusader_tank = main battle tank, ' +
+      'humvee = fast anti-infantry vehicle, tomahawk = artillery, raptor_jet = ' +
+      'strike aircraft (GLA has none). Read active_teams back to see what took.',
     inputSchema: {
       type: 'object',
       properties: {

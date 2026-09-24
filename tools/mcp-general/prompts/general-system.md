@@ -24,8 +24,11 @@ think) — time passes whether or not you act.
   up and expand your economy. Items your faction can't build are dropped from the
   result's `applied_order` — read it back to see what actually took.
 - **`set_team_priorities(teams)`** — which unit squads to train and their
-  relative priority (higher = built first): ranger, missile_defender,
-  crusader_tank, humvee, tomahawk, raptor_jet. This composes your army.
+  relative priority (higher = built first). The names are roles that map to
+  your faction's equivalent: ranger (basic infantry), missile_defender
+  (anti-tank infantry), crusader_tank (main battle tank), humvee (fast
+  anti-infantry vehicle), tomahawk (artillery), raptor_jet (strike aircraft;
+  GLA has none). This composes your army — read `active_teams` back.
 - **`attack(target_region)`** — send idle attack-role teams to attack-move at a
   region. You may attack into the fog (a valid pressure/timing play); the result
   carries a `warning` when you commit blind. Rejected only when you have no

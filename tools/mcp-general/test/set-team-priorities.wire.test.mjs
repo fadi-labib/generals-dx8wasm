@@ -42,11 +42,12 @@ const SEND_MS = Number(process.env.WIRE_SEND_MS || 90000);
 // player selection (ControlBridge.cpp::hasProductionTeams) falls through to
 // the AI side, China. Verified live via a throwaway debug_dump_teams probe
 // (op removed before commit): China's skirmish teams are e.g.
-// "China Big Base Expanders1" -> [ChinaTankBattleMaster, ...]. "BattleMaster"
-// is a raw substring match (unitTemplateMatchesRequest's ciContains fallback,
-// same mechanism build-list uses for raw template names) hitting several of
-// China's real production teams.
-const UNIT = 'BattleMaster';
+// "China Big Base Expanders1" -> [ChinaTankBattleMaster, ...]. The LOGICAL
+// name is used on purpose: kUnitLogicalMap maps crusader_tank to BattleMaster
+// for China, and this is the only test that proves a schema-valid MCP call
+// (the enum allows no raw template names) reaches a real China team. It used
+// to pass "BattleMaster" directly, which hid that the table was USA-only.
+const UNIT = process.env.UNIT || 'crusader_tank';
 const PRIORITY = 9;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

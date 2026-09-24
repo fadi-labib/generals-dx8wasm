@@ -15,64 +15,13 @@
 //
 // attachLocalBroker(httpServer, { path = '/mqtt' }) wires an 'upgrade' handler.
 
-import { createHash } from 'node:crypto';
+import { wsAccept, wsFrame, wsParse } from './ws-frame.mjs';
 
-const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 // GX_BROKER_VERBOSE=1 logs SUBSCRIBE/PUBLISH topics. Off by default because a room key is a
 // shared secret (it is the invite) and this would write it to a log; on, the broker becomes a
 // witness that a rendezvous really went through THIS broker rather than a public fallback,
 // which is what web-runtime/static-broker-test.mjs asserts on.
 const VERBOSE = /^(1|true|yes|on)$/i.test(process.env.GX_BROKER_VERBOSE || '');
-
-// ── WebSocket framing (RFC 6455), server side, no deps ──────────────────────
-
-function wsAccept(key) {
-  return createHash('sha1').update(key + WS_GUID).digest('base64');
-}
-
-// Encode one server->client binary frame (never masked).
-function wsFrame(payload, opcode = 0x2) {
-  const len = payload.length;
-  let header;
-  if (len < 126) {
-    header = Buffer.from([0x80 | opcode, len]);
-  } else if (len < 65536) {
-    header = Buffer.from([0x80 | opcode, 126, (len >> 8) & 0xff, len & 0xff]);
-  } else {
-    header = Buffer.alloc(10);
-    header[0] = 0x80 | opcode; header[1] = 127;
-    // 64-bit length; high 32 bits are 0 for our payload sizes.
-    header.writeUInt32BE(Math.floor(len / 0x100000000), 2);
-    header.writeUInt32BE(len >>> 0, 6);
-  }
-  return Buffer.concat([header, payload]);
-}
-
-// Pull as many complete frames as `buf` holds. Returns { frames, rest }.
-// Each frame: { opcode, payload:Buffer }. Client->server frames are masked.
-function wsParse(buf) {
-  const frames = [];
-  let off = 0;
-  while (off + 2 <= buf.length) {
-    const b0 = buf[off], b1 = buf[off + 1];
-    const opcode = b0 & 0x0f;
-    const masked = (b1 & 0x80) !== 0;
-    let len = b1 & 0x7f;
-    let p = off + 2;
-    if (len === 126) { if (p + 2 > buf.length) break; len = buf.readUInt16BE(p); p += 2; }
-    else if (len === 127) { if (p + 8 > buf.length) break; len = Number(buf.readBigUInt64BE(p)); p += 8; }
-    let mask = null;
-    if (masked) { if (p + 4 > buf.length) break; mask = buf.slice(p, p + 4); p += 4; }
-    if (p + len > buf.length) break;                 // frame not fully arrived
-    let payload = buf.slice(p, p + len);
-    if (masked) { payload = Buffer.from(payload); for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3]; }
-    frames.push({ opcode, payload });
-    off = p + len;
-  }
-  return { frames, rest: buf.slice(off) };
-}
-
-// ── Minimal MQTT 3.1.1 broker ───────────────────────────────────────────────
 
 function mqttVarLen(buf, pos) {           // returns { value, next } or null if short
   let value = 0, mult = 1, next = pos;
@@ -136,7 +85,9 @@ export function attachLocalBroker(server, opts = {}) {
 
     socket.on('data', (chunk) => {
       wsBuf = Buffer.concat([wsBuf, chunk]);
-      const { frames, rest } = wsParse(wsBuf); wsBuf = rest;
+      let parsed;
+      try { parsed = wsParse(wsBuf); } catch (e) { log(`dropping client: ${e.message}`); socket.destroy(); return; }
+      const { frames, rest } = parsed; wsBuf = rest;
       for (const f of frames) {
         if (f.opcode === 0x8) { socket.end(); return; }              // close
         if (f.opcode === 0x9) { socket.write(wsFrame(f.payload, 0xA)); continue; } // ping->pong

@@ -1,0 +1,514 @@
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+# LLM General — letting a language model command a Zero Hour skirmish
+
+**Status: working, opt-in, machine-verified.** An external model (or a person typing plain
+English) issues high-level orders — what to build, which squads to train, where to attack, where
+to scout — and the game's own skirmish AI executes them: pathing, targeting, base layout, micro.
+The model plays the general; the engine's `AISkirmishPlayer` plays the army.
+
+**Nothing here runs unless you ask for it.** Without the `-control` or `-bridge` engine flag the
+bridge object is never created, the page never loads the control client, the dev server never
+opens the `/control` endpoint, and the static export (`scripts/build-static.mjs`) is byte-for-byte
+what it was before this feature existed. [§9](#9-what-it-costs-a-normal-game) lists every line
+a normal game executes because of this feature; all of them are flag tests.
+
+This document is the durable reference: how it works, how to run it, the wire contract, how to
+test it, what is known to be missing. The implementation log is
+[`superpowers/RESULTS-llm-general.md`](superpowers/RESULTS-llm-general.md); the MCP server's own
+README is [`../tools/mcp-general/AGENT.md`](../tools/mcp-general/AGENT.md).
+
+---
+
+## Contents
+
+1. [The idea in one paragraph](#1-the-idea-in-one-paragraph)
+2. [Architecture](#2-architecture)
+3. [Engine flags](#3-engine-flags)
+4. [Quick start: play a match with Claude](#4-quick-start-play-a-match-with-claude)
+5. [The six tools](#5-the-six-tools)
+6. [The wire protocol](#6-the-wire-protocol)
+7. [Human-via-chat mode](#7-human-via-chat-mode)
+8. [Telemetry](#8-telemetry)
+9. [What it costs a normal game](#9-what-it-costs-a-normal-game)
+10. [Testing](#10-testing)
+11. [Security model](#11-security-model)
+12. [Troubleshooting](#12-troubleshooting)
+13. [Known limitations and open items](#13-known-limitations-and-open-items)
+14. [File map](#14-file-map)
+
+---
+
+## 1. The idea in one paragraph
+
+Generals' skirmish AI is already a complete player: it keeps a **build list** (the order it
+constructs its base), a set of **production team templates** with priorities (which squads it
+trains), and it attacks and scouts on its own. Those are knobs. This feature exposes a handful of
+them over a WebSocket, so a model outside the game can read a **fog-limited** snapshot of the
+match and turn the knobs — reorder the build list, reprioritise the teams, attack-move the army at a
+region, send one unit to look at a region. It never adds a second AI or moves units itself beyond
+those orders; it steers the AI the game already has. Because the model thinks in seconds and the
+game in frames, the match can run in **slow motion** (`-slowmo`, bundled into `-bridge`) so a 1–5 s
+model round-trip is still a live decision.
+
+## 2. Architecture
+
+```
+  MCP client (Claude Desktop / Claude Code / chat UI)
+        │  MCP over stdio: tools/list, tools/call
+        ▼
+  tools/mcp-general/mcp-server.mjs ──imports──▶ scripts/serve-game.mjs   (same Node process)
+        │  control.send({id, op, args})               │ serves the game page + /mqtt + /control
+        ▼                                             ▼
+  tools/mcp-general/control-channel.mjs ◀── WebSocket ws://127.0.0.1:PORT/control
+        (Node side: frames JSON, matches replies by id)        ▲
+                                                               │
+  browser tab ─ web-mp/control.js  (window.gxControl: an inbox + the WS)
+        ▲  MAIN_THREAD_EM_ASM: gxControl.poll() / gxControl.deliver()
+        │
+  wasm game pthread ─ ControlBridge::tick()  (once per rendered frame, -control/-bridge only)
+        ├─ observe()  → fog-limited JSON of the bound player's view
+        └─ apply(op)  → set_build_list / set_team_priorities / attack / scout
+```
+
+Five pieces, top to bottom:
+
+| Piece | Where | What it does |
+|---|---|---|
+| **MCP server** | `tools/mcp-general/mcp-server.mjs` | Speaks MCP over stdio. Each `tools/call` becomes one control op; the reply JSON is the tool result. Boots `serve-game.mjs` in-process so the game server and the channel live together. |
+| **Tool definitions** | `tools/mcp-general/tools.mjs` | The six tools: names, descriptions, JSON Schemas, and the bridge `op` each compiles to. The descriptions are the model's manual; edit them here, no rebuild. |
+| **Control channel (Node)** | `tools/mcp-general/control-channel.mjs` | Server side of `/control`. Zero-dependency RFC 6455 framing shared with the MQTT relay (`web-mp/ws-frame.mjs`). `send()` assigns an id, writes a text frame, resolves on the matching `{id,result}`, rejects after 10 s or at once if the tab disconnects. |
+| **Control client (browser)** | `web-mp/control.js` | Defines `window.gxControl` on the main thread before the engine loads, opens the WS, queues incoming requests. The engine polls the queue and delivers replies through it. |
+| **ControlBridge (engine)** | `engine/GeneralsX/GeneralsMD/Code/GameEngine/Source/GameLogic/ControlBridge.{h,cpp}` | Created at map load under the flag. `tick()` drains one request per rendered frame, binds itself to the "knob-having" skirmish AI, answers `observe`, applies write-ops to that player. |
+
+Why the render loop and not the logic loop: headless the logic clock is slow and under `-slowmo`
+it is deliberately slower, but the page still renders at display rate. Draining the channel from
+`wasm_engine_frame()` keeps a round-trip responsive regardless of how slow the simulation runs.
+
+Why the engine, not JavaScript: the build list, team prototypes, shroud status and AI orders exist
+only inside the game. The bridge is ~1,100 lines of C++ that reads them through the same interfaces
+the game UI uses (`Player::getBuildList`, `TeamPrototype`, `Object::getShroudedStatus`,
+`AIUpdateInterface::aiAttackMoveToPosition`) — no hidden information, no privileged writes.
+
+## 3. Engine flags
+
+These are engine arguments. Locally they go through `EXTRA` on `serve-game.mjs`, which passes them
+**verbatim** — the leading `-` is required, `EXTRA=bridge` is silently ignored by the engine.
+
+| Flag | Effect | Use it for |
+|---|---|---|
+| `-control` | Create the `ControlBridge` and drain `/control` each frame. **Nothing else changes**: slot 0 stays the human, real-time speed. | Wire tests; driving a human-vs-AI skirmish from outside; a human observer who wants the bot to steer the AI opponent. |
+| `-bridge` | Everything `-control` does, **plus**: `-slowmo`; slot 0 becomes a **fighting AI opponent** (USA) instead of the human; slot 1 (China) is the AI the bridge steers, and the bridge binds to it by faction so it can never grab the opponent. | Letting a model play a full match against the built-in AI. This is what the MCP config uses. |
+| `-slowmo` | Scale logic time to 8 logic fps (~0.25×) via `FramePacer`; rendering stays at full rate. Independent of the bridge. | Watching anything in slow motion; giving a slow decision loop time. |
+
+Combine with the existing flags freely: `-file <map>` (boot straight into a skirmish; **required**
+for `-bridge`'s slot setup, which lives in the `-file` bootstrap), `-aidifficulty easy|medium|hard`,
+`-stress`.
+
+**Multiplayer is excluded by design.** A LAN or Internet match is deterministic lockstep: every
+peer must apply the same commands in the same frame, and the bridge writes one machine's state
+directly. So even with `-control` on, the bridge is created **inert** for any multiplayer game
+(`GameLogic::isInMultiplayerGame()` at map load) and logs `[BRIDGE] inactive: multiplayer match`.
+Every op then times out on the Node side; nothing reaches the simulation.
+
+Difficulty under `-bridge`:
+
+| | Opponent (slot 0, USA) | Bridge-steered AI (slot 1, China) | Game difficulty |
+|---|---|---|---|
+| default | Medium | Easy | Easy |
+| `-aidifficulty hard` | Hard | Hard | Hard |
+| `-stress` | Brutal + huge cash | Brutal + huge cash | Hard |
+
+The Easy-vs-Medium default is deliberate — the model supplies the strategy, so the bridge AI's own
+level matters less — but it also sets that AI's economy handicap. Pass `-aidifficulty medium` to
+level the field; see [§13](#13-known-limitations-and-open-items).
+
+## 4. Quick start: play a match with Claude
+
+### Prerequisites
+
+1. A built engine at `build/wasm-engine/GeneralsMD/` — `bash scripts/build-engine.sh z_generals`
+   (Debug) or `BUILD_TYPE=Release bash scripts/build-engine.sh z_generals`, then point at it with
+   `GX_BUILD_DIR=build/wasm-engine-release`.
+2. Packed assets: `bash scripts/pack-assets.sh` (your own retail data; never committed).
+3. `cd tools/mcp-general && npm ci` — installs the MCP SDK, the OpenTelemetry SDK and (for chat
+   mode only) the Anthropic SDK.
+4. Chrome or any Chromium. Firefox and Safari do not run the game (see the BYO capability check).
+
+### Step 1 — register the MCP server
+
+The server **is** the game server: starting it starts `serve-game.mjs` in the same process, with
+the map, port and flags taken from `env`. Use an absolute path.
+
+Claude Code:
+
+```bash
+claude mcp add generals \
+  --env PORT=8100 --env 'MAP=Maps\Alpine Assault.map' --env EXTRA=-bridge \
+  -- node /ABSOLUTE/PATH/generals-dx8wasm/tools/mcp-general/mcp-server.mjs
+```
+
+Claude Desktop (`claude_desktop_config.json`) or Claude Code project config (`.mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "generals": {
+      "command": "node",
+      "args": ["/ABSOLUTE/PATH/generals-dx8wasm/tools/mcp-general/mcp-server.mjs"],
+      "env": {
+        "PORT": "8100",
+        "MAP": "Maps\\Alpine Assault.map",
+        "EXTRA": "-bridge",
+        "GX_BUILD_DIR": "build/wasm-engine-release"
+      }
+    }
+  }
+}
+```
+
+| Variable | Meaning |
+|---|---|
+| `PORT` | HTTP port of the game server (default 8100). `AUTO_PORT=1` picks the next free one. |
+| `MAP` | Map to boot straight into. `Maps\Alpine Assault.map` and `Maps\Armored Fury.map` are in the static cache. Required: `-bridge` sets up its slots in the `-file` bootstrap. |
+| `EXTRA` | Engine flags, verbatim. **Must contain `-bridge` or `-control`** or the server exits with code 2 rather than time out every call. |
+| `GX_BUILD_DIR` | Serve a Release tree instead of `build/wasm-engine`. |
+| `OTEL_FILE` / `OTEL_DISABLE` | Where the decision trace goes / turn it off ([§8](#8-telemetry)). |
+
+Everything the server logs goes to **stderr** — stdout belongs to MCP.
+
+### Step 2 — open the game tab
+
+Open `http://127.0.0.1:8100/` in Chrome. The page loads `control.js`, which connects to
+`/control`; the engine boots the skirmish; after ~30–60 s the stderr log shows
+
+```
+[BRIDGE] 258 regions derived
+[BRIDGE] bridge opt-in enabled (-bridge): bridge player = knob-having skirmish AI
+[BRIDGE] logic slow-mo enabled: 8 fps
+[BRIDGE] bound bridge player = 3 (side 'China', skirmishAI=1)
+```
+
+The last line is the one that matters: until it appears, `get_game_state` reads the neutral
+player ([§13](#13-known-limitations-and-open-items)). You are watching an AI-vs-AI match; you are
+not a participant. To play against the bot yourself, use `-control` instead and the bot steers
+your opponent.
+
+### Step 3 — give the model its orders
+
+Load [`../tools/mcp-general/prompts/general-system.md`](../tools/mcp-general/prompts/general-system.md)
+as the system prompt and say "play a match". The prompt sets up the loop the tools are designed
+around:
+
+```
+get_game_state  →  decide  →  set_build_priorities / set_team_priorities / attack / scout
+       ▲                                                     │
+       └────────────────────── wait(seconds) ◀───────────────┘
+```
+
+A model that follows it scouts before attacking, masses with `wait` instead of trickling units,
+and rebuilds toward what beat it. The tool descriptions in `tools.mjs` do most of that work; they
+are tunable without touching the engine.
+
+### Without an MCP client
+
+Everything below the MCP layer works from Node directly, which is how the tests drive it:
+
+```js
+process.env.PORT = '8100';
+process.env.MAP = 'Maps\\Alpine Assault.map';
+process.env.EXTRA = '-control';
+const { control } = await import('./scripts/serve-game.mjs');   // starts the server
+// ... open http://127.0.0.1:8100/ in Chrome, wait for "[BRIDGE] bound bridge player" ...
+const state = await control.send({ op: 'observe', args: {} });
+await control.send({ op: 'set_build_list', args: { order: ['power_plant', 'supply_center', 'war_factory'] } });
+await control.send({ op: 'attack', args: { target_region: state.map.regions[0] } });
+```
+
+## 5. The six tools
+
+Declared in `tools/mcp-general/tools.mjs`, served by `tools/list`. Column three is the control-op
+the tool compiles to; `wait` has none.
+
+| Tool | Args | Op | Reply (`result`) |
+|---|---|---|---|
+| `get_game_state` | — | `observe` | The snapshot below. |
+| `set_build_priorities` | `order: string[1..12]` of `power_plant` `supply_center` `barracks` `war_factory` `airfield` `defense_turret` `superweapon` | `set_build_list` | `{accepted, applied_order:[...]}` — read back from the mutated list, so items the faction cannot build are simply absent. |
+| `set_team_priorities` | `teams: [{unit, priority 1..10, count?}]` with `unit` ∈ `ranger` `missile_defender` `crusader_tank` `humvee` `tomahawk` `raptor_jet` | `set_team_priorities` | `{accepted, active_teams:[{name, priority}]}` — the prototypes actually touched. |
+| `attack` | `target_region: string`, `commit: "all"\|"ready_only"` | `attack` | `{accepted, teams_committed:N, target, warning?}` — `warning` present when the region is fogged. Fog **never** blocks the order. |
+| `scout` | `region: string` | `scout` | `{accepted, scout_dispatched:"<template>", region}` — one INFANTRY/VEHICLE on a plain move. |
+| `wait` | `seconds: 1..30` (default 5) | — | `{accepted, waited_seconds, frame}` — sleeps server-side, then a plain observe for the frame. |
+
+Every write-op can answer `{accepted:false, reason:"..."}`. The reasons are fixed strings:
+`missing or empty args.order[]`, `no build list to reorder`, `no requested items matched the build
+list`, `no team prototypes to prioritize`, `no requested units matched any team`, `unknown region`,
+`no attack-role teams available`, `no scoutable unit available`, `missing args.target_region`,
+`missing args.region`, `exception in bridge op`, `request too large (...)`.
+
+**Regions.** `attack`/`scout` take a name from `get_game_state`'s `map.regions`: every waypoint and
+polygon trigger on the map (~250 on Alpine Assault, many of them noise). A curated semantic set
+(`my_base`, `enemy_base`, …) is a v2 item.
+
+**Logical names → templates.** The bridge matches logical names against `ThingTemplate` names by
+keyword (`ControlBridge.cpp`, `kLogicalMap` / `kUnitLogicalMap`). The unit names are USA-flavoured
+but they are **roles**, resolved per faction — the bridge player is normally the China AI:
+
+| Logical name | USA | China | GLA |
+|---|---|---|---|
+| `ranger` | Ranger | Red Guard | Rebel |
+| `missile_defender` | Missile Defender | Tank Hunter | Tunnel Defender |
+| `crusader_tank` | Crusader | Battlemaster | Scorpion |
+| `humvee` | Humvee | Gattling Tank | Technical |
+| `tomahawk` | Tomahawk | Inferno Cannon, Nuke Cannon | Scud Launcher |
+| `raptor_jet` | Raptor | MiG | — (dropped) |
+
+Structures follow the same idea (`superweapon` → Particle Cannon / Nuclear Missile / Scud Storm,
+`defense_turret` → Patriot, Firebase / Gattling Cannon, Bunker / Stinger Site, Tunnel Network). A
+raw template name or substring also works (`"BattleMaster"`, `"AmericaTankCrusader"`), but the MCP
+schema only admits the logical names, so through MCP the table is what counts.
+
+### The `get_game_state` snapshot
+
+Shape and key names are exact; the values are illustrative.
+
+```jsonc
+{
+  "frame": 4123, "speed": 1.00, "match": "ongoing",
+  "self": { "faction": "China", "cash": 8250,
+            "power": { "produced": 10, "consumed": 7, "surplus": 3 }, "under_attack": false },
+  "economy": { "supply_collectors": 3, "income_per_min": 1800 },
+  "structures": { "ChinaCommandCenter": 1, "ChinaPowerPlant": 2, "ChinaSupplyCenter": 1 },
+  "army": { "total": 9, "by_type": { "ChinaVehicleSupplyTruck": 3, "ChinaTankBattleMaster": 6 }, "teams": [] },
+  "production": [],
+  "enemy": { "players": [ { "player": 2, "is_ai": true, "faction": "America",
+               "last_seen": { "structures_seen": {}, "army_seen": { "AmericaVehicleHumvee": 2 } },
+               "visible_objects": 2, "threats_near_me": [] } ] },
+  "map": { "regions": ["Player_1_Start", "Player_2_Start", "Waypoint 12", "..."] }
+}
+```
+
+`enemy.*` counts **only objects currently visible to the bound player** — the same
+`getShroudedStatus` gate the human UI uses. An unscouted base is absent, not zero. `speed`,
+`under_attack`, `army.teams`, `production` and `threats_near_me` are fixed placeholders in v1.
+
+## 6. The wire protocol
+
+One WebSocket, `ws://127.0.0.1:PORT/control`, text frames, one JSON object each.
+
+```
+Node → browser → engine     {"id": 7, "op": "attack", "args": {"target_region": "Waypoint 12"}}
+engine → browser → Node     {"id": 7, "result": {"accepted": true, "teams_committed": 4, "target": "Waypoint 12"}}
+```
+
+Rules the code depends on:
+
+- **`id` and `op` come first on the wire.** The engine's JSON reader is a hand-rolled scanner with
+  first-match-wins; keeping them ahead of `args` means a nested key called `id` or `op` inside the
+  arguments can never shadow the real ones. `control-channel.mjs` guarantees the order.
+- **`args` are read scope-aware.** The engine brace-matches the `args` object and reads keys only
+  inside it.
+- **Arguments are validated first.** The MCP server checks every call against the tool's JSON
+  Schema (`validate.mjs`) and refuses a bad one with `isError` before anything is sent: an
+  unknown enum value, 13 build items, `wait({seconds:"soon"})` never reach the game.
+- **Size limit 8191 bytes** per request. `control.js` answers anything larger with
+  `{accepted:false, reason:"request too large (...)"}` itself; the engine never sees it. On the
+  Node side a WebSocket frame whose header claims more than 1 MiB (`WS_MAX_FRAME`,
+  `web-mp/ws-frame.mjs`) drops the connection before a byte of it is buffered. Both `/mqtt` and
+  `/control` share that one framing module.
+- **One request per rendered frame** is drained. Replies are asynchronous; the channel matches
+  them by `id`. Unknown or late ids are dropped.
+- **Failure modes are explicit.** No tab connected → `send()` rejects immediately (`no browser
+  connected`). Tab gone mid-flight → every pending request rejects (`browser disconnected`). No
+  reply in 10 s → `reply timeout`. An op that throws inside the engine → `{accepted:false,
+  reason:"exception in bridge op"}` plus a `[BRIDGE] exception in op` line on stderr.
+- **Binding.** The engine binds the bridge to a player lazily, in `tick()`, once a player owns
+  both a build list and production teams. Under `-bridge` it also requires the recorded faction
+  (China) so it cannot pick the opponent. Until bound, `observe` reads player 0 and write-ops fall
+  back to the first build-list owner. The binding resets on every map load.
+
+## 7. Human-via-chat mode
+
+`tools/mcp-general/nl-translator.mjs` turns a sentence into tool calls and runs them through the
+**same** dispatch path the MCP tools use:
+
+```js
+import { runChatCommand } from './tools/mcp-general/nl-translator.mjs';
+const { calls, results } = await runChatCommand('secure power and supply, then push their base', {
+  dispatch: (name, args) => mcpDispatch(name, args),   // your handler: same one the MCP server uses
+});
+```
+
+It uses Claude's native tool calling with the exact `tools.mjs` schemas (`tool_choice: any`), so
+the output is already valid tool input and one sentence may yield several calls. Needs
+`ANTHROPIC_API_KEY`; the model is a parameter (`model:`). The in-browser chat box that was planned
+to sit on top of this is not built; the translator is tested with an injected client
+(`test/nl-translator.test.mjs`).
+
+## 8. Telemetry
+
+Each `tools/call` is an OpenTelemetry span (`tool.call <name>`, attributes `tool.name`, `actor`,
+`tool.result`, `tool.accepted`, `warning`), child of a per-match `match` span. The default exporter
+appends NDJSON to `$OTEL_FILE` (default `./mcp-general.otel.ndjson`) — no collector needed:
+
+```bash
+jq -c 'select(.name|startswith("tool.call")) | {name, ok: .attributes["tool.result"], accepted: .attributes["tool.accepted"]}' mcp-general.otel.ndjson
+```
+
+`OTEL_DISABLE=1` turns it off. `otel-collector.yaml` is a ready config for anyone who prefers the
+OTLP → collector → file pipeline instead. Known gap: the `match` root span is never ended, so it is
+never written — child spans reference a parent that is not in the file ([§13](#13-known-limitations-and-open-items)).
+
+## 9. What it costs a normal game
+
+Everything the feature adds to a launch **without** `-control`/`-bridge`, exhaustively:
+
+| Where | What runs | Cost |
+|---|---|---|
+| `GameLogic::tryStartNewGame` | `if (TheGlobalData->m_wasmControlBridge)` — false, skips creating the bridge | one Bool test per map load |
+| `wasm_engine_frame` | `if (TheControlBridge)` — NULL, skips the tick | one pointer test per frame |
+| `GameEngine::init`, `-file` path | `if (TheGlobalData->m_wasmBridgeSkirmish)` ×3 — false: **slot 0 is the human**, no faction recorded, no log line; `if (m_wasmSlowmoSkirmish)` — false | four Bool tests once at boot |
+| `CommandLine.cpp` | three new entries in the parameter table, matched only if present on the command line | nothing |
+| `GlobalData` | four new fields, initialised in the constructor; not part of any xfer/CRC/save path | 16 bytes |
+| `ControlBridge.cpp` linked in | one global pointer initialised to NULL; no static constructors | nothing |
+| `web/game-html.mjs` | `logTags` and `controlChannel` default off; the default page is byte-identical to before | nothing |
+| `scripts/serve-game.mjs` | `bridgeOn` false: no `control.js` tag, no `/control` upgrade handler, `control` export is `null`, the only upgrade path is `/mqtt` as before | nothing |
+| `scripts/build-static.mjs` | copies `netbridge.js`, `signaling.js`, `lobby.js` only — `control.js` is never exported | nothing |
+| `web-mp/local-broker.mjs` | standalone (`broker-server.mjs`) keeps its old behaviour of closing foreign upgrades; only `serve-game` passes `shared:true`. Its RFC 6455 framing moved to `web-mp/ws-frame.mjs` unchanged, plus a 1 MiB frame cap the MQTT traffic (a few hundred bytes) never approaches | nothing |
+| multiplayer, even **with** `-control` | the bridge is created inert (`init(FALSE)`) for a LAN/Internet game and `tick()` returns at once | one Bool test per frame |
+
+Verified 2026-09-24 by probing a plain `node scripts/serve-game.mjs`: `/control` closed in 5 ms,
+`/mqtt` accepted, the served page contains no `control.js`; and by a 90 s headless boot with no
+flags: zero `[BRIDGE]` lines, no errors.
+
+## 10. Testing
+
+```bash
+# once per checkout
+git submodule update --init --recursive
+(cd web-runtime && npm ci && npx playwright install chromium)
+(cd tools/mcp-general && npm ci)
+
+# fast, no game or browser needed (not yet part of scripts/ci.sh; run directly)
+(cd tools/mcp-general && node --test $(ls test/*.test.mjs | grep -v -e wire -e e2e))
+
+# live: boots the real game headless on the real GPU, ~1-3 min each
+node tools/mcp-general/test/observe.wire.test.mjs             # observe round-trip          (-control)
+node tools/mcp-general/test/set-build-list.wire.test.mjs      # reorders the AI build list  (-control)
+node tools/mcp-general/test/set-team-priorities.wire.test.mjs # reprioritises team protos   (-control)
+node tools/mcp-general/test/attack.wire.test.mjs              # attack into fog warns       (-control -stress)
+node tools/mcp-general/test/scout.wire.test.mjs               # one unit moves out          (-control -stress)
+node tools/mcp-general/test/bridge-player.wire.test.mjs       # binds the China AI, not human (-bridge -stress)
+node tools/mcp-general/test/opponent.wire.test.mjs            # a real fighting opponent exists (-bridge -stress)
+node tools/mcp-general/test/e2e.scripted.test.mjs             # MCP client → server → game, full loop
+EXTRA=-bridge node tools/mcp-general/test/e2e.scripted.test.mjs
+```
+
+| Unit suite | Guards |
+|---|---|
+| `tools-list` | `tools/list` returns the six tools with valid schemas |
+| `tools-forward` | each tool forwards the right `op`/`args`; `wait` sleeps then observes |
+| `control-channel` | the Node WS handshake, framing and id matching against a mock tab |
+| `coexist` | `/mqtt` and `/control` on one server: neither handler kills the other's socket |
+| `disconnect` | a tab closing mid-request rejects at once, not after the 10 s timeout |
+| `control-poll` | `control.js` copies a fitting request; answers an oversized one with an error |
+| `telemetry` | one span per tool call, attributes present; the NDJSON file carries integer unix-nano times and `durationMs` |
+| `nl-translator` | a sentence becomes valid tool calls (injected Anthropic client) |
+| `validate` | every schema rule in `tools.mjs` is enforced; an invalid call is `isError` and never reaches the channel; an invalid `wait` does not sleep |
+| `ws-frame` | a frame header over 1 MiB is refused before buffering; both `/control` and `/mqtt` drop such a client |
+
+The wire tests set `EXTRA` through `test/lib/bridge-extra.mjs`, which **adds** `-control` to
+whatever you export rather than replacing it: `EXTRA=-stress node …/attack.wire.test.mjs` still
+has a bridge. The tests wait for the engine's `[BRIDGE]` console lines, which `serve-game` lets
+through the stderr filter only under the flags — another reason `-control` is required.
+
+Read [`HARNESS-TRAPS.md`](HARNESS-TRAPS.md) before adding a test here. The oracles in these tests
+were chosen so the wrong state cannot produce them: `applied_order` and `active_teams` are read
+back from the mutated engine structures, not echoed from the request.
+
+## 11. Security model
+
+Same posture as [`SECURITY-MP.md`](SECURITY-MP.md): a **local development feature**, not a
+service.
+
+- `/control` has **no authentication and no Origin check**. It binds to `127.0.0.1` by default;
+  with `HOST=0.0.0.0` (documented for LAN multiplayer testing) anything on the LAN, or any web
+  page you visit that opens `ws://127.0.0.1:PORT/control`, can take the channel and forge
+  observations. Do not combine `HOST=0.0.0.0` with `-control`/`-bridge` on a network you do not
+  trust.
+- The channel is **single-owner**: the most recent tab to connect receives the commands. A second
+  tab silently takes over.
+- The engine reads only through the game's own interfaces: everything the bridge writes (build
+  list order, team priorities, one attack-move order, one move order) a player could do through
+  the UI, and `observe` is fogged the same way the minimap is. There is no path from a request to
+  memory, files or the network beyond the reply.
+- `args` are validated against the JSON Schemas by the MCP layer (`validate.mjs`), and again
+  structurally by the engine's scoped reader; over-size requests are rejected before reaching the
+  engine, and a WebSocket frame claiming more than 1 MiB drops the connection unbuffered. A reply
+  that is valid JSON but not an object (`null`, a number) is ignored rather than crashing the
+  server.
+- A multiplayer match never has an active bridge, so a bot cannot desync a LAN game
+  ([§3](#3-engine-flags)).
+
+## 12. Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `[mcp-general] fatal: EXTRA must contain -bridge (or -control)` | `EXTRA` unset, or `EXTRA=bridge` without the dash | `EXTRA=-bridge` |
+| Every tool call: `control channel: no browser connected` | No tab open at the printed URL, or the tab was opened before the server started | Open/reload `http://127.0.0.1:PORT/` |
+| Every tool call: `reply timeout` | The tab is connected but the match is not up yet (still loading), or you started a game from the menu without `-file` and the bridge has nothing to bind to | Wait for `[BRIDGE] bound bridge player` on stderr; use `MAP=` |
+| `get_game_state` shows a faction you did not expect, or an empty base | Called before the bind; it read player 0 (the neutral player) | Wait for the bound line ([§13](#13-known-limitations-and-open-items)) |
+| `set_team_priorities` → `no requested units matched any team` | The AI has no production team yet containing that role (early game), or you asked for `raptor_jet` as GLA | `wait`, then retry; check the role table in [§5](#5-the-six-tools) |
+| `[BRIDGE] inactive: multiplayer match` and every op times out | You started a LAN/Internet game; the bridge refuses to touch lockstep state | Play a `-file` skirmish |
+| `invalid arguments for <tool>: ...` | The call broke the tool's schema | The message names the field and rule; fix the call |
+| `attack` → `no attack-role teams available` | The AI has not built combat units yet | `wait`, then retry; check `army.by_type` |
+| `unknown region` | Name not in `map.regions` (they are case-sensitive) | Copy one from the latest `get_game_state` |
+| After a restart of the MCP server every call fails until reload | `control.js` never reconnects | Reload the tab (restarts the match) |
+| Two tabs open, wrong one responds | Single-owner channel | Close the other tab, reload the one you want |
+| `[BRIDGE]` lines never appear in the console | `EXTRA` lacks `-control`/`-bridge`, so the server does not forward them | Add the flag |
+| `Aborted(... corrupted its heap memory area (address zero))` after ~5 min under `-stress` | Pre-existing engine bug, not this feature ([`OPEN-ITEMS.md` §HEAP](OPEN-ITEMS.md)) | Run without `-stress` |
+
+## 13. Known limitations and open items
+
+Tracked in [`OPEN-ITEMS.md` §LG](OPEN-ITEMS.md); summarised:
+
+- **Observe before bind reads player 0** (the neutral player) rather than answering "not ready".
+- **Single-tab channel**, no reconnect, no auth on `/control` — see [§11](#11-security-model).
+- **The `match` telemetry span never ends**, so it is never exported.
+- **`-bridge` records China for the session**; a later menu-started match without a China AI will
+  not bind.
+- **Bridge AI Easy vs opponent Medium** by default.
+- **v1 placeholders** in the snapshot: `speed`, `under_attack`, `army.teams`, `production`,
+  `threats_near_me`.
+- **Regions are raw waypoint names**, not semantic. Unit and structure names are roles resolved
+  per faction ([§5](#5-the-six-tools)); the mapping is keyword-based, so a mod with renamed
+  templates falls back to substring matching.
+- **No in-browser chat UI**; the translator is a library.
+- **A human cannot be the bridge player**: the knobs are `AISkirmishPlayer`'s. `-control` lets the
+  bot steer the AI in a human-vs-AI match, which is the closest thing.
+
+## 14. File map
+
+```
+tools/mcp-general/
+  mcp-server.mjs            MCP server; boots serve-game in-process; one op per tools/call
+  tools.mjs                 the six tool definitions (schemas + bridge op)
+  validate.mjs              JSON-Schema subset validator the server runs on every call
+  control-channel.mjs       Node side of /control (framing from web-mp/ws-frame.mjs)
+  nl-translator.mjs         sentence → tool calls via Claude tool-use, same dispatch path
+  telemetry.mjs             FileSpanExporter + initTelemetry (NDJSON, no collector)
+  otel-collector.yaml       optional OTLP collector config
+  prompts/general-system.md the playing model's system prompt
+  AGENT.md                  the server's own README (MCP client setup)
+  test/                     10 unit suites, 7 wire tests, 1 E2E; lib/bridge-extra.mjs
+web-mp/control.js           browser side: window.gxControl, the WS, the inbox, size guard
+web-mp/ws-frame.mjs         RFC 6455 server framing shared by /mqtt and /control; 1 MiB frame cap
+web/game-html.mjs           logTags / controlChannel page options (dev server only)
+scripts/serve-game.mjs      opens /control and loads control.js only under -control/-bridge
+engine/GeneralsX/GeneralsMD/Code/GameEngine/
+  Include/GameLogic/ControlBridge.h, Source/GameLogic/ControlBridge.cpp
+                            the bridge: init (regions), tick (drain + bind), observe, apply
+  Source/Common/CommandLine.cpp        -control, -bridge, -slowmo
+  Source/Common/GameEngine.cpp         -file bootstrap slot setup; per-frame tick call
+  Source/GameLogic/System/GameLogic.cpp  bridge creation at map load; inert for multiplayer
+docs/superpowers/plans/2026-07-21-llm-general-mcp.md   the original spec + plan
+docs/superpowers/RESULTS-llm-general.md                the implementation log
+```

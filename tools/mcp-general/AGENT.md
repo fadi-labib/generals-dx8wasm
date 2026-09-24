@@ -1,6 +1,10 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 # LLM General — MCP server (how to let an LLM play GeneralsX)
 
+> The full reference — architecture, engine flags, the wire protocol, what a normal game pays
+> (nothing), testing, security, troubleshooting — is [`docs/LLM-GENERAL.md`](../../docs/LLM-GENERAL.md).
+> This file is the MCP-client quick start.
+
 This directory is a **Model Context Protocol (MCP) server** that exposes the
 in-game control tools of the GeneralsX (wasm) build. Point any MCP client (Claude
 Desktop, Claude Code, or the Phase 6 chat UI) at it and the model can play a full
@@ -100,6 +104,7 @@ in the browser.
 ## Tests
 
 ```bash
+(cd tools/mcp-general && node --test $(ls test/*.test.mjs | grep -v -e wire -e e2e))   # 10 unit suites, no game
 node tools/mcp-general/test/tools-list.test.mjs      # tools/list discovery (no game)
 node tools/mcp-general/test/tools-forward.test.mjs   # each tool forwards the right op (no game)
 node tools/mcp-general/test/e2e.scripted.test.mjs    # full MCP -> game round-trip (boots the game, ~2-4 min)

@@ -31,6 +31,12 @@ async function main() {
   const reply = await control.send({ op: 'observe', args: {} });
   assert.deepEqual(reply, { ok: true, echo: 'observe' });
 
+  // Junk that parses as JSON but is not an object (`null`, a number) must be ignored, not
+  // crash the server: `pending.get(null.id)` used to throw inside the socket listener.
+  ws.send('null'); ws.send('42'); ws.send('"str"');
+  const again = await control.send({ op: 'observe', args: {} });
+  assert.deepEqual(again, { ok: true, echo: 'observe' });
+
   ws.close();
   await new Promise((resolve) => server.close(resolve));
   console.log('PASS: control-channel.test.mjs');

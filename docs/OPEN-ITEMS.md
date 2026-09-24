@@ -825,7 +825,15 @@ map load, an oversized request gets an error reply instead of vanishing, in-flig
 at once when the tab disconnects, and unclaimed WebSocket upgrades are closed. A second review
 of the result fixed nine more (a throwing op now gets a reply and no longer costs the frame, the
 dev page loads `control.js` only under `-control`/`-bridge`, `[BRIDGE]` log forwarding matches the
-literal tag, the standalone broker closes stray upgrades again). Open:
+literal tag, the standalone broker closes stray upgrades again). A third pass on 2026-09-24,
+aimed at flag isolation, found the engine and page paths clean and fixed eight more on the Node
+and tool side: the `/control` endpoint itself is now created only under the flags; the unit and
+structure keyword tables cover China and GLA (a USA-only table had made every schema-valid
+`set_team_priorities` call fail against the China bridge AI, unnoticed because the wire test passed
+a raw template name); the bridge is inert in a LAN/Internet match; a `null` reply no longer crashes
+the server; WebSocket frames are capped at 1 MiB in one shared framing module; tool arguments are
+validated against their schemas; telemetry times are integers. Reference:
+[`LLM-GENERAL.md`](LLM-GENERAL.md). Open:
 
 - **One tab owns the channel.** `control-channel.mjs` keeps a single `socket`; a second tab (local
   LAN testing loads `control.js` in every tab) silently takes over, and closing it leaves the first

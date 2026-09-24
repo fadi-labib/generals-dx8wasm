@@ -66,7 +66,9 @@ Integration project: **C&C Generals: Zero Hour in the browser via the clean-room
 - **Subsystem docs**: [`docs/STATUS.md`](docs/STATUS.md) (current state),
   [`docs/TELEMETRY.md`](docs/TELEMETRY.md) (how to get numbers out, and why timing read out of
   telemetry lies while record *contents* do not),
-  [`docs/MULTIPLAYER.md`](docs/MULTIPLAYER.md), [`docs/VIDEO.md`](docs/VIDEO.md), and the dated
+  [`docs/MULTIPLAYER.md`](docs/MULTIPLAYER.md), [`docs/VIDEO.md`](docs/VIDEO.md),
+  [`docs/LLM-GENERAL.md`](docs/LLM-GENERAL.md) (the MCP control bridge: `-control`/`-bridge` only;
+  §9 there lists every line a normal game runs because of it), and the dated
   `docs/RESULTS-*.md` session records.
 
 ## The one idea

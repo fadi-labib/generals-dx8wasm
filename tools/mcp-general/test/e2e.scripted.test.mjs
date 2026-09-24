@@ -135,7 +135,7 @@ try {
   assertObservation(first);
   const region = first.map.regions.includes('Player_2_Start') ? 'Player_2_Start' : first.map.regions[0];
 
-  let acceptedWrites = 0;
+  let acceptedWrites = 0, acceptedTeams = 0;
   const callLog = [];
   for (let c = 0; c < CYCLES; c++) {
     const obs = await tool('get_game_state', {});
@@ -146,7 +146,7 @@ try {
     if (build.accepted) acceptedWrites++;
 
     const teams = await tool('set_team_priorities', { teams: [{ unit: 'crusader_tank', priority: 8 }] });
-    if (teams.accepted) acceptedWrites++;
+    if (teams.accepted) { acceptedWrites++; acceptedTeams++; }
 
     const scout = await tool('scout', { region });
     assert.ok(typeof scout.accepted === 'boolean', 'scout has no accepted field');
@@ -162,6 +162,9 @@ try {
   // Acceptance: every tool round-tripped (no throw above), observations were
   // valid every cycle, and at least one write op was accepted by the bridge.
   assert.ok(acceptedWrites > 0, 'no write op was accepted across the run — bridge apply() not taking effect');
+  // The schema's unit enum must resolve against the bridge AI's faction (China): a USA-only
+  // table once made every set_team_priorities call fail while this test stayed green.
+  assert.ok(acceptedTeams > 0, 'set_team_priorities was never accepted — unit enum does not map to the bridge faction');
 
   console.log('ok — scripted general drove the full MCP -> control -> game loop');
   for (const l of callLog) console.log('  ' + l);

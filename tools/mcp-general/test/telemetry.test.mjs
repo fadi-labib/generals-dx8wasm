@@ -47,3 +47,22 @@ assert.equal(attack.attributes.warning, 'committing into fog', 'fog warning not 
 await client.close();
 console.log(`PASS: telemetry — ${spans.length} tool spans recorded with tool.name / tool.result / actor (+ fog warning)`);
 process.exit(0);
+
+// Times are unix nanoseconds as integers (the field names promise it), not HrTime tuples.
+{
+  const { FileSpanExporter, hrToNanos } = await import('../telemetry.mjs');
+  const { mkdtempSync } = await import('node:fs');
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const file = join(mkdtempSync(join(tmpdir(), 'otel-')), 'spans.ndjson');
+  await new Promise((resolve) => new FileSpanExporter(file).export(spans, resolve));
+  const rows = readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(rows.length, spans.length);
+  for (const r of rows) {
+    assert.equal(typeof r.startTimeUnixNano, 'number');
+    assert.ok(r.endTimeUnixNano >= r.startTimeUnixNano, 'end before start');
+    assert.ok(r.durationMs >= 0 && r.durationMs < 60_000, `implausible durationMs ${r.durationMs}`);
+  }
+  assert.equal(hrToNanos([1, 5]), 1_000_000_005);
+}
