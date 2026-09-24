@@ -161,16 +161,18 @@ async function main() {
   await server.connect(new StdioServerTransport());
   console.error('[mcp-general] MCP server connected over stdio; game control channel ready');
 
-  // An MCP stdio server lives exactly as long as its client. Without this the HTTP server
-  // keeps Node alive after Claude Code closes or forks the session, and the orphan holds the
-  // game port: the next session's server then dies with EADDRINUSE (live match, 2026-09-24).
+  // An MCP stdio server lives exactly as long as its client. On client disconnect, close the
+  // MCP transport and exit the process; exiting is what releases the game's HTTP port.
+  // serve-game's HTTP server is not ours to close and does not need a graceful drain.
   let closing = false;
   const shutdown = (why) => {
     if (closing) return;
     closing = true;
     console.error(`[mcp-general] ${why}; shutting down`);
-    setTimeout(() => process.exit(0), 1000).unref();   // do not wait on open sockets
-    server.close().catch(() => {}).finally(() => process.exit(0));
+    server.close().catch(() => {});   // best-effort close of MCP transport
+    // Fallback: if server.close() stalls, exit anyway to free the port (live match, 2026-09-24).
+    setTimeout(() => process.exit(0), 1000).unref();
+    process.exit(0);
   };
   process.stdin.on('end', () => shutdown('client closed stdin'));
   process.stdin.on('close', () => shutdown('client closed stdin'));
