@@ -867,6 +867,25 @@ without `-control`. Something writes through a null pointer during the Brutal-AI
 wire tests never reach frame 315, which is why nothing caught it. Next: a `SAFE_HEAP=1` build to name
 the write, and a soak without `-stress` to see whether the stress spawn or Brutal AI is required.
 
+## UP. Engine is 360 commits behind upstream (fbraz3/GeneralsX main) ⏸️ (measured 2026-09-24, deferred)
+
+`wasm-build` forked from upstream on 2026-07-11. Since then upstream took 360 commits (323 non-merge):
+weekly syncs of TheSuperHackers/GeneralsGameCode (146 fixes — save/load versioning, replay, a LAN
+room hang, INI errors, crater determinism; 57 `unify`/refactor moves of shared files into `Core/`;
+14 perf — particle batching, pathfinder, ScriptEngine) plus fbraz3's own NGMP, Steam menu, MSVC
+build and release pipeline. A trial merge (throwaway worktree, discarded): **14 files conflict, 21
+hunks** — `dx8renderer.cpp` (4), `GameEngine.cpp`, `MainMenu.cpp`, `render2dsentence.cpp`,
+`GameWindowManager.cpp` (2 each), single hunks in `udp.cpp`, `LANAPI.cpp` (WebUDP seam),
+`GlobalData.h`, `GameClient.cpp`, `Recorder.cpp`, `GameState.cpp`, `StdBIGFileSystem.cpp`,
+`W3DMainMenu.cpp`, `bittype.h`. The `Direct3DCreate8` swap in `dx8wrapper.cpp` merges clean. The
+auto-merged remainder is 1,898 files (+63k/−73k) from the `unify` moves and the Miles/Bink
+runtime-loader refactor, so the real cost is the rebuild and re-verification, not the hunks.
+
+**Plan, when picked up:** merge on a new engine branch (keep `wasm-build` as the v0.1.0 release
+point); resolve the 21 hunks; full Emscripten rebuild; `ci.sh`, `CI_HEAVY=1`, the MP lobby tests
+and the LLM-general wire tests; only then fast-forward `wasm-build`. Budget a session. Cherry-picking
+only the fixes is not cheaper: most sit on top of the `unify` moves.
+
 ## 1. Untested — real code exists, never confirmed in a live tab ⚠️
 
 These are indistinguishable from "missing" until a human checks. Headless capture cannot verify
