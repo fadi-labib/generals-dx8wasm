@@ -857,6 +857,14 @@ validated against their schemas; telemetry times are integers. Reference:
   level), but it is also the bridge player's economy: worth an explicit choice before measuring win
   rates.
 
+**Live match 2026-09-24 confirmed the observe placeholders cost matches** (base dismantled while
+`under_attack` said `false`; report in `superpowers/RESULTS-llm-general.md`). The fix set —
+real combat state, losses, threats, match result, production, semantic regions, `build_now` /
+`train_now`, honest `effect` on every reply, game-time `wait`, `-slowmofps`, and the MCP server
+exiting with its client (the orphan that held port 8100) — is planned in
+[`superpowers/plans/2026-09-24-llm-general-v2.md`](superpowers/plans/2026-09-24-llm-general-v2.md).
+Multi-agent / orchestrator is the plan after it, pending the one-army-vs-many-armies decision.
+
 ## HEAP. `-file … -stress` aborts at logic frame ~315: heap address zero overwritten ❌ (found 2026-09-23)
 
 A 180 s headless soak (`MAP='Maps\Alpine Assault.map' EXTRA=-stress`, Debug build, real GPU) aborts

@@ -268,3 +268,46 @@ No blocking issues. Verified end-to-end: all 6 tool→op mappings match the engi
 - **R2 semantic map** (`my_base`/`enemy_bases`/curated region enum) — v2; v1 exposes raw `map.regions` (~250 names incl. noise) and the tool descriptions/prompt point the agent there.
 
 **Minor follow-ups (from reviews):** scout may pick a civilian mobile unit; telemetry NDJSON writes to the MCP client's cwd (opt-out `OTEL_DISABLE`); enum-mapped unit path untested (only substring fallback); the `attack` `commit` field is parsed but not acted on (prompt no longer coaches it).
+
+---
+
+## Live match 2026-09-24 — the first match played by a live Claude Code session
+
+The first end-to-end match driven through `claude mcp add generals` (not the scripted E2E). The
+playing session wrote the report below mid-match; this is a faithful summary of it, with the
+engine facts checked against `ControlBridge.cpp`.
+
+**What happened.** The model's China base was dismantled in real time — Power Plant lost (power
+went to produced 0 / consumed 1), the dozer gone, structures down to Barracks + Supply Center +
+Command Center — while `self.under_attack` kept reporting `false`.
+
+**Root causes the session found (all confirmed in the code):**
+- `under_attack`, `threats_near_me`, `production` and `army.teams` are **fixed placeholders** in
+  `observe()`, not computed from game state (`"under_attack":false`, `// ProductionUpdate scrape is
+  v2`). The model had no attack signal at all; it could only detect losses by diffing snapshots by
+  hand, and missed the Power Plant that way.
+- The priority tools **nudge, they do not command**: `set_build_priorities` reorders the AI's
+  build list and `set_team_priorities` sets `m_productionPriority` on the AI's pre-existing team
+  templates (hence the scripted names like "China Big Base Expanders1" in `active_teams`). The
+  skirmish AI decides when to act, on its own tick. `accepted:true` means "recorded", never "the
+  action happened", and there is no way to tell "queued" from "recorded and ignored".
+- Port failure on reconnect: after a session fork the MCP server was orphaned and kept port 8100;
+  the new session's server could not bind. (Checked: `mcp-server.mjs` never exits when stdin
+  closes — the HTTP server keeps Node alive. That is the root cause; the session's suggested
+  `AUTO_PORT=1` would move the game to a URL the open tab is not on.)
+
+**Lessons the session recorded:**
+1. Don't trust unverified signals: `under_attack`/`threats_near_me` looked real but were never
+   sanity-checked.
+2. Poll cadence must match the AI's latency: re-issuing `set_build_priorities` inside 20–30 s
+   looked like "stalls" but was the AI's own decision latency plus real combat.
+3. Diff snapshots explicitly: structure/army counts were the only reliable signal.
+4. A subagent that writes orders needs exclusive control; running writers truly in parallel undoes
+   their work.
+
+**Fixes requested:** real `under_attack`/`threats_near_me`; a combat log / loss delta; a direct
+"build this now" mode beside the priority nudge; a port that survives reconnects.
+
+**Where they went:** [`plans/2026-09-24-llm-general-v2.md`](plans/2026-09-24-llm-general-v2.md)
+(Tasks 1, 4, 5, 9, 10, 11), together with match result, production, semantic regions, game-time
+`wait`, `ready:false` before the bind and configurable slow motion.
