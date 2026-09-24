@@ -25,13 +25,13 @@ try {
   // Baseline rule: the first observe after a bind reports deltas equal to the cumulative
   // values, so deltaSum must start from the first reply's own delta, not zero.
   let sawAttack = false, sawLoss = false, lossWhileAttacked = false;
-  let wasUnderAttack = false, sawReturnToFalse = false;
+  let wasUnderAttack = false, sawReturnToFalse = false, sawThreat = false;
   let deltaSum = first.losses_since_last_observe.units_lost + first.losses_since_last_observe.buildings_lost;
   const end = Date.now() + 12 * 60 * 1000;
   // Second oracle guard: a stuck-true build never transitions back to false (attack windows
   // are 10 game seconds), so require a true->false transition too. Keep polling past the first
   // loss, up to the existing 12-minute budget, until that transition has been observed.
-  while (Date.now() < end && !(sawLoss && lossWhileAttacked && sawReturnToFalse)) {
+  while (Date.now() < end && !(sawLoss && lossWhileAttacked && sawReturnToFalse && sawThreat)) {
     await new Promise((r) => setTimeout(r, 3000));
     const o = await g.send({ op: 'observe', args: {} });
     const d = o.losses_since_last_observe;
@@ -39,6 +39,7 @@ try {
     if (o.self.under_attack) sawAttack = true;
     if (wasUnderAttack && !o.self.under_attack) sawReturnToFalse = true;
     wasUnderAttack = o.self.under_attack;
+    if (o.self.under_attack && o.enemy.players.some((p) => p.threats_near_me.length > 0)) sawThreat = true;
     if (d.units_lost + d.buildings_lost > 0) {
       sawLoss = true;
       if (o.self.under_attack) lossWhileAttacked = true;
@@ -49,6 +50,7 @@ try {
   assert.ok(sawLoss, 'the hard AI never killed anything of ours in 12 minutes — cannot test');
   assert.ok(sawAttack && lossWhileAttacked, 'lost units/buildings while under_attack never said true');
   assert.ok(sawReturnToFalse, 'under_attack never returned to false after an attack — it may be stuck true');
+  assert.ok(sawThreat, 'under attack, yet no visible enemy was ever reported near our base');
   const last = await g.send({ op: 'observe', args: {} });
   assert.equal(last.losses.units_lost + last.losses.buildings_lost, deltaSum + last.losses_since_last_observe.units_lost + last.losses_since_last_observe.buildings_lost,
     'the deltas do not add up to the cumulative counters');
