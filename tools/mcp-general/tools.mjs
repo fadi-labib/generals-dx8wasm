@@ -165,8 +165,10 @@ export const TOOLS = [
     op: 'train_now',
     description:
       'Train one squad containing this unit role right away, ahead of the team priorities. ' +
-      'Roles map to your faction (crusader_tank = your main battle tank, and so on). Confirm in ' +
-      'the next get_game_state production list.',
+      'Roles map to your faction (crusader_tank = your main battle tank, and so on). The result ' +
+      'names the team that was requested; confirm in team_queue in the next get_game_state (an ' +
+      'entry with that team and priority:true appears at once and leaves once the squad is ' +
+      'fully built), then in production — requested is not built.',
     inputSchema: { type: 'object', properties: { unit: { type: 'string', enum: UNITS } }, required: ['unit'], additionalProperties: false },
   },
   {

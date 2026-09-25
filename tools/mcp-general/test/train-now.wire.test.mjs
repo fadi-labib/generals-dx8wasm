@@ -12,6 +12,12 @@
 // observe() snapshot is asserted to have no /Airfield/i structure key, so a bridge that started
 // refusing for the wrong reason (or a flaky boot that happens to already have an airfield) can't
 // slip past it.
+//
+// fix-train: a rise in fielded+queued BattleMasters alone could not prove causation (a hard AI
+// with a finished war factory builds them on its own). The positive oracle is now team_queue:
+// the ordered team must gain a priority:true entry between the observe right before the accepted
+// call and the one right after it. Mutation-checked: with the bridge's buildSpecificTeam call
+// skipped (reply still accepted) this test fails on that assertion.
 import assert from 'node:assert/strict';
 import { bootGame } from './lib/game-harness.mjs';
 const g = await bootGame({ extra: '-bridge -aidifficulty hard -slowmofps 30', port: 8151 });
@@ -78,23 +84,50 @@ try {
   // require a role match that is NEW (not already present) — if the AI was already producing a
   // BattleMaster on its own (unprompted, same failure shape as build-now's barracks problem),
   // "production contains a matching item" alone would pass even if train_now did nothing.
+  // The same snapshot also records the whole team_queue: the team name is only known from the
+  // reply, so the priority-entry count for it is computed after the call from this list.
   let beforeCount = 0;
+  let beforeQueue = [];
   let r;
   const trainEnd = Date.now() + 3 * 60 * 1000;
   for (;;) {
     const snap = await g.send({ op: 'observe', args: {} });
+    assert.ok(Array.isArray(snap.team_queue), `observe must carry a team_queue array: ${JSON.stringify(snap.team_queue)}`);
     beforeCount = roleTotal(snap);
+    beforeQueue = snap.team_queue;
     r = await g.send({ op: 'train_now', args: { unit: 'crusader_tank' } });
     if (r.accepted || Date.now() >= trainEnd) break;
     await new Promise((res) => setTimeout(res, 5000));
   }
   assert.equal(r.accepted, true, `train_now crusader_tank should be accepted once the war factory finishes construction: ${JSON.stringify(r)}`);
   assert.equal(r.effect, 'requested_now', JSON.stringify(r));
-  assert.ok(r.team, `accepted train_now should echo the matched team: ${JSON.stringify(r)}`);
+  assert.ok(typeof r.team === 'string' && r.team.length > 0, `accepted train_now should echo the matched team: ${JSON.stringify(r)}`);
 
-  // 5) Within 90 s, fielded + queued BattleMasters must exceed the beforeCount baseline
-  //    (proves train_now queued something new, not that one was already queued by the AI on
-  //    its own). Counting the queue alone raced: an AI-queued unit finishing between polls
+  // 5) CAUSAL oracle: the ordered team must now sit in the AI's team build queue with
+  //    priority:true, one more such entry than immediately before the call. priority is
+  //    TeamInQueue::m_priorityBuild: only buildSpecificAITeam(proto, true) — the call train_now
+  //    makes via Player::buildSpecificTeam — sets it for a named team; the AI's own team queuing
+  //    passes false, and its priority dozer/supply-truck entries sit on the player's default
+  //    team, not a named production team. The flag is never cleared on a queued entry, and a
+  //    freshly queued BattleMaster team cannot finish building (and leave the queue) between
+  //    two back-to-back bridge requests. So an AI building BattleMasters on its own cannot
+  //    satisfy this; a bridge that replies accepted without calling the engine fails it.
+  const isOurs = (e) => e && e.team === r.team && e.priority === true;
+  const priorityBefore = beforeQueue.filter(isOurs).length;
+  const afterSnap = await g.send({ op: 'observe', args: {} });
+  assert.ok(Array.isArray(afterSnap.team_queue), `observe must carry a team_queue array: ${JSON.stringify(afterSnap.team_queue)}`);
+  const priorityAfter = afterSnap.team_queue.filter(isOurs).length;
+  assert.ok(
+    priorityAfter > priorityBefore,
+    `train_now crusader_tank was accepted (team ${r.team}) but team_queue gained no {team:"${r.team}", priority:true} ` +
+    `entry (before ${priorityBefore}, after ${priorityAfter}); before=${JSON.stringify(beforeQueue)} ` +
+    `after=${JSON.stringify(afterSnap.team_queue)} — the bridge must not claim accepted while doing nothing`,
+  );
+  console.log(`ok — train_now queued team ${r.team} with priority (priority entries ${priorityBefore} -> ${priorityAfter})`);
+
+  // 6) Secondary liveness check only (step 5 is the causal proof: a hard AI builds
+  //    BattleMasters on its own, so a rise here alone proves nothing). Within 90 s, fielded +
+  //    queued BattleMasters must exceed the beforeCount baseline. Counting the queue alone raced: an AI-queued unit finishing between polls
   //    leaves the queue and hides our +1. A finished unit moves from production to army, so
   //    the sum is invariant to completion; only a BattleMaster dying lowers it.
   let gained = false;
@@ -110,7 +143,7 @@ try {
     `train_now crusader_tank was accepted (team ${r.team}) but production never gained a new BattleMaster ` +
     `item within 90 s (baseline was ${beforeCount}) — the bridge must not claim accepted while doing nothing`,
   );
-  console.log(`ok — train_now crusader_tank accepted (team ${r.team}); production gained a new BattleMaster item within 90s`);
+  console.log(`ok — liveness: fielded+queued BattleMasters rose above ${beforeCount} within 90s`);
 } catch (e) { failure = e; } finally { await g.close(); }
 if (failure) { console.error(failure.message); process.exit(1); }
 process.exit(0);
