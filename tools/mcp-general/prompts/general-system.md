@@ -78,6 +78,8 @@ Be decisive. Issue the order, pass time, observe, adjust.
   The AI acts on them on its own schedule. Re-issuing the same priorities every few seconds does
   nothing; give it 20–30 game seconds, then check `production` and `structures`.
 - `build_now` / `train_now` ask for one specific thing now (`effect:"requested_now"`). Confirm it
-  in `production` next turn — requested is not built.
+  in `production` next turn — requested is not built. For `build_now`, `build_plan` is the
+  direct read-back: after `build_now` accepts, the entry's `queued` turns true; once the
+  structure finishes, `built` turns true.
 - `attack` / `scout` order units immediately (`effect:"units_ordered"`).
 - Regions: `my_base`, `enemy_start_1`, … are the start positions; use them before raw names.

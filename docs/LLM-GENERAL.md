@@ -300,6 +300,8 @@ Shape and key names are exact; the values are illustrative.
   "structures": { "ChinaCommandCenter": 1, "ChinaPowerPlant": 2, "ChinaSupplyCenter": 1 },
   "army": { "total": 9, "by_type": { "ChinaVehicleSupplyTruck": 3, "ChinaTankBattleMaster": 6 }, "teams": [] },
   "production": [ { "factory": "ChinaWarFactory", "item": "ChinaTankBattleMaster", "kind": "unit", "percent": 42, "remaining": 2 } ],
+  "build_plan": [ { "template": "ChinaPowerPlant", "built": false, "queued": true },
+    { "template": "ChinaBarracks", "built": true, "queued": false } ],
   "losses": { "units_lost": 2, "buildings_lost": 0, "units_destroyed": 5, "buildings_destroyed": 0,
     "units_built": 14, "buildings_built": 6 },
   "losses_since_last_observe": { "units_lost": 0, "buildings_lost": 0, "units_destroyed": 1,
@@ -320,7 +322,13 @@ recently), unlike `under_attack`/`last_attacked_seconds_ago` which are recency-g
 lists visible enemy units within 500 world units (XY only, ignoring height) of any of our
 structures, `[{type,count}]` sorted by count, per enemy player. `production[].remaining` is an
 **integer quantity** (how many more of that item are queued behind/including this one), not a
-time — use `percent` for progress on the item currently building. `losses`/`losses_since_last_observe`
+time — use `percent` for progress on the item currently building. `build_plan` is the bound
+player's own build list, in order (`[]` if it has none); each entry is `{template, built, queued}`
+where `built` means a live object already exists for that entry and `queued` is the priority-build
+flag `build_now` sets — the direct read-back of a `build_now` order: after `build_now` accepts,
+the matching entry's `queued` turns `true`; once the structure finishes, `built` also turns `true`
+(`queued` is never cleared once set — a finished entry can show both `built:true` and
+`queued:true`). `losses`/`losses_since_last_observe`
 are cumulative / delta-since-last-`observe` counters, each carrying all **six** keys
 (`units_lost`, `buildings_lost`, `units_destroyed`, `buildings_destroyed`, `units_built`,
 `buildings_built`); the delta resets to zero after each `observe` unless read through `wait`,

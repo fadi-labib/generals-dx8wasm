@@ -153,7 +153,8 @@ export const TOOLS = [
       'Tell your builders to start one structure as soon as they can, ahead of the build ' +
       'plan. Use when you need something specific now (a power plant when power is negative, ' +
       'a war factory to switch to tanks). The result names the template that was requested; ' +
-      'confirm it in the next get_game_state (production / structures) — requested is not built.',
+      'confirm in build_plan in the next get_game_state (the matching entry\'s queued turns ' +
+      'true, then built once it finishes) — requested is not built.',
     inputSchema: { type: 'object', properties: { structure: { type: 'string', enum: STRUCTURES } }, required: ['structure'], additionalProperties: false },
   },
   {

@@ -228,7 +228,7 @@ Eight tools, all it sees:
 
 | Tool | What it does |
 |---|---|
-| `get_game_state` | Its economy, base, army, combat state (under attack? losses?), production, and only the enemy units it has actually scouted (fog of war applies) |
+| `get_game_state` | Its economy, base, army, combat state (under attack? losses?), production, build plan (queued/built), and only the enemy units it has actually scouted (fog of war applies) |
 | `set_build_priorities` | The order its base builds structures in |
 | `set_team_priorities` | Which unit types it trains, by priority (roles like `crusader_tank` map to its own faction's units) |
 | `attack` | Send its army to a map region — the executor handles pathing and fighting |
