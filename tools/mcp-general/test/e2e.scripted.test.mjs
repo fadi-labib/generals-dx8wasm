@@ -26,6 +26,7 @@ import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { bridgeExtra } from './lib/bridge-extra.mjs';
+import { parseResult } from './lib/result.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '..', '..', '..');
@@ -104,7 +105,7 @@ async function tool(name, args, deadlineMs = STEP_MS) {
   while (Date.now() < end) {
     const res = await client.callTool({ name, arguments: args });
     if (res.isError) { lastErr = res.content?.[0]?.text; await sleep(2000); continue; }
-    try { return JSON.parse(res.content[0].text); } catch (e) { lastErr = e.message; await sleep(1000); }
+    try { return parseResult(res); } catch (e) { lastErr = e.message; await sleep(1000); }
   }
   throw new Error(`tool ${name} never succeeded within ${deadlineMs}ms (last: ${lastErr}). ` +
     `console tail:\n${consoleLines.slice(-12).join('\n')}`);

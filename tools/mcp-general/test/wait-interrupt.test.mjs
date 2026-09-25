@@ -22,6 +22,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import assert from 'node:assert/strict';
 import { createMcpServer } from '../mcp-server.mjs';
+import { parseResult } from './lib/result.mjs';
 
 async function connect(control, extra = {}) {
   const server = createMcpServer({ control, ...extra });
@@ -35,7 +36,7 @@ async function connect(control, extra = {}) {
 async function callTool(client, name, args, options) {
   const res = await client.callTool({ name, arguments: args }, undefined, options);
   assert.ok(!res.isError, `${name} returned isError: ${JSON.stringify(res)}`);
-  return JSON.parse(res.content[0].text);
+  return parseResult(res);
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

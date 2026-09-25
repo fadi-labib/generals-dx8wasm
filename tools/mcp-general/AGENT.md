@@ -43,6 +43,9 @@ Command & Conquer: Generals Zero Hour skirmish against the built-in AI.
 Region names for `attack`/`scout` come from `get_game_state`'s `map.regions`, which starts with
 `my_base` and `enemy_start_1..N` once your command center is found.
 
+Every successful tool result carries a short plain-text report (block 1) plus the same data as
+compact JSON (block 2) and `structuredContent`; only an `isError:true` result keeps one block.
+
 ## Prerequisites
 
 1. A built engine (`scripts/build-engine.sh z_generals` for `build/wasm-engine/GeneralsMD/` — Debug,

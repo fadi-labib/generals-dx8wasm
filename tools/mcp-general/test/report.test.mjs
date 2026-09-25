@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { renderReport } from '../report.mjs';
+
+const snap = (over = {}) => ({
+  ready: true, match_id: 5, match: 'ongoing',
+  self: { faction: 'China', cash: 4200, power: { surplus: 20 }, under_attack: false },
+  army: { total: 12, by_type: {} },
+  production: [], build_plan: [], changes: {}, alerts: [],
+  enemy: { players: [{ player: 2, threats_near_me: [] }] },
+  ...over,
+});
+
+test('snapshot: headline and "nothing new"', () => {
+  const r = renderReport('get_game_state', snap());
+  assert.equal(r.split('\n')[0], 'China | cash 4200 | power +20 | 12 units | match ongoing');
+  assert.match(r, /^Since last look: nothing new$/m);
+  assert.doesNotMatch(r, /Alerts:|Threats|Building:|\{/);
+});
+
+test('snapshot: changes, alerts, threats and building are rendered', () => {
+  const r = renderReport('get_game_state', snap({
+    changes: { structures_lost: { ChinaPowerPlant: 1 }, structures_completed: { ChinaWarFactory: 1 },
+      units_lost: { ChinaTankBattleMaster: 2 }, enemy_seen: { AmericaTankCrusader: 3 } },
+    alerts: ['under_attack', 'power_negative'],
+    enemy: { players: [{ player: 2, threats_near_me: [{ type: 'AmericaTankCrusader', count: 3 }] }] },
+    production: [{ factory: 'ChinaWarFactory', item: 'ChinaTankBattleMaster', kind: 'unit', percent: 40, remaining: 1 }],
+  }));
+  assert.match(r, /lost ChinaPowerPlant/);
+  assert.match(r, /finished ChinaWarFactory/);
+  assert.match(r, /units lost: ChinaTankBattleMaster x2/);
+  assert.match(r, /enemy seen: AmericaTankCrusader x3/);
+  assert.match(r, /^Alerts: under_attack, power_negative$/m);
+  assert.match(r, /^Threats near base: AmericaTankCrusader x3$/m);
+  assert.match(r, /^Building: .*ChinaTankBattleMaster/m);
+  assert.ok(r.split('\n').length <= 6);
+});
+
+test('snapshot: first look', () => {
+  assert.match(renderReport('get_game_state', snap({ changes: { first_look: true } })), /first look of this match/);
+});
+
+test('not ready', () => {
+  assert.equal(renderReport('get_game_state', { ready: false, reason: 'bridge player not bound yet', frame: 3 }),
+    'Not ready: bridge player not bound yet. Wait a few seconds and call get_game_state again.');
+});
+
+test('wait: completed, cut short, interrupted, cancelled, not started', () => {
+  assert.match(renderReport('wait', { accepted: true, completed: true, waited_game_seconds: 20, state: snap() }),
+    /^Waited 20 game s \(completed\)\nChina \| cash 4200/);
+  assert.match(renderReport('wait', { accepted: true, completed: false, waited_game_seconds: 7.5, state: snap() }),
+    /^Waited 7\.5 game s \(cut short by the wall cap\)/);
+  assert.equal(renderReport('wait', { accepted: false, completed: false, interrupted: true, reason: 'match reset: match_id changed' }),
+    'Wait interrupted: match reset: match_id changed. Call get_game_state before acting.');
+  assert.equal(renderReport('wait', { accepted: false, completed: false, cancelled: true }), 'Wait cancelled.');
+  assert.equal(renderReport('wait', { accepted: false, completed: false, reason: 'game not ready (bridge player not bound)' }),
+    'Wait did not start: game not ready (bridge player not bound).');
+});
+
+test('refusals lead with REFUSED and add a retry hint', () => {
+  const r1 = renderReport('train_now', { accepted: false, reason: 'cannot train X now: required factories/tech missing' });
+  assert.match(r1, /^REFUSED: cannot train X now/);
+  assert.match(r1, /Retry once the factory is finished\.$/);
+  const r2 = renderReport('build_now', { accepted: false, reason: 'every barracks in the build list is already built or queued' });
+  assert.match(r2, /^REFUSED: .*Wait; it is already a priority\.$/);
+  assert.match(renderReport('attack', { accepted: false, reason: 'no attack-role teams available' }), /^REFUSED: no attack-role teams available$/);
+});
+
+test('accepted write replies say what happened and how to confirm', () => {
+  assert.equal(renderReport('build_now', { accepted: true, effect: 'requested_now', template: 'ChinaWarFactory' }),
+    'Requested ChinaWarFactory now. Confirm: build_plan entry queued.');
+  assert.equal(renderReport('train_now', { accepted: true, effect: 'requested_now', team: 'China Big Base Expanders1' }),
+    'Requested team China Big Base Expanders1 now. Confirm: team_queue entry with priority:true.');
+  // NOTE: attack's real reply field is `target` (docs/LLM-GENERAL.md §5), not `target_region`.
+  assert.equal(renderReport('attack', { accepted: true, effect: 'units_ordered', target: 'enemy_start_1', warning: 'target not visible' }),
+    'Attack ordered to enemy_start_1. Warning: target not visible');
+  assert.match(renderReport('set_build_priorities', { accepted: true, effect: 'priority_changed', applied_order: ['power_plant', 'war_factory'] }),
+    /^Build order set: power_plant, war_factory\./);
+});
+
+test('list_regions', () => {
+  assert.equal(renderReport('list_regions', { ready: true, regions: ['my_base', 'enemy_start_1', 'Waypoint 3'], aliases: ['my_base', 'enemy_start_1'] }),
+    '3 regions. Named: my_base, enemy_start_1.');
+});

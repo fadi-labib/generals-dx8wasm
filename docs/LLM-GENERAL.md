@@ -232,6 +232,14 @@ await control.send({ op: 'attack', args: { target_region: state.map.regions[0] }
 
 ## 5. The nine tools
 
+**Result format.** Every successful `tools/call` result carries the same data three ways: the
+first text block is a short (at most 6-line), plain-text report meant to be read at a glance
+(`tools/mcp-general/report.mjs`); the second text block is the compact JSON shown in the reply
+tables below; and `structuredContent` carries the identical value, typed. A client that renders
+text shows the report; the data behind it is the same in the other two, so either is fine to
+parse. An `isError:true` result (a bad call, a control-channel failure) keeps a single text block,
+the error message.
+
 Declared in `tools/mcp-general/tools.mjs`, served by `tools/list`. Column three is the control-op
 the tool compiles to; `wait` has none. Every accepted write reply carries an `effect` field so the
 caller can tell what kind of thing just happened: `priority_changed` (the two `set_*` tools —

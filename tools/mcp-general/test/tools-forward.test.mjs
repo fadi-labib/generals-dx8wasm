@@ -9,6 +9,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import assert from 'node:assert/strict';
 import { createMcpServer } from '../mcp-server.mjs';
+import { parseResult } from './lib/result.mjs';
 
 const sent = [];
 let frame = 1000;
@@ -44,11 +45,16 @@ await client.connect(clientTransport);
 async function call(name, args) {
   const res = await client.callTool({ name, arguments: args });
   assert.ok(!res.isError, `${name} returned isError: ${JSON.stringify(res)}`);
-  return JSON.parse(res.content[0].text);
+  return parseResult(res);
 }
 
 // 1) get_game_state -> observe {}
-let r = await call('get_game_state', {});
+const gsRes = await client.callTool({ name: 'get_game_state', arguments: {} });
+assert.ok(!gsRes.isError, `get_game_state returned isError: ${JSON.stringify(gsRes)}`);
+assert.equal(gsRes.content.length, 2, 'a successful result has exactly two text blocks');
+assert.doesNotMatch(gsRes.content[0].text, /\{/, 'the report block is plain text, no JSON');
+assert.deepEqual(gsRes.structuredContent, JSON.parse(gsRes.content.at(-1).text));
+let r = parseResult(gsRes);
 assert.deepEqual(sent.at(-1), { op: 'observe', args: {} });
 
 // 2) set_build_priorities -> set_build_list {order}
@@ -133,11 +139,11 @@ const rawClient = new Client({ name: 'forward-test-raw', version: '0.0.0' }, { c
 await rawClient.connect(rawClientTransport);
 
 const gs = await rawClient.callTool({ name: 'get_game_state', arguments: {} });
-const gsParsed = JSON.parse(gs.content[0].text);
+const gsParsed = parseResult(gs);
 assert.deepEqual(gsParsed.map.regions, ['my_base', 'enemy_start_1']);
 
 const lr = await rawClient.callTool({ name: 'list_regions', arguments: {} });
-const lrParsed = JSON.parse(lr.content[0].text);
+const lrParsed = parseResult(lr);
 assert.equal(lrParsed.ready, true);
 assert.deepEqual(lrParsed.regions, RAW.map.regions);
 assert.deepEqual(lrParsed.aliases, ['my_base', 'enemy_start_1']);
@@ -166,19 +172,19 @@ await rawClient.close();
   const changesClient = new Client({ name: 'changes-test', version: '0.0.0' }, { capabilities: {} });
   await changesClient.connect(ct);
 
-  const first = JSON.parse((await changesClient.callTool({ name: 'get_game_state', arguments: {} })).content[0].text);
+  const first = parseResult(await changesClient.callTool({ name: 'get_game_state', arguments: {} }));
   assert.deepEqual(first.changes, { first_look: true });
 
   snap = { ...snap, structures: { ChinaCommandCenter: 1 } }; // ChinaPowerPlant lost
-  const second = JSON.parse((await changesClient.callTool({ name: 'get_game_state', arguments: {} })).content[0].text);
+  const second = parseResult(await changesClient.callTool({ name: 'get_game_state', arguments: {} }));
   assert.deepEqual(second.changes, { structures_lost: { ChinaPowerPlant: 1 } });
 
   snap = { ...snap, self: { ...snap.self, under_attack: true } };
-  const third = JSON.parse((await changesClient.callTool({ name: 'get_game_state', arguments: {} })).content[0].text);
+  const third = parseResult(await changesClient.callTool({ name: 'get_game_state', arguments: {} }));
   assert.ok(third.alerts.includes('under_attack'), 'alerts should include under_attack');
 
   snap = { ...snap, match_id: 43 };
-  const fourth = JSON.parse((await changesClient.callTool({ name: 'get_game_state', arguments: {} })).content[0].text);
+  const fourth = parseResult(await changesClient.callTool({ name: 'get_game_state', arguments: {} }));
   assert.deepEqual(fourth.changes, { first_look: true }, 'a match_id change is a first look again');
 
   await changesClient.close();

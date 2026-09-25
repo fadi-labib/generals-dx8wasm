@@ -17,6 +17,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import assert from 'node:assert/strict';
 import { createMcpServer } from '../mcp-server.mjs';
+import { parseResult } from './lib/result.mjs';
 
 async function callWait(control, seconds, extra = {}) {
   const server = createMcpServer({ control, ...extra });
@@ -26,7 +27,7 @@ async function callWait(control, seconds, extra = {}) {
   await client.connect(clientTransport);
   const res = await client.callTool({ name: 'wait', arguments: { seconds } });
   assert.ok(!res.isError, `wait returned isError: ${JSON.stringify(res)}`);
-  const parsed = JSON.parse(res.content[0].text);
+  const parsed = parseResult(res);
   await client.close();
   return parsed;
 }

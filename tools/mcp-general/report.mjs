@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// Plain-text report line(s) for a tool result, meant for a human or a model
+// to skim before it bothers with the JSON block. Pure function, no I/O.
+// docs/LLM-GENERAL.md §5/§6 give the exact reply shapes this reads; field
+// names here are the real ones, not invented (see the `attack` note below).
+
+const WRITE_TOOLS = new Set([
+  'set_build_priorities', 'set_team_priorities', 'build_now', 'train_now', 'attack', 'scout',
+]);
+
+const join = (obj) => Object.keys(obj).join(', ');
+const joinCounts = (obj) => Object.entries(obj).map(([t, c]) => `${t} x${c}`).join(', ');
+
+function sinceLastLook(changes) {
+  if (!changes) return 'nothing new';
+  if (changes.first_look) return 'first look of this match';
+  const parts = [];
+  if (changes.structures_started) parts.push(`started ${join(changes.structures_started)}`);
+  if (changes.structures_completed) parts.push(`finished ${join(changes.structures_completed)}`);
+  if (changes.structures_lost) parts.push(`lost ${join(changes.structures_lost)}`);
+  if (changes.units_gained) parts.push(`units gained: ${joinCounts(changes.units_gained)}`);
+  if (changes.units_lost) parts.push(`units lost: ${joinCounts(changes.units_lost)}`);
+  if (changes.enemy_seen) parts.push(`enemy seen: ${joinCounts(changes.enemy_seen)}`);
+  return parts.length ? parts.join('; ') : 'nothing new';
+}
+
+function threatsNearBase(enemy) {
+  const threats = [];
+  for (const p of enemy?.players ?? []) {
+    for (const t of p.threats_near_me ?? []) threats.push(`${t.type} x${t.count}`);
+  }
+  return threats;
+}
+
+function buildingNow(snap) {
+  const parts = [];
+  for (const p of snap.production ?? []) parts.push(`${p.item} (${p.percent}%)`);
+  for (const b of snap.build_plan ?? []) {
+    if (b.under_construction) parts.push(`${b.template} (under construction)`);
+  }
+  return parts;
+}
+
+// Rendering for a ready snapshot (get_game_state's result, or wait's `state`).
+function renderSnapshot(snap) {
+  const { faction, cash, power } = snap.self ?? {};
+  const surplus = power?.surplus ?? 0;
+  const sign = surplus >= 0 ? '+' : '';
+  const lines = [
+    `${faction} | cash ${cash} | power ${sign}${surplus} | ${snap.army?.total ?? 0} units | match ${snap.match}`,
+    `Since last look: ${sinceLastLook(snap.changes)}`,
+  ];
+  if (snap.alerts?.length) lines.push(`Alerts: ${snap.alerts.join(', ')}`);
+  const threats = threatsNearBase(snap.enemy);
+  if (threats.length) lines.push(`Threats near base: ${threats.join(', ')}`);
+  const building = buildingNow(snap);
+  if (building.length) lines.push(`Building: ${building.join(', ')}`);
+  return lines.join('\n');
+}
+
+function notReady(result) {
+  return `Not ready: ${result.reason}. Wait a few seconds and call get_game_state again.`;
+}
+
+function renderWait(result) {
+  if (result.cancelled) return 'Wait cancelled.';
+  if (result.interrupted) return `Wait interrupted: ${result.reason}. Call get_game_state before acting.`;
+  if (!result.accepted) return `Wait did not start: ${result.reason}.`;
+  const headline = `Waited ${result.waited_game_seconds} game s (${result.completed ? 'completed' : 'cut short by the wall cap'})`;
+  return `${headline}\n${renderSnapshot(result.state)}`;
+}
+
+function refusalHint(reason) {
+  if (/factor|tech/i.test(reason)) return ' Retry once the factory is finished.';
+  if (/already built or queued/.test(reason)) return ' Wait; it is already a priority.';
+  return '';
+}
+
+function renderWrite(toolName, result) {
+  if (!result.accepted) return `REFUSED: ${result.reason}${refusalHint(result.reason)}`;
+  switch (toolName) {
+    case 'set_build_priorities':
+      return `Build order set: ${(result.applied_order ?? []).join(', ')}. The AI builds in this order on its own schedule.`;
+    case 'set_team_priorities':
+      return `Team priorities set for ${(result.active_teams ?? []).map((t) => t.name).join(', ')}.`;
+    case 'build_now':
+      return `Requested ${result.template} now. Confirm: build_plan entry queued.`;
+    case 'train_now':
+      return `Requested team ${result.team} now. Confirm: team_queue entry with priority:true.`;
+    case 'attack': {
+      // The reply's field is `target` (docs/LLM-GENERAL.md §5), not `target_region`
+      // (that name is only the request arg).
+      let r = `Attack ordered to ${result.target}.`;
+      if (result.warning) r += ` Warning: ${result.warning}`;
+      return r;
+    }
+    case 'scout':
+      return `Scout sent to ${result.region}.`;
+    default:
+      return 'OK.';
+  }
+}
+
+export function renderReport(toolName, result) {
+  if (result && result.ready === false) return notReady(result);
+  if (toolName === 'wait') return renderWait(result);
+  if (toolName === 'get_game_state') return renderSnapshot(result);
+  if (toolName === 'list_regions') {
+    return `${result.regions.length} regions. Named: ${result.aliases.join(', ')}.`;
+  }
+  if (WRITE_TOOLS.has(toolName)) return renderWrite(toolName, result);
+  return 'OK.';
+}

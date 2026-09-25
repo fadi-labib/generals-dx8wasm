@@ -31,6 +31,7 @@ import { TOOLS } from './tools.mjs';
 import { validateArgs } from './validate.mjs';
 import { shapeSnapshot, isRegionAlias } from './view.mjs';
 import { computeChanges, computeAlerts } from './changes.mjs';
+import { renderReport } from './report.mjs';
 
 // Build an MCP server whose tools forward to the given control channel.
 // `control` must expose `send({op, args}) => Promise<result>` (the Task-2.2
@@ -176,7 +177,16 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
           if (!delta) return;
           for (const [k, v] of Object.entries(delta)) totalLosses[k] = (totalLosses[k] ?? 0) + v;
         };
-        const cancelledReply = () => ({ content: [{ type: 'text', text: JSON.stringify({ accepted: false, completed: false, cancelled: true, wall_seconds: (Date.now() - t0) / 1000 }) }] });
+        const cancelledReply = () => {
+          const cancelled = { accepted: false, completed: false, cancelled: true, wall_seconds: (Date.now() - t0) / 1000 };
+          return {
+            content: [
+              { type: 'text', text: renderReport('wait', cancelled) },
+              { type: 'text', text: JSON.stringify(cancelled) },
+            ],
+            structuredContent: cancelled,
+          };
+        };
         // Hand the accumulated totals back to the carry (cancel, interruption).
         const carryTotals = () => { addCarry(totalLosses, owed?.matchId); owed = null; };
         // Nothing to deliver to: don't consume a delta into the void.
@@ -319,9 +329,17 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
         content: [{ type: 'text', text: `control channel error: ${e && e.message ? e.message : e}` }],
       };
     }
-    // The observation / apply reply is one JSON object; return it as the tool
-    // result's text content (spec A.1: "returned as the tool result's text").
-    return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+    // The observation / apply reply is one JSON object; the first text block
+    // is a short human-readable report of it (report.mjs), the second the
+    // compact JSON itself (spec A.1: "returned as the tool result's text"),
+    // and `structuredContent` carries the same data typed.
+    return {
+      content: [
+        { type: 'text', text: renderReport(name, result) },
+        { type: 'text', text: JSON.stringify(result) },
+      ],
+      structuredContent: result,
+    };
   }
 
   // tools/call — wrap dispatch() in a span (attributes per spec §12) when a
@@ -338,14 +356,15 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
     try {
       const res = await dispatch(name, args, signal);
       span.setAttribute('tool.result', res.isError ? 'error' : 'ok');
-      const text = res && !res.isError ? res.content?.[0]?.text : undefined;
-      if (text) {
-        try {
-          const parsed = JSON.parse(text);
+      try {
+        const parsed = !res.isError
+          ? (res.structuredContent !== undefined ? res.structuredContent : JSON.parse(res.content.at(-1).text))
+          : undefined;
+        if (parsed) {
           if (typeof parsed.accepted === 'boolean') span.setAttribute('tool.accepted', parsed.accepted);
           if (parsed.warning) span.setAttribute('warning', String(parsed.warning)); // fog annotation
-        } catch { /* result wasn't JSON; skip enrichment */ }
-      }
+        }
+      } catch { /* result wasn't JSON; skip enrichment */ }
       return res;
     } finally {
       span.end();
