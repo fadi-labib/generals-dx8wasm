@@ -349,8 +349,6 @@ the commits in `git log f40fe92..HEAD` and the engine's `git log 0243f5bd9..HEAD
    `1cfe0199`); `train-now.wire`'s oracle is now causal and mutation-checked — the observe right
    after an accepted `train_now` must hold one more matching `team_queue` entry than the observe
    right before it, not just a coincidental army/production rise (`8de6799`).
-7. `lifecycle.test.mjs` is now `lifecycle.wire.test.mjs` — a wire test, not a unit test
-   (renamed in `d2be7a4`).
 
 | Command | Result | Key line / reason | Duration |
 |---|---|---|---|
