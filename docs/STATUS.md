@@ -193,12 +193,15 @@ backend and runs a real, playable build.
 - **Touch controls** — built and gesture-verified (tap / hold=right-click / pinch / two-finger
   scroll), but never used on an actual phone, so the tuning is unvalidated.
   ([`MANUAL-TESTS.md`](MANUAL-TESTS.md) T1/T3.)
-- **LLM General** (merged 2026-09-23, opt-in behind `-control`/`-bridge`) — an MCP server lets a
-  model steer the skirmish AI's build list, team priorities, attacks and scouting through a
-  `/control` WebSocket into the engine's `ControlBridge`. Machine-verified: seven wire tests and a
-  scripted end-to-end match on the real GPU. **No human has watched a model play a full match
-  yet**, and the seven review findings left open are in [`OPEN-ITEMS.md` §LG](OPEN-ITEMS.md).
-  Reference: [`LLM-GENERAL.md`](LLM-GENERAL.md).
+- **LLM General** (merged 2026-09-23, opt-in behind `-control`/`-bridge`; v2 follow-up fixes
+  verified 2026-09-25) — an MCP server lets a model steer the skirmish AI's build list, team
+  priorities, attacks, scouting and direct build/train orders through a `/control` WebSocket into
+  the engine's `ControlBridge`, with real combat awareness (`under_attack`, `attackers_this_match`,
+  losses), a `build_plan` snapshot and game-time `wait`. Machine-verified: 11 unit-test files, 16
+  wire tests and a scripted end-to-end match (both `-control` and `-bridge`) on the real GPU
+  (`docs/superpowers/RESULTS-llm-general.md` "v2 verification"). **No human has watched a model
+  play a full match yet** — that is the next step before merge — and the remaining review findings
+  are in [`OPEN-ITEMS.md` §LG](OPEN-ITEMS.md). Reference: [`LLM-GENERAL.md`](LLM-GENERAL.md).
 
 **Since 2026-07-26, in brief** (full narrative: [`SESSION-RECORD-2026-08.md`](SESSION-RECORD-2026-08.md)):
 - **Asset bundle 2.10 GB → 1.27 GiB** and signed off after a full play-through; the remaining size

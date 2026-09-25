@@ -314,34 +314,61 @@ Command Center — while `self.under_attack` kept reporting `false`.
 
 ---
 
-## v2 verification (2026-09-25)
+## v2 verification (2026-09-25, commit f40fe92, engine 0243f5bd9)
 
-Full verification of `2026-09-24-llm-general-v2` (Tasks 1–11), run in the worktree
-(`.worktrees/llm-general-v2`, branch `llm-general-v2`) against the Release engine
-(`GX_BUILD_DIR=build/wasm-engine-release`) unless noted. Every command below ran in the
-foreground with an explicit timeout.
+Full re-verification of the `2026-09-25-llm-general-v2-followup` plan (Tasks 1–6) on the
+final tree of branch `llm-general-v2`, run in the worktree (`.worktrees/llm-general-v2`)
+against the Release engine (`GX_BUILD_DIR=build/wasm-engine-release`) unless noted. Every
+command ran in the foreground (long-running ones via a backgrounded PID polled in bounded
+foreground calls, per the harness rules); full output is in
+`.superpowers/sdd/2026-09-25-llm-general-v2-followup/verification.log`.
 
-| Command | Result | Duration (approx.) |
-|---|---|---|
-| `bash scripts/ci.sh` | **ALL GREEN** | ~2 min |
-| `(cd tools/mcp-general && node --test $(ls test/*.test.mjs \| grep -v -e wire -e e2e))` — 12 unit suites | **12/12 pass** (includes `lifecycle.test.mjs` against the Debug build) | ~5.4 s |
-| `ready.wire.test.mjs` (`-control`) | **PASS** — `ready:false` observed race-dependent (bind won it this run), `ready:true` with faction afterward | ~1 min |
-| `observe.wire.test.mjs` (`-control`) | **PASS** — full snapshot incl. `losses`, `losses_since_last_observe`, semantic `map.regions` (`my_base`, `enemy_start_1`, then raw names) | ~1 min |
-| `set-build-list.wire.test.mjs` (`-control`) | **PASS** — `effect:"priority_changed"`, `applied_order` | ~1 min |
-| `set-team-priorities.wire.test.mjs` (`-control`) | **PASS** — `effect:"priority_changed"`, `active_teams` (24 China team prototypes) | ~1 min |
-| `attack.wire.test.mjs` (`-control -aidifficulty hard -slowmofps 30`, replacing `-stress`) | **PASS** — fogged-target `accepted:true` + `warning`, unknown region `accepted:false` | ~1 min |
-| `scout.wire.test.mjs` (`-control -aidifficulty hard -slowmofps 30`, replacing `-stress`) | **PASS** — `scout_dispatched:"ChinaInfantryRedguard"`, region echoed | ~1 min |
-| `bridge-player.wire.test.mjs` (`-bridge -aidifficulty hard -slowmofps 30`, replacing `-stress`) | **PASS** — binds `China`, non-empty `applied_order` | ~1 min |
-| `opponent.wire.test.mjs` (`-bridge -aidifficulty hard -slowmofps 30`, replacing `-stress`) | **PASS** — distinct fighting AI opponent (`America`) confirmed | ~1 min |
-| `build-now.wire.test.mjs` (`-bridge`) | **PASS** — `effect:"requested_now"` | ~1 min |
-| `production.wire.test.mjs` (`-bridge`) | **PASS** — real production entry (`ChinaSupplyCenter` → `ChinaVehicleSupplyTruck`, `percent`, `remaining`) | ~1 min |
-| `regions.wire.test.mjs` (`-bridge`) | **PASS** — `my_base` + `enemy_start_1` resolve and echo | ~1 min |
-| `combat-awareness.wire.test.mjs` (`-bridge -aidifficulty hard -slowmofps 30`) | **PASS** — `under_attack`/`attacked_by`/`losses` tracked a real attack, oracle guards (start-state false, true→false transition, threat correlation) all satisfied | ~4 min this run (budget up to 12 min) |
-| `match-state.wire.test.mjs` (`-bridge -aidifficulty hard -slowmofps 30`) | **SKIP** (documented-acceptable) — "the match did not end within 20 minutes; match field only proved 'ongoing'" | 20 min |
-| `timeout 1200 node tools/mcp-general/test/e2e.scripted.test.mjs` (`-control`, default) | **PASS** (after a fix — see below) | <1 min |
-| `EXTRA=-bridge timeout 1200 node tools/mcp-general/test/e2e.scripted.test.mjs` | **PASS** | <1 min |
-| Flag-less 90 s boot probe (`.superpowers/sdd/2026-09-24-llm-general-v2/console-probe.mjs`, `REPO=$PWD PORT=8190 EXTRA='' GX_BUILD_DIR=build/wasm-engine-release MAP='Maps\Alpine Assault.map' SOAK_S=90`) | **PASS** — `bridgeLines:0`, `aborts:[]`, `lastFrame:2445` | ~95 s |
+What changed since the previous (2026-09-25, pre-fix-wave) record, driving this re-run:
+1. `wait` counts only once ready, from a baseline, and reports `completed` (no more `capped`).
+2. New snapshot field `build_plan` (template/built/queued); new `build-plan.wire` test;
+   `build-now.wire` proves state via `build_plan` instead of a raw `effect` string.
+3. `train-now.wire` exercises the positive path (a new BattleMaster in production).
+4. `attacked_by` renamed `attackers_this_match`, enemies only; per-loss flaky assert dropped
+   in `combat-awareness.wire`.
+5. Region aliases (`my_base`) resolve before the first observe (`regions.wire` new first phase).
+6. `lifecycle.test.mjs` renamed `lifecycle.wire.test.mjs`; unit suite now 11 files; 16 wire tests.
 
-**One bug found and fixed by this task:** `e2e.scripted.test.mjs` still asserted `typeof waited.frame === 'number'` — a holdover from before Task 10 changed `wait`'s reply shape to `{accepted, waited_game_seconds, wall_seconds, state}`. Every run of the scripted E2E failed on this assertion regardless of engine behavior. Fixed to assert `waited.waited_game_seconds` and `waited.state.frame` instead (both E2E runs above are post-fix).
+| Command | Result | Key line / reason | Duration (approx.) |
+|---|---|---|---|
+| `bash scripts/ci.sh` | **ALL GREEN** | `ALL GREEN (fast checks; set CI_HEAVY=1 for the capture gates …)` | ~1 min |
+| `(cd tools/mcp-general && node --test $(ls test/*.test.mjs \| grep -v -e wire -e e2e))` — 11 unit files | **11/11 pass** | `# tests 11 / # pass 11 / # fail 0` | ~7 s |
+| `attack.wire.test.mjs` | **PASS** | fogged-target `accepted:true` + warning; unknown region `accepted:false` | ~1 min |
+| `bridge-player.wire.test.mjs` | **PASS** | binds `China`; `observe()` reports `attackers_this_match:[]`; `set_build_list` acted on bridge AI | ~1 min |
+| `build-now.wire.test.mjs` | **PASS** | barracks refused post-hoc, `build_plan` confirms every barracks entry built/queued | ~2 min |
+| `build-plan.wire.test.mjs` | **PASS** | `build_now airfield` flipped `ChinaAirfield` (entry 10) to `queued` | ~2 min |
+| `combat-awareness.wire.test.mjs` | **PASS** | `under_attack`, `attackers_this_match` and losses track a real attack | ~12 s |
+| `lifecycle.wire.test.mjs` | **PASS** | `PASS: lifecycle.wire.test.mjs` | ~1 min |
+| `match-state.wire.test.mjs` (1st run, `timeout 1200`) | **SKIP-outer** (not the test's own verdict) | killed by the outer `timeout 1200` before the test's own 20-min deadline fired (exit 124), no verdict printed | 20 min |
+| `match-state.wire.test.mjs` (re-run, `timeout 1500`) | **SKIP** (documented-acceptable) | test's own verdict: `"the match did not end within 20 minutes; match field only proved 'ongoing'"`, exit 0 | ~21 min |
+| `observe.wire.test.mjs` | **PASS** | full snapshot incl. `build_plan`, `attackers_this_match:[]`, semantic `map.regions` | ~1 min |
+| `opponent.wire.test.mjs` | **PASS** | bridge player + distinct fighting skirmish-AI opponent (`America`) confirmed | ~15 s |
+| `production.wire.test.mjs` | **PASS** | real production entry (`ChinaSupplyCenter` → `ChinaVehicleSupplyTruck`, `percent`, `remaining`) | ~15 s |
+| `ready.wire.test.mjs` | **PASS** | `ready:false` observed (bind won the race) then `ready:true` with faction | ~1 min |
+| `regions.wire.test.mjs` | **PASS** | `scout my_base` accepted before any observe; regions start with `my_base` + 1 enemy start | ~10 s |
+| `scout.wire.test.mjs` | **PASS** | `scout_dispatched:"ChinaInfantryRedguard"`; unknown region `accepted:false` | ~15 s |
+| `set-build-list.wire.test.mjs` | **PASS** | `effect:"priority_changed"`, `applied_order`; unmatched order `accepted:false` | ~15 s |
+| `set-team-priorities.wire.test.mjs` | **PASS** | `effect:"priority_changed"`, `active_teams` (24 China team prototypes); unmatched unit `accepted:false` | ~15 s |
+| `train-now.wire.test.mjs` | **PASS** | `raptor_jet` refused pre-airfield; `crusader_tank` accepted, new BattleMaster appeared in production within 90s | ~1 min |
+| `timeout 1200 node tools/mcp-general/test/e2e.scripted.test.mjs` (default) | **PASS** | `ok — scripted general drove the full MCP -> control -> game loop`, 4 accepted write ops | <1 min |
+| `EXTRA=-bridge timeout 1200 node tools/mcp-general/test/e2e.scripted.test.mjs` | **PASS** | same, 4 accepted write ops | <1 min |
+| Flag-less 90 s boot probe (`console-probe.mjs`, `REPO=$PWD PORT=8190 EXTRA=''`) | **PASS** | `{"bridgeLines":0,"aborts":[],"lastFrame":2263}` | ~95 s |
 
-**Not run — needs a human:** Step 3 of the task-11 brief calls for "one live match with Claude Code." Per the controlling task's ruling, that requires a human-attached MCP client and was not attempted here. **Still to do**, tracked as an explicit gap: play one match with `claude mcp add generals` per `docs/PLAY-WITH-AN-LLM.md` and record what happened here.
+No re-runs were needed for a flake — every test that produced a verdict passed on its first
+run. `match-state.wire` is the one exception: its first invocation was killed by the harness's
+own outer `timeout 1200` before the test could reach its internal 20-minute deadline and print
+a verdict (exit 124, no PASS/FAIL/SKIP line) — this is not the documented-acceptable SKIP, just
+an outer timeout too tight for the test's own budget. The re-run with `timeout 1500` let the
+test reach its own deadline and print its own SKIP line (exit 0), which is the
+documented-acceptable outcome (an AI-vs-AI skirmish did not conclude within 20 minutes; the
+`match` field only ever proved `"ongoing"`).
+
+**Not run — needs a human:** the model-driven match (a human-attached MCP client playing a full
+game start-to-finish) has not been run. Per the plan's own ruling, that requires a human at the
+keyboard and is left for the handoff after this task: play one match with `claude mcp add
+generals` per `docs/PLAY-WITH-AN-LLM.md` and record who won, whether `match` flipped, and
+whether `under_attack` / `threats_near_me` / `build_plan` matched what was on screen.

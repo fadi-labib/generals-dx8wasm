@@ -896,7 +896,11 @@ idle team rather than differentiating `commit`, and `scout` picking the first mo
 (`ActiveBody.cpp:607`), which allied or self damage can also set, with no relationship filter —
 unlike `attackers_this_match`, which is bridge-side filtered to enemies. Filtering the recency
 fields the same way needs engine timestamps per attacker and is out of scope (followup plan
-Task 4).
+Task 4). Also still open, out of scope for the followup plan: `enemy_start_N` aliases are not
+validated against an empty or allied start position (a start with no enemy command center, or one
+allied with the bridge player, still gets an `enemy_start_N` alias); and `match` going
+`won`/`lost` (rather than `ongoing`) is proven only by a live, played-to-completion match — no
+automated test has observed either terminal state.
 
 ## HEAP. `-file … -stress` aborts at logic frame ~315: heap address zero overwritten ❌ (found 2026-09-23)
 
