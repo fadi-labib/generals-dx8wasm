@@ -338,11 +338,13 @@ or queued" even after it was destroyed; the AI still rebuilds it as a priority. 
 the bound AI's team build queue, head first (`[]` if the player has no AI); each entry is
 `{team, priority}` where `team` is the team prototype name and `priority` is the flag only a
 priority request sets — the direct read-back of a `train_now` order: after `train_now` accepts,
-an entry `{team:"<the reply's team>", priority:true}` appears at once. The AI's own queued teams
-read `priority:false` (its emergency dozer/supply-truck entries are `priority:true` but carry the
-player's default team name). The flag never clears on a queued entry; the entry leaves the queue
-when the team is fully built (it then fights under that name), its build time runs out, or it is
-destroyed. The engine reads the queue through `Player::getAIPlayer()`, a read-only getter added
+an entry `{team:"<the reply's team>", priority:true}` appears at once. `priority:true` also
+appears on an entry a map or skirmish script queues via its own build-team action
+(`ScriptActions.cpp` -> `Player::buildSpecificTeam`, the same engine call `train_now` drives) — it
+is not exclusive to `train_now`. The AI's own autonomous choices read `priority:false` (its
+emergency dozer/supply-truck entries are `priority:true` but carry the player's default team
+name). The flag never clears on a queued entry; the entry leaves the queue when the team is fully
+built (it then fights under that name), its build time runs out, or it is destroyed. The engine reads the queue through `Player::getAIPlayer()`, a read-only getter added
 for the bridge. `structures` counts every owned structure of that kind regardless of build
 status, so a building still under construction is already counted there too. `losses`/`losses_since_last_observe`
 are cumulative / delta-since-last-`observe` counters, each carrying all **six** keys

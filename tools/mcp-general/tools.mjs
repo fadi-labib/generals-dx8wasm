@@ -46,8 +46,9 @@ export const TOOLS = [
     op: 'observe',
     description:
       'Return a fog-limited snapshot of the current game: your economy, ' +
-      'structures, army, production, and only the enemy units/structures you ' +
-      'have actually scouted. Call this at the start of every decision cycle.',
+      'structures, army, production, build_plan, team_queue, and only the ' +
+      'enemy units/structures you have actually scouted. Call this at the ' +
+      'start of every decision cycle.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -167,8 +168,9 @@ export const TOOLS = [
       'Train one squad containing this unit role right away, ahead of the team priorities. ' +
       'Roles map to your faction (crusader_tank = your main battle tank, and so on). The result ' +
       'names the team that was requested; confirm in team_queue in the next get_game_state (an ' +
-      'entry with that team and priority:true appears at once and leaves once the squad is ' +
-      'fully built), then in production — requested is not built.',
+      'entry with that team and priority:true appears at once and leaves the queue once the squad ' +
+      'is fully built, its build time runs out, or the team is destroyed), then in production — ' +
+      'requested is not built.',
     inputSchema: { type: 'object', properties: { unit: { type: 'string', enum: UNITS } }, required: ['unit'], additionalProperties: false },
   },
   {

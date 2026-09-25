@@ -31,7 +31,7 @@ Command & Conquer: Generals Zero Hour skirmish against the built-in AI.
 
 | Tool | Bridge op | Purpose |
 |------|-----------|---------|
-| `get_game_state` | `observe` | Fog-limited snapshot (economy, structures, army, combat state, production, build_plan, scouted enemy). `{"ready":false,...}` until the bridge binds. |
+| `get_game_state` | `observe` | Fog-limited snapshot (economy, structures, army, combat state, production, build_plan, team_queue, scouted enemy). `{"ready":false,...}` until the bridge binds. |
 | `set_build_priorities` | `set_build_list` | Ordered list of structures to build (`effect:"priority_changed"`). |
 | `set_team_priorities` | `set_team_priorities` | Unit squads to train + priority (`effect:"priority_changed"`). |
 | `attack` | `attack` | Attack-move offensive teams to a region (warns, never blocks, on fog; `effect:"units_ordered"`). |
