@@ -454,6 +454,7 @@ node tools/mcp-general/test/production.wire.test.mjs          # production refle
 node tools/mcp-general/test/regions.wire.test.mjs             # my_base / enemy_start_N resolve and echo (-bridge)
 node tools/mcp-general/test/combat-awareness.wire.test.mjs    # under_attack/threats_near_me/losses are real (-bridge, up to ~12 min)
 node tools/mcp-general/test/match-state.wire.test.mjs         # match: ongoing/won/lost against real structures (-bridge, up to ~20 min; may SKIP)
+node tools/mcp-general/test/lifecycle.wire.test.mjs           # the MCP server exits when its client goes away (needs the Debug build, no -control/-bridge)
 node tools/mcp-general/test/e2e.scripted.test.mjs             # MCP client → server → game, full loop
 EXTRA=-bridge node tools/mcp-general/test/e2e.scripted.test.mjs
 ```
@@ -471,7 +472,6 @@ EXTRA=-bridge node tools/mcp-general/test/e2e.scripted.test.mjs
 | `validate` | every schema rule in `tools.mjs` is enforced; an invalid call is `isError` and never reaches the channel; an invalid `wait` does not sleep |
 | `ws-frame` | a frame header over 1 MiB is refused before buffering; both `/control` and `/mqtt` drop such a client |
 | `wait-not-ready` | `wait` polls through a frameless `ready:false` observe instead of crashing on it |
-| `lifecycle.wire` | the MCP server exits when its client goes away (covers **stdin close** only — the server also handles SIGTERM/SIGINT, but the test doesn't exercise those paths) instead of orphaning the port; needs a Debug build (wire test) |
 
 The wire tests set `EXTRA` through `test/lib/bridge-extra.mjs`, which **adds** `-control` to
 whatever you export rather than replacing it: `EXTRA='-aidifficulty hard' node …/attack.wire.test.mjs`
@@ -575,7 +575,7 @@ tools/mcp-general/
   otel-collector.yaml       optional OTLP collector config
   prompts/general-system.md the playing model's system prompt
   AGENT.md                  the server's own README (MCP client setup)
-  test/                     12 unit suites, 14 wire tests, 1 E2E; lib/bridge-extra.mjs
+  test/                     11 unit suites, 16 wire tests, 1 E2E; lib/bridge-extra.mjs
 web-mp/control.js           browser side: window.gxControl, the WS, the inbox, size guard
 web-mp/ws-frame.mjs         RFC 6455 server framing shared by /mqtt and /control; 1 MiB frame cap
 web/game-html.mjs           logTags / controlChannel page options (dev server only)
