@@ -17,9 +17,12 @@
 //   3) set_build_list returns a non-empty applied_order — proving the write-op
 //      acted on the bridge player, which (unlike the human) owns a build list.
 //
-// Boot: EXTRA='-bridge -stress' — `-bridge` binds the bridge player (and enables
-// slow-mo); `-stress` makes the AI Brutal + big-cash so its base/army come up
-// fast headless. A plain launch (no -bridge) is unchanged (bridge index stays -1).
+// Boot: EXTRA='-bridge -aidifficulty hard -slowmofps 30' — `-bridge` binds the
+// bridge player (and enables slow-mo); `-aidifficulty hard -slowmofps 30` gives
+// the AI a fighting (not brutal/huge-cash) setup at full logic speed so its
+// base/build list come up headless without the '-stress' Brutal-AI heap abort
+// (OPEN-ITEMS §HEAP). A plain launch (no -bridge) is unchanged (bridge index
+// stays -1).
 //
 // Run: node tools/mcp-general/test/bridge-player.wire.test.mjs
 // (Requires system google-chrome + a built build/wasm-engine/GeneralsMD.)
@@ -50,8 +53,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 process.env.PORT = String(PORT);
 process.env.MAP = MAP;
 // -bridge: bind the bridge player to the knob-having skirmish AI (+ slow-mo).
-// -stress: Brutal AI + big cash so the AI's base/army come up fast headless.
-process.env.EXTRA = bridgeExtra('-bridge -stress');
+// -aidifficulty hard -slowmofps 30: a fighting (not brutal/huge-cash) AI at
+// full logic speed, so its base/build list come up headless (see file header).
+process.env.EXTRA = bridgeExtra('-bridge -aidifficulty hard -slowmofps 30');
 const { control } = await import(pathToFileURL(join(repo, 'scripts', 'serve-game.mjs')).href);
 
 // ── Headless Chrome + CDP (mirrors scout.wire.test.mjs) ──────────────────────

@@ -35,15 +35,18 @@ const MAP = process.env.MAP || 'Maps\\Alpine Assault.map';
 const BOOT_MS = Number(process.env.WIRE_BOOT_MS || 240000);
 const SEND_MS = Number(process.env.WIRE_SEND_MS || 90000);
 // The commanding player's army is built up by the AI over time; give it a
-// generous window to produce a mobile unit for apply() to dispatch.
-const SCOUT_MS = Number(process.env.WIRE_SCOUT_MS || 180000);
+// generous window to produce a mobile unit for apply() to dispatch. A hard
+// (not brutal/huge-cash) AI is slower than the old '-stress' default.
+const SCOUT_MS = Number(process.env.WIRE_SCOUT_MS || 300000);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 process.env.PORT = String(PORT);
 process.env.MAP = MAP;
-// Brutal AI + huge starting cash -> mobile units exist fast (see file header).
-process.env.EXTRA = bridgeExtra('-stress');   // adds -control: the engine bridge is opt-in
+// Hard AI at full logic speed, no huge cash — '-stress' (Brutal + huge cash)
+// aborts the engine around logic frame 315 (OPEN-ITEMS §HEAP) and made this
+// test crash/flake.
+process.env.EXTRA = bridgeExtra('-aidifficulty hard -slowmofps 30');   // adds -control: the engine bridge is opt-in
 const { control } = await import(pathToFileURL(join(repo, 'scripts', 'serve-game.mjs')).href);
 
 // ── Headless Chrome + CDP (mirrors attack.wire.test.mjs) ─────────────────────
