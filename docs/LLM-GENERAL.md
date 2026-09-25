@@ -350,9 +350,11 @@ status, so a building still under construction is already counted there too. `lo
 are cumulative / delta-since-last-`observe` counters, each carrying all **six** keys
 (`units_lost`, `buildings_lost`, `units_destroyed`, `buildings_destroyed`, `units_built`,
 `buildings_built`); the delta resets to zero after each `observe` unless read through `wait`,
-which sums it over the whole wait. `match_id` is a counter the bridge bumps on every map load
-(shell map included) and sends on **every** observe reply, the `ready:false` ones too; it only
-ever increases within one engine process, so a change means a new match started. Deltas that
+which sums it over the whole wait. `match_id` is set by the bridge on every map load (shell map
+included) to max(previous + 1, wall-clock seconds) and sent on **every** observe reply, the
+`ready:false` ones too. It keeps increasing across a page reload as well (the reload restarts the
+engine while the MCP server lives on), assuming the wall clock does not step backwards between
+reloads, so a change means a new match started. Deltas that
 were consumed but never delivered — by a `wait` or `get_game_state` the client cancelled (the SDK
 discards a cancelled request's result), a `wait` interrupted by a reset or a not-ready snapshot,
 or a call whose control-channel send failed (e.g. a reply timeout) after it had already taken or
@@ -365,8 +367,7 @@ reply of the same match leaves it pending. A reset detected *during* a `wait` (s
 `interrupted` case above) carries the resetting snapshot's own `losses_since_last_observe` under
 the new id — the bridge clears its loss baseline on map load, so that delta *is* the new match's
 first one — which supersedes the old match's totals. A snapshot without `match_id` (an older
-engine) is never carried and never receives a carry. An engine restart (page reload) starts the
-counter again; a carry left over from before it could, rarely, meet a matching id. `match`
+engine) is never carried and never receives a carry. `match`
 is derived from the engine's `VictoryConditions`:
 `ongoing`/`won`/`lost`. `lost` is reliable in a 1v1 match; with 3+ sides the engine only declares a
 result once one alliance remains. `speed` (finding D) is `1.00` unless `-slowmo`/`-bridge` is
@@ -506,7 +507,7 @@ EXTRA=-bridge node tools/mcp-general/test/e2e.scripted.test.mjs
 | `validate` | every schema rule in `tools.mjs` is enforced; an invalid call is `isError` and never reaches the channel; an invalid `wait` does not sleep |
 | `ws-frame` | a frame header over 1 MiB is refused before buffering; both `/control` and `/mqtt` drop such a client |
 | `wait-not-ready` | `wait` polls through a frameless `ready:false` observe instead of crashing on it |
-| `wait-interrupt` | a `match_id` change or `ready:false` mid-wait interrupts it; the loss carry-over merges per `match_id` in any order, drops across a newer match, and survives cancels and failed sends |
+| `wait-interrupt` | a `match_id` change or `ready:false` mid-wait interrupts it; the loss carry-over merges per `match_id` in any order, drops across a newer match (a page reload included), and survives cancels and failed sends |
 
 The wire tests set `EXTRA` through `test/lib/bridge-extra.mjs`, which **adds** `-control` to
 whatever you export rather than replacing it: `EXTRA='-aidifficulty hard' node …/attack.wire.test.mjs`

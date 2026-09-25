@@ -504,4 +504,98 @@ console.log('PASS: wait-interrupt (15) — a not-ready snapshot mid-wait carries
   console.log('PASS: wait-interrupt (19) — without match_id the carry is not delivered and wait still works');
 }
 
+// (20) Page reload (probe A): the engine restarts but the MCP server does
+// not. The bridge seeds match_id from the wall clock, so the reloaded
+// engine's first match has a HIGHER id; a carry cancelled before the reload
+// must then be dropped, not delivered into the new process's match.
+{
+  const OLD = 1_800_000_001, NEW = 1_800_000_500;
+  let proc = 1;
+  let frame = 3000;
+  const control = {
+    send: async (msg) => {
+      if (msg.op !== 'observe') return { accepted: true };
+      return proc === 1 ? ready(OLD, (frame += 30), 7) : ready(NEW, 90, 0);
+    },
+  };
+  const { client } = await connect(control);
+  await cancelled(client, 'wait', { seconds: 10 }, 100, 50);
+  proc = 2;
+  const state = await callTool(client, 'get_game_state', {});
+  assert.equal(state.losses_since_last_observe.units_lost, 0, `stale pre-reload carry delivered: ${JSON.stringify(state.losses_since_last_observe)}`);
+  await client.close();
+  console.log('PASS: wait-interrupt (20) — a carry from before a page reload is dropped by the reloaded engine\'s higher match_id');
+}
+
+// (21) Page reload (probe B): the pre-reload carry must not block the new
+// process's carries. Old carry 7, new-process cancelled wait 2 => 2.
+{
+  const OLD = 1_800_000_003, NEW = 1_800_000_100;
+  let phase = 'old';
+  const control = {
+    send: async (msg) => {
+      if (msg.op !== 'observe') return { accepted: true };
+      if (phase === 'old') return ready(OLD, 5000, 7);
+      if (phase === 'new') return ready(NEW, 100, 2);
+      return ready(NEW, 130, 0);
+    },
+  };
+  const { client } = await connect(control);
+  await cancelled(client, 'wait', { seconds: 10 }, 100, 50);
+  phase = 'new';
+  await cancelled(client, 'wait', { seconds: 10 }, 100, 50);
+  phase = 'new2';
+  const state = await callTool(client, 'get_game_state', {});
+  assert.equal(state.losses_since_last_observe.units_lost, 2, `expected only the new process's 2; got ${JSON.stringify(state.losses_since_last_observe)}`);
+  await client.close();
+  console.log('PASS: wait-interrupt (21) — after a reload the new process\'s carries replace the old one');
+}
+
+// (22) Page reload mid-wait (probe C): the new engine's id is higher, so the
+// wait sees a match_id change and is interrupted -- no negative
+// waited_game_seconds, no mixed state.
+{
+  const OLD = 1_800_000_001, NEW = 1_800_000_200;
+  let n = 0;
+  const control = {
+    send: async (msg) => {
+      if (msg.op !== 'observe') return { accepted: true };
+      n += 1;
+      if (n <= 2) return ready(OLD, 3000 + 30 * n, 1);
+      return ready(NEW, 60 + 30 * n, 0);
+    },
+  };
+  const { client } = await connect(control);
+  const r = await callTool(client, 'wait', { seconds: 2 });
+  assert.equal(r.interrupted, true, JSON.stringify(r));
+  assert.match(r.reason, /match_id changed/);
+  assert.equal(r.state, undefined);
+  assert.ok(r.waited_game_seconds >= 0, `waited_game_seconds must not go negative: ${r.waited_game_seconds}`);
+  await client.close();
+  console.log('PASS: wait-interrupt (22) — a page reload mid-wait is detected as a reset (higher match_id)');
+}
+
+// (23) N-1: a cancel before the baseline that lands on a not-ready reply of a
+// newer match drops the stale carry, like the uncancelled not-ready path.
+{
+  let phase = 'm1';
+  const control = {
+    send: async (msg) => {
+      if (msg.op !== 'observe') return { accepted: true };
+      if (phase === 'm1') return ready(1, 1000, 4);
+      if (phase === 'm2-notready') { await sleep(150); return notReady(2, 10); }
+      return ready(1, 1100, 1); // a straggling old-match reply: must not receive the dropped carry
+    },
+  };
+  const { client } = await connect(control);
+  await cancelled(client, 'wait', { seconds: 10 }, 100, 50); // carry 4 @ match 1
+  phase = 'm2-notready';
+  await cancelled(client, 'wait', { seconds: 10 }, 50, 200);
+  phase = 'late';
+  const state = await callTool(client, 'get_game_state', {});
+  assert.equal(state.losses_since_last_observe.units_lost, 1, `the match-1 carry should have been dropped by the match-2 reply; got ${JSON.stringify(state.losses_since_last_observe)}`);
+  await client.close();
+  console.log('PASS: wait-interrupt (23) — a cancel landing on a newer match\'s not-ready reply drops the stale carry');
+}
+
 process.exit(0);

@@ -46,8 +46,8 @@ try {
   assert.ok(Number.isInteger(late.match_id) && late.match_id >= 0, `a ready reply must carry match_id, got ${JSON.stringify(late.match_id)}`);
 
   if (notReadyCount > 0) console.log(`ready:false observed: yes (${notReadyCount} replies)`);
-  else console.log('ready:false observed: no (bind won the race)');
-  console.log('ok — ready:true after the bind, with the bound player\'s faction');
+  else console.log('ready:false observed: no (bind won the race) -- match_id-on-ready:false assertion SKIPPED (bind won the race)');
+  console.log(`ok — ready:true after the bind, with the bound player's faction (match_id ${late.match_id})`);
 } catch (e) { failure = e; } finally { await g.close(); }
 if (failure) { console.error(failure.message); process.exit(1); }
 process.exit(0);

@@ -56,9 +56,11 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
   // exist nowhere else; keep them here and fold them into the next READY
   // reply of the same match.
   //
-  // "Same match" is the engine's match_id: a counter the bridge bumps on
-  // every map load and sends on every observe reply (ready or not). It only
-  // ever increases within one engine process, so:
+  // "Same match" is the engine's match_id, sent on every observe reply (ready
+  // or not). The bridge sets it on every map load to max(previous + 1,
+  // wall-clock seconds), so it keeps increasing across a page reload too
+  // (which restarts the engine while this server lives on) -- assuming the
+  // wall clock does not step backwards between reloads. Hence:
   //   - addCarry with the carry's own id merges (sums), in any order;
   //   - a different id: the higher id wins, the lower one is dropped;
   //   - a ready reply with the same id receives the carry; a reply with a
@@ -66,9 +68,6 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
   //     or a reply with a lower id, leaves it pending.
   // A snapshot without an integer match_id (an older engine) cannot be tied
   // to a match: its deltas are never carried and it never receives a carry.
-  // (An engine restart -- a page reload -- starts the counter again; a carry
-  // left from the previous process could then match a new id. Rare, and the
-  // cost is one misattributed delta.)
   let carryLosses = null; // { delta: {...}, matchId: N } | null
   const hasId = (id) => Number.isInteger(id);
   const addCarry = (delta, matchId) => {
@@ -163,14 +162,21 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
         const carryTotals = () => { addCarry(totalLosses, owed?.matchId); owed = null; };
         // Nothing to deliver to: don't consume a delta into the void.
         if (signal?.aborted) return cancelledReply();
-        // Poll until a ready snapshot (not-ready replies carry no losses), or
-        // give up at the wall cap.
-        let obs = await control.send({ op: 'observe', args: {} });
+        // Poll until a ready snapshot, or give up at the wall cap. A
+        // not-ready reply carries no losses, but its match_id still counts:
+        // if it is already a newer match, the pending carry is stale and is
+        // dropped (takeCarryFor), whether or not a cancel follows.
+        const pollReady = async () => {
+          const o = await control.send({ op: 'observe', args: {} });
+          if (!isReady(o)) takeCarryFor(o);
+          return o;
+        };
+        let obs = await pollReady();
         while (!isReady(obs) && Date.now() - t0 < waitWallCapMs) {
           if (signal?.aborted) return cancelledReply();
           await sleepAbortable(500, signal);
           if (signal?.aborted) return cancelledReply();
-          obs = await control.send({ op: 'observe', args: {} });
+          obs = await pollReady();
         }
         // A cancel can land during that last observe: carry its delta.
         if (signal?.aborted) {
@@ -178,7 +184,6 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
           return cancelledReply();
         }
         if (!isReady(obs)) {
-          takeCarryFor(obs); // drops the carry if this reply is already a newer match
           result = {
             accepted: false,
             completed: false,
