@@ -6,3 +6,7 @@ web-runtime/node_modules/
 .worktrees/
 dist/
 __pycache__/
+
+# LLM-general MCP server's decision-trace file (written into the directory the
+# MCP client runs it in; see docs/LLM-GENERAL.md §8)
+mcp-general.otel.ndjson
