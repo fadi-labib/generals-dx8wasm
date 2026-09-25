@@ -118,6 +118,36 @@ console.log('PASS: roles.test.mjs');
 - [ ] **Step 1: Failing tests** — unit-test `coordination.mjs` with an injected clock (TTL expiry; bounded sizes; `recentEvents` ordering and `last_seq`), and through `createMcpServer` with two roles sharing one `coordination` object: orchestrator posts an intent, economy reads it; economy's `set_build_priorities` appears in `recent_events` with `actor:'economy'` and the mock's `effect`; a denied call appears nowhere.
 - [ ] **Step 2: FAIL. Step 3: Implement.** Update `tools-list.test.mjs` (11 tools) and `validate.test.mjs` (a bad `ttl_seconds`). **Step 4: PASS. Step 5: Commit** `feat(mcp): intent board and event log for multi-agent play`.
 
+**Amendment (final-fixes.md §E, 2026-09-24 review):** the engine's `losses_since_last_observe`
+is computed against ONE shared baseline per bridge player (`ControlBridge::m_lastLosses`), not per
+caller — so with several roles all calling `get_game_state`, each reply's
+`losses_since_last_observe` really means "since **whoever** last called observe", not "since
+*this actor's* last call". A specialist that observes on a slower cadence than the others would
+see deltas that double-count losses another actor already saw, or miss losses entirely if it
+observes right after someone else did. Cumulative `losses` (not the `_since_last_observe` delta)
+IS accurate and per-match, so the fix lives in the host, not the engine:
+- `createCoordination` also keeps `lastLossesByActor: Map<actor, LossCounters>` (actor `undefined`
+  = the single-agent/no-role caller, keyed as `"_default"`).
+- Add `coordination.perActorLossDelta(actor, cumulativeLosses)` → computes the delta between
+  `cumulativeLosses` (the engine's `losses` field, always trustworthy) and this actor's stored
+  last-seen cumulative value, THEN updates the stored value to `cumulativeLosses`. First call for
+  a never-seen actor returns the cumulative values unchanged (mirrors the engine's own
+  first-observe-after-bind rule).
+- In `dispatch`, whenever the tool is `get_game_state` (op `observe`) and the engine reply is
+  `ready:true`, replace `result.losses_since_last_observe` with
+  `coordination.perActorLossDelta(actor, result.losses)` before returning it to the caller. This
+  makes each actor's `losses_since_last_observe` reflect deltas since **that actor's own** last
+  `get_game_state` call, regardless of what any other role did in between — summing one actor's
+  replies over time still reproduces the cumulative `losses` for that actor's own polling
+  cadence (not a global invariant across actors, since they poll independently).
+- **Interfaces addition:** `createCoordination(...)` → adds `perActorLossDelta(actor, cumulative)`
+  to the returned object.
+- **Tests addition (Step 1):** two roles calling `get_game_state` at different cadences (role A
+  twice, role B once in between) must each see `losses_since_last_observe` computed from their
+  OWN previous cumulative snapshot, not from the last call regardless of actor; a never-before-seen
+  actor's first call reports its delta equal to the cumulative values (matches the engine's
+  existing first-observe convention).
+
 ---
 
 ### Task 3: The host endpoint and attach mode

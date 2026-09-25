@@ -200,7 +200,22 @@ assert.equal(sent.filter((s) => JSON.parse(s).id === req.id).length, 0, 'a local
 
 Rules:
 - A `request` with op `observe` is not an action. `set_build_list`, `set_team_priorities`, `attack`, `scout`, `build_now`, `train_now` are actions; their `reply` fills `verdict` (`accepted`), `effect` or `reason`. Pair request→reply by id.
-- An `observe` reply with `ready:true` updates `alerts` (under_attack, attacked_by, threats = flattened `enemy.players[*].threats_near_me`, `losses_since_last_observe`, `match`), `economy`, `frame`.
+- An `observe` reply with `ready:true` updates `alerts` (under_attack, attacked_by, threats = flattened `enemy.players[*].threats_near_me`, `losses_since`, `match`), `economy`, `frame`.
+  - **`losses_since` amendment (final-fixes.md §E, 2026-09-24 review):** do NOT copy the engine's
+    `losses_since_last_observe` field into `alerts.losses_since`. The panel sees every `observe`
+    reply that crosses the wire, including `wait`'s internal 500 ms polls (spec's `wait` polls
+    `observe` in a loop and only returns the final snapshot to its own caller — but the panel's
+    reducer, wired to the raw traffic, sees each intermediate reply too). The engine's
+    `losses_since_last_observe` baseline (`ControlBridge::m_lastLosses`) is shared and reset by
+    ANY observe call, so summing it across the panel's own reduce() calls would under- or
+    over-count relative to what actually changed since the panel's OWN last update. Instead the
+    reducer keeps `state._lastCumulativeLosses` (its own private baseline, not part of the public
+    state shape callers should read) and computes `alerts.losses_since` itself as
+    `cumulative − state._lastCumulativeLosses` from each reply's cumulative `losses` field (always
+    trustworthy — see the same fix applied to the multi-agent host's per-actor deltas in
+    `2026-09-25-llm-multi-agent.md` Task 2's amendment), then updates the stored baseline to the
+    new cumulative. `initial()` seeds `_lastCumulativeLosses` to all-zero so the very first observe
+    reports its full cumulative losses as the delta (mirrors the engine's own first-observe rule).
 - An accepted `set_build_list` reply sets `plan.build_order` from `applied_order`; `set_team_priorities` sets `plan.team_priorities` from `active_teams`.
 - An accepted `attack`/`scout` pushes a target (`region` = the requested name).
 - Local traffic (`local:true`) never becomes an action.

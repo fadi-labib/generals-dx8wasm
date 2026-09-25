@@ -34,7 +34,7 @@ import { validateArgs } from './validate.mjs';
 // `control` must expose `send({op, args}) => Promise<result>` (the Task-2.2
 // Node control channel, or a mock in tests). Optional `tracer` (Phase 7) records
 // one OpenTelemetry span per tools/call, child of a per-match root span.
-export function createMcpServer({ control, tracer } = {}) {
+export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}) {
   const server = new Server(
     { name: 'mcp-general', version: '0.1.0' },
     { capabilities: { tools: {} } },
@@ -80,8 +80,11 @@ export function createMcpServer({ control, tracer } = {}) {
         // Return the final snapshot: its losses_since_last_observe would
         // otherwise be lost, so accumulate every internal observe's deltas
         // into the returned snapshot's losses_since_last_observe.
+        // Finding C: the wall cap must fit generic MCP client timeouts (several default
+        // to well under 120s), so it is 50s by default and injectable (waitWallCapMs)
+        // so tests don't have to burn 50 real seconds to exercise the cap.
         const seconds = args.seconds ?? 5;   // validated: a number in 1..30
-        const FPS = 30, WALL_CAP_MS = 120_000, t0 = Date.now();
+        const FPS = 30, t0 = Date.now();
         const totalLosses = {};
         const accumulate = (delta) => {
           if (!delta) return;
@@ -92,7 +95,7 @@ export function createMcpServer({ control, tracer } = {}) {
         // The engine can reply `ready:false` (e.g. "bound player not found") with
         // no `frame` at all. Keep polling through those until a finite frame
         // shows up, or give up at the wall cap without ever starting the count.
-        while (!Number.isFinite(obs && obs.frame) && Date.now() - t0 < WALL_CAP_MS) {
+        while (!Number.isFinite(obs && obs.frame) && Date.now() - t0 < waitWallCapMs) {
           await new Promise((r) => setTimeout(r, 500));
           obs = await control.send({ op: 'observe', args: {} });
           accumulate(obs && obs.losses_since_last_observe);
@@ -105,15 +108,18 @@ export function createMcpServer({ control, tracer } = {}) {
           };
         } else {
           const start = obs.frame;
-          while (obs.frame - start < seconds * FPS && Date.now() - t0 < WALL_CAP_MS) {
+          while (obs.frame - start < seconds * FPS && Date.now() - t0 < waitWallCapMs) {
             await new Promise((r) => setTimeout(r, 500));
             obs = await control.send({ op: 'observe', args: {} });
             accumulate(obs && obs.losses_since_last_observe);
           }
+          const capped = (obs.frame - start) < seconds * FPS;
           result = {
             accepted: true,
             waited_game_seconds: (obs.frame - start) / FPS,
             wall_seconds: (Date.now() - t0) / 1000,
+            frame: obs.frame,   // backward compat: top-level frame, mirrors state.frame
+            ...(capped ? { capped: true } : {}),
             state: { ...obs, losses_since_last_observe: totalLosses },
           };
         }

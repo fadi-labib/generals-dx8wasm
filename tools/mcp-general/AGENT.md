@@ -45,7 +45,11 @@ Region names for `attack`/`scout` come from `get_game_state`'s `map.regions`, wh
 
 ## Prerequisites
 
-1. A built engine at `build/wasm-engine/GeneralsMD/` (`scripts/build-engine.sh z_generals`) and packed assets (`GENERALS_DATA=/path/to/GeneralsZH IN_GAME=1 scripts/pack-assets.sh`).
+1. A built engine (`scripts/build-engine.sh z_generals` for `build/wasm-engine/GeneralsMD/` — Debug,
+   what the harness/dev server default to; `BUILD_TYPE=Release scripts/build-engine.sh z_generals`
+   for `build/wasm-engine-release/GeneralsMD/` — what the wire tests point at via
+   `GX_BUILD_DIR=build/wasm-engine-release`, and what you want for actually playing a match: a
+   Debug wasm is roughly an order of magnitude larger) and packed assets (`GENERALS_DATA=/path/to/GeneralsZH IN_GAME=1 scripts/pack-assets.sh`).
 2. `npm install` in this directory (installs `@modelcontextprotocol/sdk`).
 3. System `google-chrome` (or any Chromium) to run the game tab.
 
@@ -108,7 +112,7 @@ in the browser.
 ## Tests
 
 ```bash
-(cd tools/mcp-general && node --test $(ls test/*.test.mjs | grep -v -e wire -e e2e))   # 10 unit suites, no game
+(cd tools/mcp-general && node --test $(ls test/*.test.mjs | grep -v -e wire -e e2e))   # 12 unit suites, no game
 node tools/mcp-general/test/tools-list.test.mjs      # tools/list discovery (no game)
 node tools/mcp-general/test/tools-forward.test.mjs   # each tool forwards the right op (no game)
 node tools/mcp-general/test/e2e.scripted.test.mjs    # full MCP -> game round-trip (boots the game, ~2-4 min)

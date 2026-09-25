@@ -30,7 +30,18 @@ try {
   const s = await g.send({ op: 'scout', args: { region: enemyStarts[0] } }, 180000);
   assert.ok(s.accepted === true || s.reason === 'no scoutable unit available', `scout rejected the alias: ${JSON.stringify(s)}`);
   if (s.accepted) assert.equal(s.region, enemyStarts[0]);
-  console.log(`ok — regions start with my_base + ${enemyStarts.length} enemy start(s); scout accepted ${enemyStarts[0]}`);
+
+  // Finding G: assert my_base really is OUR start, without a map_info op to compare extents
+  // directly (out of scope). Weak-but-cheap oracle: (a) scout my_base (if accepted) must echo
+  // "my_base" back exactly, proving the alias resolves to a real, scoutable region; (b) "my_base"
+  // is never equal to any "enemy_start_N" name (trivially true by construction, but pins the
+  // aliasing contract that the two label spaces never collide).
+  const sm = await g.send({ op: 'scout', args: { region: 'my_base' } }, 180000);
+  assert.ok(sm.accepted === true || sm.reason === 'no scoutable unit available', `scout my_base rejected: ${JSON.stringify(sm)}`);
+  if (sm.accepted) assert.equal(sm.region, 'my_base');
+  for (const e of enemyStarts) assert.notEqual('my_base', e, 'my_base must never equal an enemy_start_N alias');
+
+  console.log(`ok — regions start with my_base + ${enemyStarts.length} enemy start(s); scout accepted my_base and ${enemyStarts[0]}`);
 } catch (e) { failure = e; } finally { await g.close(); }
 if (failure) { console.error(failure.message); process.exit(1); }
 process.exit(0);

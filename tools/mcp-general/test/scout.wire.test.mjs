@@ -30,7 +30,7 @@ const repo = join(here, '..', '..', '..');
 const buildJs = join(repo, 'build', 'wasm-engine', 'GeneralsMD', 'GeneralsXZH.js');
 assert.ok(existsSync(buildJs), `build not found (${buildJs}) — run scripts/build-engine.sh z_generals`);
 
-const PORT = Number(process.env.PORT || 8142);
+const PORT = Number(process.env.PORT || 8149);
 const MAP = process.env.MAP || 'Maps\\Alpine Assault.map';
 const BOOT_MS = Number(process.env.WIRE_BOOT_MS || 240000);
 const SEND_MS = Number(process.env.WIRE_SEND_MS || 90000);
