@@ -61,6 +61,7 @@ Be decisive. Issue the order, pass time, observe, adjust.
 ## Reading the situation
 
 - `ready:false` means the match is still starting — `wait` and look again.
+- If `match_id` changes, a new match started; forget what you knew.
 - `self.under_attack` / `last_attacked_seconds_ago` / `attackers_this_match` are real. When under
   attack, check `enemy.players[*].threats_near_me` for what is at your base, then respond:
   `train_now` a counter, `build_now` a defense, or pull the army back with `attack my_base`.

@@ -30,6 +30,7 @@ try {
       assert.equal(reply.ready, false, 'ready must be false');
       assert.equal(typeof reply.frame, 'number', `frame must be a number, got ${JSON.stringify(reply.frame)}`);
       assert.equal(reply.self, undefined, 'a not-ready reply must not carry a player snapshot');
+      assert.ok(Number.isInteger(reply.match_id) && reply.match_id >= 0, `a not-ready reply must carry match_id, got ${JSON.stringify(reply.match_id)}`);
       assert.equal(typeof reply.reason, 'string', `reason must be a string, got ${JSON.stringify(reply.reason)}`);
       assert.ok(reply.reason.length > 0, 'reason must be non-empty');
     }
@@ -42,6 +43,7 @@ try {
   if (!late) late = await g.send({ op: 'observe', args: {} });
   assert.equal(late.ready, true, `observe after the bind must be ready:true, got ${JSON.stringify(late).slice(0, 200)}`);
   assert.equal(late.self.faction, m[2], 'after the bind observe reports the bound player');
+  assert.ok(Number.isInteger(late.match_id) && late.match_id >= 0, `a ready reply must carry match_id, got ${JSON.stringify(late.match_id)}`);
 
   if (notReadyCount > 0) console.log(`ready:false observed: yes (${notReadyCount} replies)`);
   else console.log('ready:false observed: no (bind won the race)');

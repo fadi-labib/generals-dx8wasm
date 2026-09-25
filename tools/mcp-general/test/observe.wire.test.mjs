@@ -31,6 +31,7 @@ function assertObservation(r) {
   assert.ok(r && typeof r === 'object', 'reply result is not an object');
   assert.equal(r.ready, true, `observe should be ready:true post-bind, got ${JSON.stringify(r).slice(0, 200)}`);
   assert.equal(typeof r.frame, 'number', 'missing frame');
+  assert.ok(Number.isInteger(r.match_id) && r.match_id >= 0, `match_id must be a non-negative integer, got ${JSON.stringify(r.match_id)}`);
   assert.ok(r.self && typeof r.self === 'object', 'missing self');
   assert.equal(typeof r.self.cash, 'number', 'missing self.cash');
   assert.ok(r.self.power && typeof r.self.power === 'object', 'missing self.power');

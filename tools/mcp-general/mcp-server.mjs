@@ -51,44 +51,40 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
 
   // Server-level carry-over: losses_since_last_observe deltas that were
   // consumed by an internal observe (inside `wait`, or by an observe-based
-  // tool whose own reply got cancelled) but never delivered in any reply.
-  // The bridge resets its delta on every observe, so those losses exist
-  // nowhere else; keep them here and fold them into the next reply that
-  // carries a ready snapshot, then clear it.
+  // tool whose own reply got cancelled or errored) but never delivered in any
+  // reply. The bridge resets its delta on every observe, so those losses
+  // exist nowhere else; keep them here and fold them into the next READY
+  // reply of the same match.
   //
-  // Round-1 review fix (Important 1): a cancelled wait's carry is tagged with
-  // the frame of the snapshot it was consumed from. It is only delivered to a
-  // later reply whose own frame is >= that tag -- i.e. still the same match,
-  // continuing forward. A reply with an EARLIER frame means a match reset
-  // happened in between (undetected by the cancelled wait, since it never
-  // got to look), so the carry is dropped instead of being misattributed to
-  // the new match.
-  let carryLosses = null; // { delta: {...}, frame: N } | null
-  // Round-2 review fix (Minor 1): if the incoming delta's frame is EARLIER
-  // than what's already carried, the two deltas are from different matches
-  // (a reset happened between them) -- merging them would tag the combined
-  // total with the later (old-match) frame via Math.max, so a future reply
-  // from the new match (whose frame sits between the two) would see it as
-  // still-in-the-future and drop the whole thing, losing the new match's
-  // delta too. Replace instead of merging whenever that happens.
-  const addCarry = (delta, frame) => {
-    if (!delta) return;
-    if (carryLosses && Number.isFinite(frame) && frame < carryLosses.frame) {
-      carryLosses = null; // supersede the old (different-match) carry, don't merge into it
-    }
-    if (!carryLosses) carryLosses = { delta: {}, frame: -Infinity };
+  // "Same match" is the engine's match_id: a counter the bridge bumps on
+  // every map load and sends on every observe reply (ready or not). It only
+  // ever increases within one engine process, so:
+  //   - addCarry with the carry's own id merges (sums), in any order;
+  //   - a different id: the higher id wins, the lower one is dropped;
+  //   - a ready reply with the same id receives the carry; a reply with a
+  //     higher id (ready or not) drops it; a not-ready reply with the same id,
+  //     or a reply with a lower id, leaves it pending.
+  // A snapshot without an integer match_id (an older engine) cannot be tied
+  // to a match: its deltas are never carried and it never receives a carry.
+  // (An engine restart -- a page reload -- starts the counter again; a carry
+  // left from the previous process could then match a new id. Rare, and the
+  // cost is one misattributed delta.)
+  let carryLosses = null; // { delta: {...}, matchId: N } | null
+  const hasId = (id) => Number.isInteger(id);
+  const addCarry = (delta, matchId) => {
+    if (!delta || !hasId(matchId)) return;
+    if (carryLosses && carryLosses.matchId > matchId) return;           // older match: drop the incoming
+    if (!carryLosses || carryLosses.matchId < matchId) carryLosses = { delta: {}, matchId }; // newer match wins
     for (const [k, v] of Object.entries(delta)) carryLosses.delta[k] = (carryLosses.delta[k] ?? 0) + v;
-    if (Number.isFinite(frame)) carryLosses.frame = Math.max(carryLosses.frame, frame);
   };
-  // Deliver the carry into a reply reporting `readyFrame`, only if that frame
-  // is at or after the carry's own frame tag. Either way the (possibly
-  // stale) carry is consumed: delivered when it still applies, silently
-  // dropped when a reset has made it stale.
-  const takeCarryFor = (readyFrame) => {
-    if (!carryLosses) return null;
-    const { delta, frame } = carryLosses;
+  // Return the carry if `reply` should receive it (and clear it), per the
+  // rules above; otherwise null (the carry is dropped or kept as they say).
+  const takeCarryFor = (reply) => {
+    if (!carryLosses || !reply || !hasId(reply.match_id)) return null;
+    if (reply.match_id > carryLosses.matchId) { carryLosses = null; return null; } // stale: drop
+    if (reply.match_id < carryLosses.matchId || !isReady(reply)) return null;       // keep pending
+    const { delta } = carryLosses;
     carryLosses = null;
-    if (!Number.isFinite(readyFrame) || readyFrame < frame) return null; // stale: drop, do not deliver
     return delta;
   };
 
@@ -118,8 +114,8 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
   // The engine can reply `ready:false` (e.g. "bound player not found") WITH a
   // finite frame (ControlBridge.cpp:757/764 send a frame on every reply,
   // ready or not) -- a finite frame alone does not mean the match is ready.
-  // Shared by `wait`'s polling loop and the carry-over delivery check below
-  // (Minor 5: only deliver the carry into a reply that is actually ready).
+  // Shared by `wait`'s polling loop and the carry-over delivery check above
+  // (only deliver the carry into a reply that is actually ready).
   const isReady = (o) => !!(o && o.ready === true && Number.isFinite(o.frame));
 
   // The bare forwarding logic: validate the name, run one op, return the
@@ -138,21 +134,22 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
       return { isError: true, content: [{ type: 'text', text: `invalid arguments for ${name}: ${problems.join('; ')}` }] };
     }
     let result;
+    // Losses this call has taken out of the carry or consumed from the bridge
+    // but not yet handed to a reply or back to the carry. Every exit path
+    // must settle it; the catch below puts it back if a send throws.
+    let owed = null; // { delta, matchId } | null
     try {
       if (tool.name === 'wait') {
         // Game time, not wall time: under slow-mo, wall seconds are a fraction
         // of game seconds, so poll observe until the GAME clock has advanced.
-        // Return the final snapshot: its losses_since_last_observe would
-        // otherwise be lost, so accumulate every internal observe's deltas
-        // into the returned snapshot's losses_since_last_observe.
-        // Finding C: the wall cap must fit generic MCP client timeouts (several default
-        // to well under 120s), so it is 50s by default and injectable (waitWallCapMs)
-        // so tests don't have to burn 50 real seconds to exercise the cap.
+        // Return the final snapshot, with losses_since_last_observe replaced by
+        // the sum of every internal observe's delta (the bridge resets it on
+        // each one). The wall cap fits generic MCP client timeouts (50s by
+        // default, injectable as waitWallCapMs for tests).
         const seconds = args.seconds ?? 5;   // validated: a number in 1..30
         const FPS = 30, t0 = Date.now();
-        // Finding 5: seed all six keys at 0 so a capped/zero-iteration wait (the
-        // inner accumulation loop below never runs) still returns every key §5
-        // promises, instead of an empty object.
+        // All six keys start at 0 so a capped/zero-iteration wait still
+        // returns every key §5 promises.
         const totalLosses = {
           units_lost: 0, buildings_lost: 0, units_destroyed: 0,
           buildings_destroyed: 0, units_built: 0, buildings_built: 0,
@@ -162,32 +159,26 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
           for (const [k, v] of Object.entries(delta)) totalLosses[k] = (totalLosses[k] ?? 0) + v;
         };
         const cancelledReply = () => ({ content: [{ type: 'text', text: JSON.stringify({ accepted: false, completed: false, cancelled: true, wall_seconds: (Date.now() - t0) / 1000 }) }] });
-        // Cancellation (bug 2): if the client already cancelled before we
-        // even sent the first observe, don't send it -- there is nothing to
-        // deliver a result to, and it would just consume a delta into the void.
+        // Hand the accumulated totals back to the carry (cancel, interruption).
+        const carryTotals = () => { addCarry(totalLosses, owed?.matchId); owed = null; };
+        // Nothing to deliver to: don't consume a delta into the void.
         if (signal?.aborted) return cancelledReply();
+        // Poll until a ready snapshot (not-ready replies carry no losses), or
+        // give up at the wall cap.
         let obs = await control.send({ op: 'observe', args: {} });
-        // Keep polling through both the frameless and the not-yet-ready-but-
-        // framed replies until one is truly ready, or give up at the wall cap
-        // without ever starting the count.
         while (!isReady(obs) && Date.now() - t0 < waitWallCapMs) {
           if (signal?.aborted) return cancelledReply();
           await sleepAbortable(500, signal);
           if (signal?.aborted) return cancelledReply();
           obs = await control.send({ op: 'observe', args: {} });
         }
-        // Round-1 review fix (Important 2): a cancel can land during the very
-        // last observe of either loop above -- the loop then exits on its
-        // normal condition (ready, or wall cap) without ever re-checking
-        // signal.aborted. Check once more here, before touching `obs` any
-        // further: if aborted, this observe's delta (if any) was consumed
-        // and must not simply vanish -- carry it, tagged with its own frame,
-        // for a future reply.
+        // A cancel can land during that last observe: carry its delta.
         if (signal?.aborted) {
-          if (isReady(obs)) addCarry(obs.losses_since_last_observe, obs.frame);
+          if (isReady(obs)) addCarry(obs.losses_since_last_observe, obs.match_id);
           return cancelledReply();
         }
         if (!isReady(obs)) {
+          takeCarryFor(obs); // drops the carry if this reply is already a newer match
           result = {
             accepted: false,
             completed: false,
@@ -195,103 +186,47 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
             wall_seconds: (Date.now() - t0) / 1000,
           };
         } else {
-          // The first ready snapshot is the baseline for the CLOCK only. Its
-          // losses_since_last_observe covers the interval since the previous observe
-          // the caller saw (the bridge resets its delta on every observe, this
-          // internal one included), so it IS summed in -- otherwise those losses
-          // would appear in no reply and the deltas would no longer add up to the
-          // cumulative `losses` counters.
-          accumulate(obs.losses_since_last_observe);
+          // The first ready snapshot is the baseline for the CLOCK only: its
+          // delta covers the interval since the previous observe and IS summed
+          // in, as is any pending carry of this same match.
+          const matchId = obs.match_id;
           const start = obs.frame;
-          // Deliver any pending carry-over as soon as we have a ready snapshot
-          // to check it against: this baseline is ready and its frame only
-          // grows from here, so if the carry's frame tag is already covered
-          // it applies to this same match and is folded in now; a stale carry
-          // (tagged past a reset we didn't witness) is dropped silently.
-          const incomingCarry = takeCarryFor(start);
-          if (incomingCarry) accumulate(incomingCarry);
-          let lastGood = obs; // last snapshot confirmed to belong to THIS match
-          let interrupted = null; // set to a reason string on reset detection
+          owed = { delta: totalLosses, matchId };
+          accumulate(obs.losses_since_last_observe);
+          accumulate(takeCarryFor(obs));
+          let lastGood = obs; // last snapshot of THIS match
+          let interrupted = null;
           while (obs.frame - start < seconds * FPS && Date.now() - t0 < waitWallCapMs) {
-            // Bug 2: stop promptly on cancellation. Deltas already accumulated
-            // (including the baseline's) were consumed but would otherwise be
-            // delivered to no one (the SDK discards a cancelled request's
-            // result) -- hold them in the carry-over for the next reply.
-            if (signal?.aborted) {
-              addCarry(totalLosses, lastGood.frame);
-              return cancelledReply();
-            }
+            // Stop promptly on cancellation; the consumed totals go to the carry.
+            if (signal?.aborted) { carryTotals(); return cancelledReply(); }
             await sleepAbortable(500, signal);
-            if (signal?.aborted) {
-              addCarry(totalLosses, lastGood.frame);
-              return cancelledReply();
-            }
+            if (signal?.aborted) { carryTotals(); return cancelledReply(); }
             obs = await control.send({ op: 'observe', args: {} });
-            // Round-1 review fix (Important 2, continued): the cancel may
-            // also land while THIS observe was in flight. Fold its delta in
-            // first (if it's plausibly still the same match) so it isn't
-            // lost, then carry the lot.
-            //
-            // Round-2 review fix (Minor 2): but if this in-flight observe
-            // turns out to be a RESET (ready, frame went backwards), it's not
-            // "plausibly still the same match" -- it's the new match's first
-            // delta (same reasoning as Important 3 below), and the old
-            // match's totalLosses must not be carried forward with it. Keep
-            // only the new match's own delta, tagged with its own frame.
-            if (signal?.aborted) {
-              if (isReady(obs) && obs.frame < lastGood.frame) {
-                carryLosses = null;
-                addCarry(obs.losses_since_last_observe, obs.frame);
+            // A match_id change or a not-ready snapshot means the match was
+            // reset (or stopped) mid-wait: never build a `state` mixing two
+            // matches. Same handling whether or not a cancel landed meanwhile:
+            // the old totals go to the carry under the old id, and on a reset
+            // the new snapshot's own delta (the new match's first, the bridge
+            // cleared its baseline on map load) goes in under the new id --
+            // the higher id wins, so the old totals are dropped. After a
+            // not-ready snapshot they stay pending: delivered if this match
+            // resumes, dropped once a newer match replies.
+            if (!isReady(obs) || obs.match_id !== matchId) {
+              carryTotals();
+              if (isReady(obs)) {
+                addCarry(obs.losses_since_last_observe, obs.match_id);
+                interrupted = 'match reset: match_id changed';
               } else {
-                if (isReady(obs) && obs.frame >= lastGood.frame) {
-                  accumulate(obs.losses_since_last_observe);
-                  lastGood = obs;
-                }
-                addCarry(totalLosses, lastGood.frame);
+                interrupted = 'game stopped being ready';
               }
-              return cancelledReply();
-            }
-            // Bug 1: after the baseline, a snapshot that is no longer ready,
-            // or whose frame went backwards relative to the previous
-            // snapshot, means the match was reset (or stopped) mid-wait.
-            // Stop immediately -- do not build a `state` that mixes the old
-            // match's losses with the new match's frame. Design choice:
-            // losses accumulated so far (in totalLosses) belong to the OLD
-            // match; they are simply dropped here (not attached to anything,
-            // not carried into the new match's replies).
-            if (!isReady(obs)) {
-              interrupted = 'game stopped being ready';
-              break;
-            }
-            if (obs.frame < lastGood.frame) {
-              interrupted = 'match reset: frame went backwards';
               break;
             }
             accumulate(obs.losses_since_last_observe);
             lastGood = obs;
+            if (signal?.aborted) { carryTotals(); return cancelledReply(); }
           }
-          if (interrupted === 'game stopped being ready') {
-            // The not-ready reply carries no losses of its own (those replies
-            // return before the bridge's per-match loss baseline resets), so
-            // there is nothing new to carry -- just drop the stale carry.
-            carryLosses = null;
-            result = {
-              accepted: false,
-              completed: false,
-              interrupted: true,
-              reason: interrupted,
-              waited_game_seconds: (lastGood.frame - start) / FPS,
-              wall_seconds: (Date.now() - t0) / 1000,
-            };
-          } else if (interrupted === 'match reset: frame went backwards') {
-            // Round-1 review fix (Important 3): the bridge clears its loss
-            // baseline on map load, so this backwards-frame snapshot's own
-            // losses_since_last_observe IS the new match's first delta, not
-            // noise -- it must not be dropped on the floor. Replace whatever
-            // stale carry existed (it belonged to the old match) with this
-            // one, tagged with the new match's own frame.
-            carryLosses = null;
-            addCarry(obs.losses_since_last_observe, obs.frame);
+          if (interrupted) {
+            if (signal?.aborted) return cancelledReply();
             result = {
               accepted: false,
               completed: false,
@@ -302,6 +237,7 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
             };
           } else {
             const completed = (obs.frame - start) >= seconds * FPS;
+            owed = null; // delivered in this reply
             result = {
               accepted: true,
               completed,
@@ -316,19 +252,17 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
         // Forward the validated args as the envelope's `args`; the C++ bridge
         // reads args.order / args.teams / args.target_region / args.region.
         result = await control.send({ op: tool.op, args });
-        // Bug 2 / Round-1 review fix (Important 2 + Minor 5): deliver any
-        // carry-over losses into the next reply that carries a READY
-        // snapshot -- that's get_game_state (the only other tool whose op is
-        // 'observe'). If the client already cancelled THIS call, this reply
-        // will itself be discarded by the SDK, so don't take-and-lose the
-        // carry (or this call's own freshly-consumed delta) -- fold this
-        // call's delta into the carry-over instead, for the next surviving
-        // reply to pick up.
+        // get_game_state (the only other tool whose op is 'observe'): deliver
+        // any carry into this reply per the match_id rules. If the client
+        // already cancelled this call, the SDK discards the reply, so leave
+        // the carry alone and add this call's own delta to it instead.
         if (tool.op === 'observe' && result) {
           if (signal?.aborted) {
-            if (isReady(result)) addCarry(result.losses_since_last_observe, result.frame);
-          } else if (isReady(result)) {
-            const carry = takeCarryFor(result.frame);
+            if (isReady(result)) addCarry(result.losses_since_last_observe, result.match_id);
+          } else {
+            // Taken only after the send succeeded, and merged synchronously:
+            // a failed send leaves the carry untouched.
+            const carry = takeCarryFor(result);
             if (carry) {
               const merged = { ...(result.losses_since_last_observe ?? {}) };
               for (const [k, v] of Object.entries(carry)) merged[k] = (merged[k] ?? 0) + v;
@@ -338,6 +272,9 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
         }
       }
     } catch (e) {
+      // A failed send (e.g. reply timeout): put back whatever this call had
+      // taken from the carry or consumed, so the next reply still sees it.
+      if (owed) addCarry(owed.delta, owed.matchId);
       return {
         isError: true,
         content: [{ type: 'text', text: `control channel error: ${e && e.message ? e.message : e}` }],
