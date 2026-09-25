@@ -598,4 +598,37 @@ console.log('PASS: wait-interrupt (15) — a not-ready snapshot mid-wait carries
   console.log('PASS: wait-interrupt (23) — a cancel landing on a newer match\'s not-ready reply drops the stale carry');
 }
 
+// (24) The `changes` baseline only moves on a reply the caller actually
+// receives: a cancelled `wait` that observed a snapshot with the
+// ChinaPowerPlant gone must not become the baseline, so the following
+// get_game_state still diffs against the ORIGINAL get_game_state baseline.
+{
+  let phase = 'baseline';
+  const control = {
+    send: async (msg) => {
+      if (msg.op !== 'observe') return { accepted: true };
+      if (phase === 'baseline') {
+        return { ready: true, match_id: 7, frame: 1000, losses_since_last_observe: z(0), structures: { ChinaPowerPlant: 1 } };
+      }
+      // During the wait (and afterward): the Power Plant is gone.
+      return { ready: true, match_id: 7, frame: 1060, losses_since_last_observe: z(0), structures: {} };
+    },
+  };
+  const { client } = await connect(control);
+  const baseline = await callTool(client, 'get_game_state', {});
+  assert.deepEqual(baseline.changes, { first_look: true });
+
+  phase = 'during-wait';
+  await cancelled(client, 'wait', { seconds: 10 }, 100, 50);
+
+  const after = await callTool(client, 'get_game_state', {});
+  assert.deepEqual(
+    after.changes,
+    { structures_lost: { ChinaPowerPlant: 1 } },
+    `the cancelled wait must not move the changes baseline; got ${JSON.stringify(after.changes)}`,
+  );
+  await client.close();
+  console.log('PASS: wait-interrupt (24) — a cancelled wait does not move the changes baseline');
+}
+
 process.exit(0);

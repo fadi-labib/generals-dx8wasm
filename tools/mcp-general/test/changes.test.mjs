@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { computeChanges, computeAlerts } from '../changes.mjs';
+
+const base = (over = {}) => ({
+  ready: true, frame: 100, match_id: 5, match: 'ongoing',
+  self: { cash: 1000, power: { produced: 10, consumed: 5, surplus: 5 }, under_attack: false },
+  structures: { ChinaCommandCenter: 1, ChinaPowerPlant: 1 },
+  army: { total: 2, by_type: { ChinaVehicleDozer: 1, ChinaTankBattleMaster: 1 } },
+  production: [],
+  build_plan: [
+    { template: 'ChinaCommandCenter', built: true, under_construction: false, queued: false },
+    { template: 'ChinaWarFactory', built: true, under_construction: true, queued: true },
+  ],
+  enemy: { players: [{ player: 2, last_seen: { structures_seen: {}, army_seen: {} } }] },
+  ...over,
+});
+
+test('no previous look, or another match, is a first look', () => {
+  assert.deepEqual(computeChanges(null, base()), { first_look: true });
+  assert.deepEqual(computeChanges(base({ match_id: 4 }), base()), { first_look: true });
+});
+
+test('nothing changed gives an empty object', () => {
+  assert.deepEqual(computeChanges(base(), base()), {});
+});
+
+test('structures started, completed and lost', () => {
+  const next = base({
+    structures: { ChinaCommandCenter: 1, ChinaBarracks: 1 },          // PowerPlant lost, Barracks started
+    build_plan: [
+      { template: 'ChinaCommandCenter', built: true, under_construction: false, queued: false },
+      { template: 'ChinaWarFactory', built: true, under_construction: false, queued: true }, // finished
+    ],
+  });
+  assert.deepEqual(computeChanges(base(), next), {
+    structures_started: { ChinaBarracks: 1 },
+    structures_completed: { ChinaWarFactory: 1 },
+    structures_lost: { ChinaPowerPlant: 1 },
+  });
+});
+
+test('units gained and lost, and enemies newly seen', () => {
+  const next = base({
+    army: { total: 3, by_type: { ChinaVehicleDozer: 1, ChinaTankBattleMaster: 0, ChinaInfantryRedguard: 2 } },
+    enemy: { players: [{ player: 2, last_seen: { structures_seen: { AmericaBarracks: 1 }, army_seen: { AmericaTankCrusader: 3 } } }] },
+  });
+  assert.deepEqual(computeChanges(base(), next), {
+    units_gained: { ChinaInfantryRedguard: 2 },
+    units_lost: { ChinaTankBattleMaster: 1 },
+    enemy_seen: { AmericaBarracks: 1, AmericaTankCrusader: 3 },
+  });
+});
+
+test('missing sections do not throw', () => {
+  assert.deepEqual(computeChanges({ ready: true, match_id: 1 }, { ready: true, match_id: 1 }), {});
+});
+
+test('alerts: none on a quiet base', () => {
+  assert.deepEqual(computeAlerts(base()), []);
+});
+
+test('alerts: under attack, negative power, unspent cash, match over — in that order', () => {
+  const s = base({
+    match: 'lost',
+    self: { cash: 12000, power: { produced: 0, consumed: 1, surplus: -1 }, under_attack: true },
+    build_plan: [{ template: 'ChinaWarFactory', built: false, under_construction: false, queued: true }],
+  });
+  assert.deepEqual(computeAlerts(s), ['under_attack', 'power_negative', 'cash_unspent', 'match_over']);
+});
+
+test('cash is not "unspent" while something is building or producing', () => {
+  assert.deepEqual(computeAlerts(base({ self: { cash: 9000, power: { surplus: 1 } } })), []); // WarFactory scaffold
+  const producing = base({
+    self: { cash: 9000, power: { surplus: 1 } },
+    build_plan: [],
+    production: [{ factory: 'ChinaWarFactory', item: 'ChinaTankBattleMaster', kind: 'unit', percent: 10, remaining: 1 }],
+  });
+  assert.deepEqual(computeAlerts(producing), []);
+});

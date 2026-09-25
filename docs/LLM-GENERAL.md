@@ -382,6 +382,30 @@ full raw waypoint/trigger list is served by the `list_regions` tool instead (§5
 happens in the MCP server (`tools/mcp-general/view.mjs`), not the engine; the wire reply above is
 unchanged.
 
+**`changes` and `alerts`.** Every ready snapshot returned by `get_game_state` and `wait`'s `state`
+also carries `changes` and `alerts`, computed server-side (`tools/mcp-general/changes.mjs`) from
+two raw snapshots of the same match — this is the answer to "what happened since I last looked".
+`changes` is `{"first_look": true}` when there is no previous snapshot to diff against, or the
+previous one belongs to a different `match_id` (a new match started); otherwise it is an object
+holding only the non-empty keys among `structures_started`, `structures_completed`,
+`structures_lost`, `units_gained`, `units_lost`, `enemy_seen` (each `{<template>: <count>}`), and
+`{}` when nothing changed. `structures_started`/`structures_lost` are the increase/decrease of
+`structures[t]`; `structures_completed` is a `build_plan` entry (matched by index; the list order
+is stable within a match) whose `under_construction` went from `true` to `false` while `built`
+stayed `true`; `units_gained`/`units_lost` are the increase/decrease of `army.by_type[t]`;
+`enemy_seen[t]` is the increase, summed over every enemy player's `last_seen.army_seen` and
+`.structures_seen`, of the count for `t` (a newly-seen type counts fully). The baseline is the
+last snapshot actually **delivered** to the caller — a call the MCP client cancelled, an error
+reply, an interrupted or not-ready `wait`, and `list_regions` never move it, since the caller never
+saw a snapshot from them.
+
+`alerts` is a list of factual conditions on the current snapshot alone, in this fixed order when
+they apply: `under_attack` (`self.under_attack === true`), `power_negative`
+(`self.power.surplus < 0`), `cash_unspent` (`self.cash >= 3000` and nothing is producing or
+under construction — `production` is empty and no `build_plan` entry has `under_construction:
+true`), and `match_over` (`match` is `won` or `lost`). Alerts are facts, never advice: the model
+still decides what, if anything, to do about them.
+
 ## 6. The wire protocol
 
 One WebSocket, `ws://127.0.0.1:PORT/control`, text frames, one JSON object each.

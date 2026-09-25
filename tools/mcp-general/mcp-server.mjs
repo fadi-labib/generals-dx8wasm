@@ -30,6 +30,7 @@ import { trace, context } from '@opentelemetry/api';
 import { TOOLS } from './tools.mjs';
 import { validateArgs } from './validate.mjs';
 import { shapeSnapshot, isRegionAlias } from './view.mjs';
+import { computeChanges, computeAlerts } from './changes.mjs';
 
 // Build an MCP server whose tools forward to the given control channel.
 // `control` must expose `send({op, args}) => Promise<result>` (the Task-2.2
@@ -70,6 +71,23 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
   // A snapshot without an integer match_id (an older engine) cannot be tied
   // to a match: its deltas are never carried and it never receives a carry.
   let carryLosses = null; // { delta: {...}, matchId: N } | null
+
+  // Last raw snapshot actually DELIVERED to the caller (get_game_state's
+  // result, or wait's returned `state`). Used as the baseline for `changes`;
+  // a cancelled or failed call never updates it, so it keeps pointing at
+  // what the caller last saw.
+  let lastLook = null;
+
+  // Decorate a raw ready snapshot for delivery: diff against the last snapshot
+  // the caller actually received, compute alerts, then slim it. Call this only
+  // on the path that returns the reply; a cancelled or failed call never gets
+  // here, so the baseline keeps pointing at what the caller last saw.
+  const deliver = (raw) => {
+    const changes = computeChanges(lastLook, raw);
+    const alerts = computeAlerts(raw);
+    lastLook = raw;
+    return shapeSnapshot({ ...raw, changes, alerts }).view;
+  };
   const hasId = (id) => Number.isInteger(id);
   const addCarry = (delta, matchId) => {
     if (!delta || !hasId(matchId)) return;
@@ -250,7 +268,7 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
               waited_game_seconds: (obs.frame - start) / FPS,
               wall_seconds: (Date.now() - t0) / 1000,
               frame: obs.frame,   // backward compat: top-level frame, mirrors state.frame
-              state: shapeSnapshot({ ...obs, losses_since_last_observe: totalLosses }).view,
+              state: deliver({ ...obs, losses_since_last_observe: totalLosses }),
             };
           }
         }
@@ -287,7 +305,9 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
           }
           // Slim the snapshot for the caller only after carry/loss merging
           // above (which reads losses_since_last_observe on the raw shape).
-          result = shapeSnapshot(result).view;
+          // Only a ready, non-cancelled reply gets `changes`/`alerts` and
+          // moves the `changes` baseline.
+          result = (!signal?.aborted && isReady(result)) ? deliver(result) : shapeSnapshot(result).view;
         }
       }
     } catch (e) {

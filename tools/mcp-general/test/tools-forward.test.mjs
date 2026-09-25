@@ -144,5 +144,46 @@ assert.deepEqual(lrParsed.aliases, ['my_base', 'enemy_start_1']);
 
 await rawClient.close();
 
+// 8) `changes`/`alerts`: baseline is the last snapshot actually DELIVERED to
+// this caller. (a) two get_game_state calls, second with one fewer
+// ChinaPowerPlant -> first look, then a structures_lost diff. (b)
+// self.under_attack:true -> alerts contains 'under_attack'. (c) a match_id
+// change between calls -> the second result is a first look again.
+{
+  let snap = {
+    ready: true, frame: 100, match_id: 42, match: 'ongoing',
+    self: { cash: 0, power: { produced: 5, consumed: 5, surplus: 0 }, under_attack: false },
+    structures: { ChinaCommandCenter: 1, ChinaPowerPlant: 1 },
+    army: { total: 0, by_type: {} },
+    production: [],
+    build_plan: [],
+    enemy: { players: [] },
+  };
+  const changesControl = { send: async () => structuredClone(snap) };
+  const changesServer = createMcpServer({ control: changesControl });
+  const [ct, st] = InMemoryTransport.createLinkedPair();
+  await changesServer.connect(st);
+  const changesClient = new Client({ name: 'changes-test', version: '0.0.0' }, { capabilities: {} });
+  await changesClient.connect(ct);
+
+  const first = JSON.parse((await changesClient.callTool({ name: 'get_game_state', arguments: {} })).content[0].text);
+  assert.deepEqual(first.changes, { first_look: true });
+
+  snap = { ...snap, structures: { ChinaCommandCenter: 1 } }; // ChinaPowerPlant lost
+  const second = JSON.parse((await changesClient.callTool({ name: 'get_game_state', arguments: {} })).content[0].text);
+  assert.deepEqual(second.changes, { structures_lost: { ChinaPowerPlant: 1 } });
+
+  snap = { ...snap, self: { ...snap.self, under_attack: true } };
+  const third = JSON.parse((await changesClient.callTool({ name: 'get_game_state', arguments: {} })).content[0].text);
+  assert.ok(third.alerts.includes('under_attack'), 'alerts should include under_attack');
+
+  snap = { ...snap, match_id: 43 };
+  const fourth = JSON.parse((await changesClient.callTool({ name: 'get_game_state', arguments: {} })).content[0].text);
+  assert.deepEqual(fourth.changes, { first_look: true }, 'a match_id change is a first look again');
+
+  await changesClient.close();
+  console.log('PASS: tools-forward — changes/alerts baseline follows delivered snapshots');
+}
+
 console.log('PASS: tools-forward — all nine tools forward the correct op');
 process.exit(0);
