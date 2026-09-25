@@ -61,9 +61,11 @@ Be decisive. Issue the order, pass time, observe, adjust.
 ## Reading the situation
 
 - `ready:false` means the match is still starting — `wait` and look again.
-- `self.under_attack` / `last_attacked_seconds_ago` / `attacked_by` are real. When under
+- `self.under_attack` / `last_attacked_seconds_ago` / `attackers_this_match` are real. When under
   attack, check `enemy.players[*].threats_near_me` for what is at your base, then respond:
   `train_now` a counter, `build_now` a defense, or pull the army back with `attack my_base`.
+  `attackers_this_match` is who has attacked you at any time this match — not who is attacking
+  now; use `under_attack` and `threats_near_me` for now.
 - `losses_since_last_observe` is what you lost (and killed) since your last look. `wait`
   returns the state at the end of the wait, with everything that happened meanwhile.
 - `wait` also returns `completed`: if `completed` is false, the game did not advance the

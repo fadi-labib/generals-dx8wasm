@@ -871,7 +871,8 @@ suite (`superpowers/RESULTS-llm-general.md` "v2 verification"). Closed by that p
 - ~~The MCP server never exits when its client disconnects, orphaning port 8100.~~ **Closed**:
   the server now exits on stdin close, `SIGTERM` or `SIGINT`.
 - ~~`under_attack`, `threats_near_me`, `production` and `army.teams` are fixed placeholders.~~
-  **Closed** for `under_attack`/`last_attacked_seconds_ago`/`attacked_by`, `threats_near_me`,
+  **Closed** for `under_attack`/`last_attacked_seconds_ago`/`attackers_this_match` (renamed from
+  `attacked_by` and filtered to enemies only — the followup plan's Task 4), `threats_near_me`,
   `production`, `losses`/`losses_since_last_observe` and `match` (`ongoing`/`won`/`lost`, from
   `VictoryConditions`). `speed` and `army.teams` remain placeholders.
 - ~~`set_build_priorities`/`set_team_priorities` only nudge; no "do this now" path.~~ **Closed**:
@@ -891,6 +892,11 @@ the `match` telemetry span never ending, `-bridge` designating China for the ses
 Easy-vs-Medium default, no in-browser chat UI, no human-playable bridge seat (a spectator overlay
 is planned, `superpowers/plans/2026-09-24-llm-spectator-overlay.md`), `attack` committing every
 idle team rather than differentiating `commit`, and `scout` picking the first mobile unit.
+`under_attack`/`last_attacked_seconds_ago` use the player's last-attacked frame
+(`ActiveBody.cpp:607`), which allied or self damage can also set, with no relationship filter —
+unlike `attackers_this_match`, which is bridge-side filtered to enemies. Filtering the recency
+fields the same way needs engine timestamps per attacker and is out of scope (followup plan
+Task 4).
 
 ## HEAP. `-file … -stress` aborts at logic frame ~315: heap address zero overwritten ❌ (found 2026-09-23)
 

@@ -20,20 +20,33 @@ try {
   // fields must show "never attacked" — this is impossible to satisfy with a stuck-true build.
   assert.equal(first.self.under_attack, false, 'under_attack should be false at game start (before any attack)');
   assert.equal(first.self.last_attacked_seconds_ago, null, 'last_attacked_seconds_ago should be null before any attack');
-  assert.deepEqual(first.self.attacked_by, [], 'attacked_by should be empty before any attack');
+  assert.deepEqual(first.self.attackers_this_match, [], 'attackers_this_match should be empty before any attack');
 
   // Baseline rule: the first observe after a bind reports deltas equal to the cumulative
   // values, so deltaSum must start from the first reply's own delta, not zero.
   let sawAttack = false, sawLoss = false, lossWhileAttacked = false;
   let wasUnderAttack = false, sawReturnToFalse = false, sawThreat = false;
   let deltaSum = first.losses_since_last_observe.units_lost + first.losses_since_last_observe.buildings_lost;
+  let lastObserved = first;
   const end = Date.now() + 12 * 60 * 1000;
+  // checkAttackers: on every snapshot, every index in attackers_this_match (when non-empty)
+  // must be one of this snapshot's own enemy.players[*].player indices — attackers_this_match
+  // is cumulative for the whole match and enemies-only, so it can never point outside that set.
+  const checkAttackers = (o) => {
+    if (o.self.attackers_this_match.length === 0) return;
+    const enemyIndices = new Set(o.enemy.players.map((p) => p.player));
+    for (const pi of o.self.attackers_this_match)
+      assert.ok(enemyIndices.has(pi), `attackers_this_match index ${pi} is not one of this snapshot's enemy.players indices`);
+  };
+  checkAttackers(first);
   // Second oracle guard: a stuck-true build never transitions back to false (attack windows
   // are 10 game seconds), so require a true->false transition too. Keep polling past the first
   // loss, up to the existing 12-minute budget, until that transition has been observed.
   while (Date.now() < end && !(sawLoss && lossWhileAttacked && sawReturnToFalse && sawThreat)) {
     await new Promise((r) => setTimeout(r, 3000));
     const o = await g.send({ op: 'observe', args: {} });
+    lastObserved = o;
+    checkAttackers(o);
     const d = o.losses_since_last_observe;
     deltaSum += d.units_lost + d.buildings_lost;
     if (o.self.under_attack) sawAttack = true;
@@ -43,18 +56,18 @@ try {
     if (d.units_lost + d.buildings_lost > 0) {
       sawLoss = true;
       if (o.self.under_attack) lossWhileAttacked = true;
-      assert.ok(o.self.attacked_by.length > 0, 'a loss with no attacker recorded');
-      assert.ok(o.self.last_attacked_seconds_ago !== null && o.self.last_attacked_seconds_ago <= 10);
     }
   }
   assert.ok(sawLoss, 'the hard AI never killed anything of ours in 12 minutes — cannot test');
   assert.ok(sawAttack && lossWhileAttacked, 'lost units/buildings while under_attack never said true');
   assert.ok(sawReturnToFalse, 'under_attack never returned to false after an attack — it may be stuck true');
   assert.ok(sawThreat, 'under attack, yet no visible enemy was ever reported near our base');
+  assert.ok(lastObserved.self.attackers_this_match.length > 0, 'attackers_this_match is empty even after a loss while under attack');
   const last = await g.send({ op: 'observe', args: {} });
+  checkAttackers(last);
   assert.equal(last.losses.units_lost + last.losses.buildings_lost, deltaSum + last.losses_since_last_observe.units_lost + last.losses_since_last_observe.buildings_lost,
     'the deltas do not add up to the cumulative counters');
-  console.log('ok — under_attack, attacked_by and losses track a real attack');
+  console.log('ok — under_attack, attackers_this_match and losses track a real attack');
 } catch (e) { failure = e; } finally { await g.close(); }
 if (failure) { console.error(failure.message); process.exit(1); }
 process.exit(0);

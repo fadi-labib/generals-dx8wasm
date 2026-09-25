@@ -196,11 +196,11 @@ assert.equal(sent.filter((s) => JSON.parse(s).id === req.id).length, 0, 'a local
 
 **Files:** Create `web-mp/llm-panel-state.js`; Test: `tools/mcp-general/test/llm-panel-state.test.mjs` (create).
 
-**Interfaces:** Classic script defining `window.gxPanelState = { initial(), reduce(state, event) }` (also works under `node:vm`). `state` = `{ actions: [{t, tool, args, verdict, effect, reason}] (newest first, max 50), alerts: {under_attack, attacked_by, threats:[...], losses_since:{...}, match}, plan: {build_order:[...], team_priorities:[...]}, economy: {cash, power:{...}, income}, targets: [{region, kind:'attack'|'scout', t}] (last 10), frame }`.
+**Interfaces:** Classic script defining `window.gxPanelState = { initial(), reduce(state, event) }` (also works under `node:vm`). `state` = `{ actions: [{t, tool, args, verdict, effect, reason}] (newest first, max 50), alerts: {under_attack, attackers_this_match, threats:[...], losses_since:{...}, match}, plan: {build_order:[...], team_priorities:[...]}, economy: {cash, power:{...}, income}, targets: [{region, kind:'attack'|'scout', t}] (last 10), frame }`.
 
 Rules:
 - A `request` with op `observe` is not an action. `set_build_list`, `set_team_priorities`, `attack`, `scout`, `build_now`, `train_now` are actions; their `reply` fills `verdict` (`accepted`), `effect` or `reason`. Pair request→reply by id.
-- An `observe` reply with `ready:true` updates `alerts` (under_attack, attacked_by, threats = flattened `enemy.players[*].threats_near_me`, `losses_since`, `match`), `economy`, `frame`.
+- An `observe` reply with `ready:true` updates `alerts` (under_attack, attackers_this_match, threats = flattened `enemy.players[*].threats_near_me`, `losses_since`, `match`), `economy`, `frame`.
   - **`losses_since` amendment (final-fixes.md §E, 2026-09-24 review):** do NOT copy the engine's
     `losses_since_last_observe` field into `alerts.losses_since`. The panel sees every `observe`
     reply that crosses the wire, including `wait`'s internal 500 ms polls (spec's `wait` polls

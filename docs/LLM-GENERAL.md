@@ -295,7 +295,7 @@ Shape and key names are exact; the values are illustrative.
   "ready": true, "frame": 4123, "speed": 1.00, "match": "ongoing",
   "self": { "faction": "China", "cash": 8250,
             "power": { "produced": 10, "consumed": 7, "surplus": 3 },
-            "under_attack": true, "last_attacked_seconds_ago": 3.2, "attacked_by": [2] },
+            "under_attack": true, "last_attacked_seconds_ago": 3.2, "attackers_this_match": [2] },
   "economy": { "supply_collectors": 3, "income_per_min": 1800 },
   "structures": { "ChinaCommandCenter": 1, "ChinaPowerPlant": 2, "ChinaSupplyCenter": 1 },
   "army": { "total": 9, "by_type": { "ChinaVehicleSupplyTruck": 3, "ChinaTankBattleMaster": 6 }, "teams": [] },
@@ -316,9 +316,10 @@ Shape and key names are exact; the values are illustrative.
 `enemy.*` counts **only objects currently visible to the bound player** — the same
 `getShroudedStatus` gate the human UI uses. An unscouted base is absent, not zero.
 `under_attack` is true if we took damage within the last 10 game seconds;
-`last_attacked_seconds_ago` is `null` if never attacked this match. `attacked_by` is
-**cumulative for the whole match** (every player index that has ever attacked us, not just
-recently), unlike `under_attack`/`last_attacked_seconds_ago` which are recency-gated. `threats_near_me`
+`last_attacked_seconds_ago` is `null` if never attacked this match. `attackers_this_match` is
+**cumulative for the whole match, enemies only** (every enemy player index that has ever
+attacked us, not just recently — allied/self damage is filtered out by relationship), unlike
+`under_attack`/`last_attacked_seconds_ago` which are recency-gated. `threats_near_me`
 lists visible enemy units within 500 world units (XY only, ignoring height) of any of our
 structures, `[{type,count}]` sorted by count, per enemy player. `production[].remaining` is an
 **integer quantity** (how many more of that item are queued behind/including this one), not a
@@ -533,7 +534,7 @@ Tracked in [`OPEN-ITEMS.md` §LG](OPEN-ITEMS.md); summarised:
 
 **Closed by the v2 plan** (`2026-09-24-llm-general-v2`): observe before bind now answers
 `{"ready":false,...}` instead of reading player 0; `under_attack`/`last_attacked_seconds_ago`/
-`attacked_by`, `losses`/`losses_since_last_observe`, `threats_near_me`, `production` and `match`
+`attackers_this_match`, `losses`/`losses_since_last_observe`, `threats_near_me`, `production` and `match`
 are real, not placeholders; regions gained the `my_base`/`enemy_start_N` semantic aliases;
 `build_now`/`train_now` give a direct "do this now" path beside the priority nudge; `wait` counts
 game time (not wall time) and returns the final snapshot; `-slowmofps` makes the slow-mo rate
