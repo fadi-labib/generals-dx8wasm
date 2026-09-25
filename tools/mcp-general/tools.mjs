@@ -177,7 +177,10 @@ export const TOOLS = [
       'Advance the GAME clock by this many game seconds (under slow motion ' +
       'this takes longer in real time). Returns the full game state at the ' +
       'end, including everything lost or built meanwhile; returns ' +
-      'completed:false if it could not advance the full time before the wall cap.',
+      'completed:false if it could not advance the full time before the wall cap. ' +
+      'If the match resets or stops being ready while waiting, it stops early and ' +
+      'returns interrupted:true instead of a state mixing the old and new match — ' +
+      'call get_game_state before acting on it.',
     inputSchema: {
       type: 'object',
       properties: { seconds: { type: 'number', minimum: 1, maximum: 30, default: 5 } },

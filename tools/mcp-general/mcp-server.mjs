@@ -49,6 +49,28 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
     return trace.setSpan(context.active(), matchSpan);
   };
 
+  // Server-level carry-over: losses_since_last_observe deltas that were
+  // consumed by an internal observe (inside `wait`) but never delivered in
+  // any reply, because the request that consumed them was cancelled before
+  // it returned. The bridge resets its delta on every observe, so those
+  // losses exist nowhere else; keep them here and fold them into the next
+  // reply that carries a snapshot (the next `wait`'s totals, or the next
+  // observe-returning tool's losses_since_last_observe), then clear it.
+  // Cleared (not carried) on a detected match reset -- see dispatch()'s
+  // `wait` branch: losses from before a reset belong to the OLD match, and
+  // carrying them into a future reply would misattribute them again.
+  let carryLosses = null;
+  const addCarry = (delta) => {
+    if (!delta) return;
+    if (!carryLosses) carryLosses = {};
+    for (const [k, v] of Object.entries(delta)) carryLosses[k] = (carryLosses[k] ?? 0) + v;
+  };
+  const takeCarry = () => {
+    const c = carryLosses;
+    carryLosses = null;
+    return c;
+  };
+
   // tools/list — the discovery mechanism (spec Appendix B): return every tool's
   // name, description, and JSON Schema. This is the entire way the agent
   // "learns" the API.
@@ -60,8 +82,23 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
     })),
   }));
 
-  // The bare forwarding logic: validate the name, run one op, return the reply.
-  async function dispatch(name, args) {
+  // An abortable version of the 500ms inter-poll sleep: resolves early (no
+  // throw -- the caller just checks signal.aborted and stops) if `signal`
+  // fires first, so a cancelled wait doesn't sit out the rest of the sleep
+  // before noticing it should stop.
+  const sleepAbortable = (ms, signal) => new Promise((resolve) => {
+    if (signal?.aborted) { resolve(); return; }
+    const timer = setTimeout(() => { cleanup(); resolve(); }, ms);
+    const onAbort = () => { cleanup(); resolve(); };
+    function cleanup() { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); }
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+
+  // The bare forwarding logic: validate the name, run one op, return the
+  // reply. `signal` (from tools/call's `extra.signal`) fires when the client
+  // sends notifications/cancelled; `wait`'s poll loop checks it before every
+  // observe and treats it as "stop now, don't deliver a result".
+  async function dispatch(name, args, signal) {
     const tool = TOOLS.find((t) => t.name === name);
     if (!tool) {
       return { isError: true, content: [{ type: 'text', text: `unknown tool: ${name}` }] };
@@ -103,9 +140,21 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
         // not-yet-ready-but-framed replies until one is truly ready, or give
         // up at the wall cap without ever starting the count.
         const isReady = (o) => !!(o && o.ready === true && Number.isFinite(o.frame));
+        // Cancellation (bug 2): if the client already cancelled before we
+        // even sent the first observe, don't send it -- there is nothing to
+        // deliver a result to, and it would just consume a delta into the void.
+        if (signal?.aborted) {
+          return { content: [{ type: 'text', text: JSON.stringify({ accepted: false, completed: false, cancelled: true, wall_seconds: 0 }) }] };
+        }
         let obs = await control.send({ op: 'observe', args: {} });
         while (!isReady(obs) && Date.now() - t0 < waitWallCapMs) {
-          await new Promise((r) => setTimeout(r, 500));
+          if (signal?.aborted) {
+            return { content: [{ type: 'text', text: JSON.stringify({ accepted: false, completed: false, cancelled: true, wall_seconds: (Date.now() - t0) / 1000 }) }] };
+          }
+          await sleepAbortable(500, signal);
+          if (signal?.aborted) {
+            return { content: [{ type: 'text', text: JSON.stringify({ accepted: false, completed: false, cancelled: true, wall_seconds: (Date.now() - t0) / 1000 }) }] };
+          }
           obs = await control.send({ op: 'observe', args: {} });
         }
         if (!isReady(obs)) {
@@ -124,25 +173,84 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
           // cumulative `losses` counters.
           accumulate(obs.losses_since_last_observe);
           const start = obs.frame;
+          let lastGood = obs; // last snapshot confirmed to belong to THIS match
+          let interrupted = null; // set to a reason string on reset detection
           while (obs.frame - start < seconds * FPS && Date.now() - t0 < waitWallCapMs) {
-            await new Promise((r) => setTimeout(r, 500));
+            // Bug 2: stop promptly on cancellation. Deltas already accumulated
+            // (including the baseline's) were consumed but would otherwise be
+            // delivered to no one (the SDK discards a cancelled request's
+            // result) -- hold them in the carry-over for the next reply.
+            if (signal?.aborted) {
+              addCarry(totalLosses);
+              return { content: [{ type: 'text', text: JSON.stringify({ accepted: false, completed: false, cancelled: true, wall_seconds: (Date.now() - t0) / 1000 }) }] };
+            }
+            await sleepAbortable(500, signal);
+            if (signal?.aborted) {
+              addCarry(totalLosses);
+              return { content: [{ type: 'text', text: JSON.stringify({ accepted: false, completed: false, cancelled: true, wall_seconds: (Date.now() - t0) / 1000 }) }] };
+            }
             obs = await control.send({ op: 'observe', args: {} });
-            accumulate(obs && obs.losses_since_last_observe);
+            // Bug 1: after the baseline, a snapshot that is no longer ready,
+            // or whose frame went backwards relative to the previous
+            // snapshot, means the match was reset (or stopped) mid-wait.
+            // Stop immediately -- do not build a `state` that mixes the old
+            // match's losses with the new match's frame. Design choice:
+            // losses accumulated so far (in totalLosses) belong to the OLD
+            // match; they are simply dropped here (not attached to anything,
+            // not carried into the new match's replies), and any pending
+            // server-level carry-over is cleared too, since it is equally
+            // stale relative to whatever match comes next.
+            if (!isReady(obs)) {
+              interrupted = 'game stopped being ready';
+              break;
+            }
+            if (!Number.isFinite(obs.frame) || obs.frame < lastGood.frame) {
+              interrupted = 'match reset: frame went backwards';
+              break;
+            }
+            accumulate(obs.losses_since_last_observe);
+            lastGood = obs;
           }
-          const completed = (obs.frame - start) >= seconds * FPS;
-          result = {
-            accepted: true,
-            completed,
-            waited_game_seconds: (obs.frame - start) / FPS,
-            wall_seconds: (Date.now() - t0) / 1000,
-            frame: obs.frame,   // backward compat: top-level frame, mirrors state.frame
-            state: { ...obs, losses_since_last_observe: totalLosses },
-          };
+          if (interrupted) {
+            carryLosses = null; // stale relative to the new/stopped match; see comment above
+            result = {
+              accepted: false,
+              completed: false,
+              interrupted: true,
+              reason: interrupted,
+              waited_game_seconds: (lastGood.frame - start) / FPS,
+              wall_seconds: (Date.now() - t0) / 1000,
+            };
+          } else {
+            const carry = takeCarry();
+            if (carry) accumulate(carry);
+            const completed = (obs.frame - start) >= seconds * FPS;
+            result = {
+              accepted: true,
+              completed,
+              waited_game_seconds: (obs.frame - start) / FPS,
+              wall_seconds: (Date.now() - t0) / 1000,
+              frame: obs.frame,   // backward compat: top-level frame, mirrors state.frame
+              state: { ...obs, losses_since_last_observe: totalLosses },
+            };
+          }
         }
       } else {
         // Forward the validated args as the envelope's `args`; the C++ bridge
         // reads args.order / args.teams / args.target_region / args.region.
         result = await control.send({ op: tool.op, args });
+        // Bug 2: deliver any carry-over losses (consumed by a cancelled wait,
+        // never delivered) into the next reply that carries a snapshot --
+        // that's get_game_state (the only other tool whose op is 'observe').
+        if (tool.op === 'observe' && result) {
+          const carry = takeCarry();
+          if (carry) {
+            const base = result.losses_since_last_observe ?? {};
+            const merged = { ...base };
+            for (const [k, v] of Object.entries(carry)) merged[k] = (merged[k] ?? 0) + v;
+            result = { ...result, losses_since_last_observe: merged };
+          }
+        }
       }
     } catch (e) {
       return {
@@ -157,16 +265,17 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
 
   // tools/call — wrap dispatch() in a span (attributes per spec §12) when a
   // tracer is present; otherwise call it directly.
-  server.setRequestHandler(CallToolRequestSchema, async (req) => {
+  server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
     const { name } = req.params;
     const args = req.params.arguments ?? {};
-    if (!tracer) return dispatch(name, args);
+    const signal = extra?.signal;
+    if (!tracer) return dispatch(name, args, signal);
 
     const span = tracer.startSpan(`tool.call ${name}`, undefined, childCtx());
     span.setAttribute('tool.name', name);
     span.setAttribute('actor', 'agent'); // co-op-ready: distinguishes callers in v2
     try {
-      const res = await dispatch(name, args);
+      const res = await dispatch(name, args, signal);
       span.setAttribute('tool.result', res.isError ? 'error' : 'ok');
       const text = res && !res.isError ? res.content?.[0]?.text : undefined;
       if (text) {

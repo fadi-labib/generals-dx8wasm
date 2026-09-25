@@ -71,6 +71,7 @@ Be decisive. Issue the order, pass time, observe, adjust.
 - `wait` also returns `completed`: if `completed` is false, the game did not advance the
   full time you asked for (it hit the wall cap) — check the state and `wait` again if you
   still need more time.
+- if `interrupted` is true, the match restarted or stopped; call get_game_state before acting.
 - `match` is `ongoing`, `won` or `lost`. Stop when it is not `ongoing`.
 - `production` is what your factories are building right now.
 
