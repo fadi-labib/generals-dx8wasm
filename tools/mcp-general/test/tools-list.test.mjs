@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Task 5.4 — tools/list discovery conformance (spec Appendix B).
 // Connects a real MCP client to the server over an in-memory transport pair and
-// asserts tools/list returns all six v1 tools with a name, description, and a
+// asserts tools/list returns all nine v2 tools with a name, description, and a
 // well-formed object inputSchema. No game/browser needed (control is mocked).
 //
 // Run: node tools/mcp-general/test/tools-list.test.mjs
@@ -14,6 +14,7 @@ const EXPECTED = [
   'attack',
   'build_now',
   'get_game_state',
+  'list_regions',
   'scout',
   'set_build_priorities',
   'set_team_priorities',
@@ -30,7 +31,7 @@ await client.connect(clientTransport);
 
 const { tools } = await client.listTools();
 
-assert.equal(tools.length, 8, `expected 8 tools, got ${tools.length}`);
+assert.equal(tools.length, 9, `expected 9 tools, got ${tools.length}`);
 assert.deepEqual(tools.map((t) => t.name).sort(), EXPECTED, 'tool names mismatch');
 
 for (const t of tools) {

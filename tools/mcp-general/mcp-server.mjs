@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
-// MCP server for the LLM General. Exposes the six v1 tools (tools.mjs) over the
+// MCP server for the LLM General. Exposes the nine v2 tools (tools.mjs) over the
 // Model Context Protocol; every tools/call validates the tool name, then
 // forwards one control-channel op to the running game via `control.send({op,
 // args})` and returns the bridge's JSON reply as the tool result. This is the
@@ -29,6 +29,7 @@ import { pathToFileURL } from 'node:url';
 import { trace, context } from '@opentelemetry/api';
 import { TOOLS } from './tools.mjs';
 import { validateArgs } from './validate.mjs';
+import { shapeSnapshot, isRegionAlias } from './view.mjs';
 
 // Build an MCP server whose tools forward to the given control channel.
 // `control` must expose `send({op, args}) => Promise<result>` (the Task-2.2
@@ -249,10 +250,20 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
               waited_game_seconds: (obs.frame - start) / FPS,
               wall_seconds: (Date.now() - t0) / 1000,
               frame: obs.frame,   // backward compat: top-level frame, mirrors state.frame
-              state: { ...obs, losses_since_last_observe: totalLosses },
+              state: shapeSnapshot({ ...obs, losses_since_last_observe: totalLosses }).view,
             };
           }
         }
+      } else if (tool.name === 'list_regions') {
+        // One observe, discarded in shape: this reply never shows losses, so
+        // its delta always goes to the carry (same match_id bookkeeping as
+        // get_game_state) whether or not the client already cancelled --
+        // there is no "merge into this reply" path to take instead.
+        const obs = await control.send({ op: 'observe', args: {} });
+        if (isReady(obs)) addCarry(obs.losses_since_last_observe, obs.match_id);
+        result = obs.ready !== true
+          ? obs
+          : { ready: true, regions: obs.map?.regions ?? [], aliases: (obs.map?.regions ?? []).filter(isRegionAlias) };
       } else {
         // Forward the validated args as the envelope's `args`; the C++ bridge
         // reads args.order / args.teams / args.target_region / args.region.
@@ -274,6 +285,9 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
               result = { ...result, losses_since_last_observe: merged };
             }
           }
+          // Slim the snapshot for the caller only after carry/loss merging
+          // above (which reads losses_since_last_observe on the raw shape).
+          result = shapeSnapshot(result).view;
         }
       }
     } catch (e) {

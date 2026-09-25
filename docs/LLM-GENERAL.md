@@ -25,7 +25,7 @@ README is [`../tools/mcp-general/AGENT.md`](../tools/mcp-general/AGENT.md).
 2. [Architecture](#2-architecture)
 3. [Engine flags](#3-engine-flags)
 4. [Quick start: play a match with Claude](#4-quick-start-play-a-match-with-claude)
-5. [The eight tools](#5-the-eight-tools)
+5. [The nine tools](#5-the-nine-tools)
 6. [The wire protocol](#6-the-wire-protocol)
 7. [Human-via-chat mode](#7-human-via-chat-mode)
 8. [Telemetry](#8-telemetry)
@@ -75,7 +75,7 @@ Five pieces, top to bottom:
 | Piece | Where | What it does |
 |---|---|---|
 | **MCP server** | `tools/mcp-general/mcp-server.mjs` | Speaks MCP over stdio. Each `tools/call` becomes one control op; the reply JSON is the tool result. Boots `serve-game.mjs` in-process so the game server and the channel live together. |
-| **Tool definitions** | `tools/mcp-general/tools.mjs` | The eight tools: names, descriptions, JSON Schemas, and the bridge `op` each compiles to. The descriptions are the model's manual; edit them here, no rebuild. |
+| **Tool definitions** | `tools/mcp-general/tools.mjs` | The nine tools: names, descriptions, JSON Schemas, and the bridge `op` each compiles to. The descriptions are the model's manual; edit them here, no rebuild. |
 | **Control channel (Node)** | `tools/mcp-general/control-channel.mjs` | Server side of `/control`. Zero-dependency RFC 6455 framing shared with the MQTT relay (`web-mp/ws-frame.mjs`). `send()` assigns an id, writes a text frame, resolves on the matching `{id,result}`, rejects after 10 s or at once if the tab disconnects. |
 | **Control client (browser)** | `web-mp/control.js` | Defines `window.gxControl` on the main thread before the engine loads, opens the WS, queues incoming requests. The engine polls the queue and delivers replies through it. |
 | **ControlBridge (engine)** | `engine/GeneralsX/GeneralsMD/Code/GameEngine/Source/GameLogic/ControlBridge.{h,cpp}` | Created at map load under the flag. `tick()` drains one request per rendered frame, binds itself to the "knob-having" skirmish AI, answers `observe`, applies write-ops to that player. |
@@ -230,7 +230,7 @@ await control.send({ op: 'set_build_list', args: { order: ['power_plant', 'suppl
 await control.send({ op: 'attack', args: { target_region: state.map.regions[0] } });
 ```
 
-## 5. The eight tools
+## 5. The nine tools
 
 Declared in `tools/mcp-general/tools.mjs`, served by `tools/list`. Column three is the control-op
 the tool compiles to; `wait` has none. Every accepted write reply carries an `effect` field so the
@@ -241,6 +241,7 @@ the AI acts on its own schedule), `units_ordered` (`attack`, `scout` — immedia
 | Tool | Args | Op | Reply (`result`) |
 |---|---|---|---|
 | `get_game_state` | — | `observe` | The snapshot below, or `{"ready":false,"reason":"...","frame":N,"match_id":M}` before the bridge binds. |
+| `list_regions` | — | `observe` (server-side) | `{ready:true, regions:[...all names...], aliases:[...alias names...]}`, or the engine's `ready:false` reply unchanged. `regions` is the full raw waypoint/trigger list `get_game_state`'s `map.regions` no longer carries; the list does not change during a match. |
 | `set_build_priorities` | `order: string[1..12]` of `power_plant` `supply_center` `barracks` `war_factory` `airfield` `defense_turret` `superweapon` | `set_build_list` | `{accepted, effect:"priority_changed", applied_order:[...]}` — read back from the mutated list, so items the faction cannot build are simply absent. |
 | `set_team_priorities` | `teams: [{unit, priority 1..10, count?}]` with `unit` ∈ `ranger` `missile_defender` `crusader_tank` `humvee` `tomahawk` `raptor_jet` | `set_team_priorities` | `{accepted, effect:"priority_changed", active_teams:[{name, priority}]}` — the prototypes actually touched. |
 | `attack` | `target_region: string`, `commit: "all"\|"ready_only"` | `attack` | `{accepted, effect:"units_ordered", teams_committed:N, target, warning?}` — `warning` present when the region is fogged. Fog **never** blocks the order. |
@@ -263,10 +264,11 @@ already built or already flagged for a priority build) and `cannot train <team> 
 "unit building is disabled for this player", "singleton team already exists", or "required
 factories/tech missing").
 
-**Regions.** `attack`/`scout` take a name from `get_game_state`'s `map.regions`. It starts with
-`my_base` and `enemy_start_1..N` once our command center is found (no aliases at all before
-that), then every raw waypoint/trigger name on the map (~250 on Alpine Assault, many of them
-noise). Both tools echo back whichever name was requested, alias or raw.
+**Regions.** `attack`/`scout` take a name from `get_game_state`'s `map.regions`, which now carries
+only the semantic aliases: `my_base` and `enemy_start_1..N` once our command center is found (empty
+before that). Call `list_regions` for the full raw waypoint/trigger list (~250 names on Alpine
+Assault, mostly noise) when a raw location is needed for a specific attack or scout target. Both
+`attack`/`scout` echo back whichever name was requested, alias or raw.
 
 **Logical names → templates.** The bridge matches logical names against `ThingTemplate` names by
 keyword (`ControlBridge.cpp`, `kLogicalMap` / `kUnitLogicalMap`). The unit names are USA-flavoured
@@ -298,10 +300,10 @@ Shape and key names are exact; the values are illustrative.
             "under_attack": true, "last_attacked_seconds_ago": 3.2, "attackers_this_match": [2] },
   "economy": { "supply_collectors": 3, "income_per_min": 1800 },
   "structures": { "ChinaCommandCenter": 1, "ChinaPowerPlant": 2, "ChinaSupplyCenter": 1 },
-  "army": { "total": 9, "by_type": { "ChinaVehicleSupplyTruck": 3, "ChinaTankBattleMaster": 6 }, "teams": [] },
+  "army": { "total": 9, "by_type": { "ChinaVehicleSupplyTruck": 3, "ChinaTankBattleMaster": 6 } },
   "production": [ { "factory": "ChinaWarFactory", "item": "ChinaTankBattleMaster", "kind": "unit", "percent": 42, "remaining": 2 } ],
-  "build_plan": [ { "template": "ChinaPowerPlant", "built": false, "under_construction": false, "queued": true },
-    { "template": "ChinaBarracks", "built": true, "under_construction": false, "queued": false } ],
+  "build_plan": [ { "template": "ChinaPowerPlant", "built": false, "under_construction": false, "queued": true } ],
+  "build_plan_done": 3,
   "team_queue": [ { "team": "China Big Base Expanders1", "priority": true },
     { "team": "China H 1ST Wave Rush1", "priority": false } ],
   "losses": { "units_lost": 2, "buildings_lost": 0, "units_destroyed": 5, "buildings_destroyed": 0,
@@ -311,7 +313,7 @@ Shape and key names are exact; the values are illustrative.
   "enemy": { "players": [ { "player": 2, "is_ai": true, "faction": "America",
                "last_seen": { "structures_seen": {}, "army_seen": { "AmericaVehicleHumvee": 2 } },
                "visible_objects": 2, "threats_near_me": [ { "type": "AmericaVehicleHumvee", "count": 2 } ] } ] },
-  "map": { "regions": ["my_base", "enemy_start_1", "Player_1_Start", "Waypoint 12", "..."] }
+  "map": { "regions": ["my_base", "enemy_start_1"] }
 }
 ```
 
@@ -326,15 +328,17 @@ lists visible enemy units within 500 world units (XY only, ignoring height) of a
 structures, `[{type,count}]` sorted by count, per enemy player. `production[].remaining` is an
 **integer quantity** (how many more of that item are queued behind/including this one), not a
 time — use `percent` for progress on the item currently building. `build_plan` is the bound
-player's own build list, in order (`[]` if it has none); each entry is
-`{template, built, under_construction, queued}` where `built` means a live structure exists for
-that entry (construction has started), `under_construction` tells a scaffold (`true`) from a
-finished structure (`false`; a GLA rebuild hole reports `built:true, under_construction:true`,
-matching `build_now`, which treats it as already built), and `queued` is the priority-build
-flag `build_now` sets — the direct read-back of a `build_now` order: after `build_now` accepts,
-the matching entry's `queued` turns `true`. `queued` is never cleared once set — a finished entry
-keeps `queued:true`, and a later `build_now` for the same structure is refused as "already built
-or queued" even after it was destroyed; the AI still rebuilds it as a priority. `team_queue` is
+player's own build list, in order, **trimmed to unfinished entries only** (not built, or still a
+scaffold); each entry is `{template, built, under_construction, queued}` where `built` means a
+live structure exists for that entry (construction has started), `under_construction` tells a
+scaffold (`true`) from a finished structure (`false`; a GLA rebuild hole reports `built:true,
+under_construction:true`, matching `build_now`, which treats it as already built), and `queued` is
+the priority-build flag `build_now` sets — the direct read-back of a `build_now` order: after
+`build_now` accepts, the matching entry's `queued` turns `true`. `queued` is never cleared once
+set — a finished entry keeps `queued:true`, and a later `build_now` for the same structure is
+refused as "already built or queued" even after it was destroyed; the AI still rebuilds it as a
+priority. The finished entries dropped from `build_plan` are counted in the sibling field
+`build_plan_done` (an integer). `team_queue` is
 the bound AI's team build queue, head first (`[]` if the player has no AI); each entry is
 `{team, priority}` where `team` is the team prototype name and `priority` is the flag only a
 priority request sets — the direct read-back of a `train_now` order: after `train_now` accepts,
@@ -371,8 +375,12 @@ engine) is never carried and never receives a carry. `match`
 is derived from the engine's `VictoryConditions`:
 `ongoing`/`won`/`lost`. `lost` is reliable in a 1v1 match; with 3+ sides the engine only declares a
 result once one alliance remains. `speed` (finding D) is `1.00` unless `-slowmo`/`-bridge` is
-active AND `-slowmofps` is below real time, in which case it is `m_wasmSlowmoFps/30`. `army.teams`
-remains a fixed placeholder (`[]`).
+active AND `-slowmofps` is below real time, in which case it is `m_wasmSlowmoFps/30`. The engine's
+`army.teams` is a fixed placeholder (`[]`) and is dropped from the snapshot the MCP server returns.
+`map.regions` is likewise trimmed to only the semantic aliases (`my_base`, `enemy_start_N`); the
+full raw waypoint/trigger list is served by the `list_regions` tool instead (§5). This slimming
+happens in the MCP server (`tools/mcp-general/view.mjs`), not the engine; the wire reply above is
+unchanged.
 
 ## 6. The wire protocol
 
@@ -496,7 +504,7 @@ EXTRA=-bridge node tools/mcp-general/test/e2e.scripted.test.mjs
 
 | Unit suite | Guards |
 |---|---|
-| `tools-list` | `tools/list` returns the eight tools with valid schemas |
+| `tools-list` | `tools/list` returns the nine tools with valid schemas |
 | `tools-forward` | each tool forwards the right `op`/`args`; `wait` sleeps then observes |
 | `control-channel` | the Node WS handshake, framing and id matching against a mock tab |
 | `coexist` | `/mqtt` and `/control` on one server: neither handler kills the other's socket |

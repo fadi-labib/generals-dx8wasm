@@ -41,8 +41,8 @@ think) — time passes whether or not you act.
 - **`train_now(unit)`** — train one squad of this unit role right now, ahead of team priorities.
 - **`wait(seconds)`** — pass time without new orders.
 
-Region names come from `get_game_state`'s `map.regions` — pass one of those
-strings to `attack` / `scout`.
+Use `my_base` and `enemy_start_N` from `map.regions`; call `list_regions` if you need a raw
+waypoint name.
 
 ## How to play well
 

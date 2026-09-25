@@ -109,5 +109,40 @@ const bad = await client.callTool({ name: 'does_not_exist', arguments: {} });
 assert.ok(bad.isError, 'unknown tool should return isError');
 
 await client.close();
-console.log('PASS: tools-forward — all eight tools forward the correct op');
+
+// 7) get_game_state slims map.regions to aliases; list_regions returns the
+// full raw list plus the alias subset. Same RAW fixture as view.test.mjs.
+const RAW = {
+  ready: true, frame: 900, match_id: 1790351842, match: 'ongoing',
+  self: { faction: 'China', cash: 5000, power: { produced: 10, consumed: 5, surplus: 5 } },
+  structures: { ChinaCommandCenter: 1, ChinaPowerPlant: 1 },
+  army: { total: 1, by_type: { ChinaVehicleDozer: 1 }, teams: [] },
+  build_plan: [
+    { template: 'ChinaCommandCenter', built: true, under_construction: false, queued: false },
+    { template: 'ChinaPowerPlant', built: true, under_construction: true, queued: true },
+    { template: 'ChinaWarFactory', built: false, under_construction: false, queued: false },
+    { template: 'ChinaBarracks', built: true, under_construction: false, queued: true },
+  ],
+  map: { regions: ['my_base', 'enemy_start_1', 'Player_1_Start', 'Player_2_Start', 'Waypoint 3'] },
+};
+const rawControl = { send: async () => structuredClone(RAW) };
+const rawServer = createMcpServer({ control: rawControl });
+const [rawClientTransport, rawServerTransport] = InMemoryTransport.createLinkedPair();
+await rawServer.connect(rawServerTransport);
+const rawClient = new Client({ name: 'forward-test-raw', version: '0.0.0' }, { capabilities: {} });
+await rawClient.connect(rawClientTransport);
+
+const gs = await rawClient.callTool({ name: 'get_game_state', arguments: {} });
+const gsParsed = JSON.parse(gs.content[0].text);
+assert.deepEqual(gsParsed.map.regions, ['my_base', 'enemy_start_1']);
+
+const lr = await rawClient.callTool({ name: 'list_regions', arguments: {} });
+const lrParsed = JSON.parse(lr.content[0].text);
+assert.equal(lrParsed.ready, true);
+assert.deepEqual(lrParsed.regions, RAW.map.regions);
+assert.deepEqual(lrParsed.aliases, ['my_base', 'enemy_start_1']);
+
+await rawClient.close();
+
+console.log('PASS: tools-forward — all nine tools forward the correct op');
 process.exit(0);

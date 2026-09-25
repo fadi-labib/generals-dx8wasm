@@ -52,6 +52,15 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
+    name: 'list_regions',
+    op: null, // server-side: one observe, returns the full raw region list
+    description:
+      'List every region name on the map: the named ones (my_base, enemy_start_N) and all raw ' +
+      'waypoint and trigger names. get_game_state only carries the named ones; call this when ' +
+      'you need a specific raw location for attack or scout. The list does not change during a match.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
     name: 'set_build_priorities',
     op: 'set_build_list',
     description:

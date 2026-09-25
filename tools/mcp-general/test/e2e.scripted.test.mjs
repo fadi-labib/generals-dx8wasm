@@ -133,7 +133,8 @@ try {
   // First observation (retry until the render-loop bridge answers).
   const first = await tool('get_game_state', {}, BOOT_MS - (Date.now() - (bootDeadline - BOOT_MS)));
   assertObservation(first);
-  const region = first.map.regions.includes('Player_2_Start') ? 'Player_2_Start' : first.map.regions[0];
+  const listed = await tool('list_regions', {});
+  const region = listed.regions.includes('Player_2_Start') ? 'Player_2_Start' : listed.regions[0];
 
   let acceptedWrites = 0, acceptedTeams = 0;
   const callLog = [];
