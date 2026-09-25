@@ -1,184 +1,302 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
-# Play Zero Hour with an LLM — step by step
+# Play Zero Hour with an LLM — user manual
 
-Exact commands, in order, to have a language model command a skirmish in the browser build. For
-how it works, the tool contract and troubleshooting in depth, see [`LLM-GENERAL.md`](LLM-GENERAL.md).
+This manual takes you from nothing to a finished match in which a language model commands one army,
+tells you what you will see at each stage, and says what to do about every known limitation. For
+how the feature works inside, the full tool contract and the snapshot fields in depth, see
+[`LLM-GENERAL.md`](LLM-GENERAL.md).
 
-**Any model works, not only Claude.** The game is driven by an MCP server, so any MCP client can
-connect: Claude Code, Claude Desktop, Cursor, Cline, or your own. The steps below use Claude Code;
-[step 3b](#3b-any-other-mcp-client) has the generic config for other clients.
+**Any model works, not only Claude.** The game is driven by an MCP server, so any MCP client that
+supports tool use can connect: Claude Code, Claude Desktop, Cursor, Cline, or your own. This manual
+uses Claude Code; [section 9](#9-using-another-mcp-client) has the generic config.
+
+Contents:
+
+1. [What you are about to do](#1-what-you-are-about-to-do)
+2. [Pick a mode](#2-pick-a-mode)
+3. [One-time setup](#3-one-time-setup)
+4. [Register the MCP server](#4-register-the-mcp-server)
+5. [Run a match, step by step](#5-run-a-match-step-by-step)
+6. [What to expect while it plays](#6-what-to-expect-while-it-plays)
+7. [Limitations and what to do about them](#7-limitations-and-what-to-do-about-them)
+8. [Troubleshooting](#8-troubleshooting)
+9. [Using another MCP client](#9-using-another-mcp-client)
+10. [The pre-merge validation match](#10-the-pre-merge-validation-match)
+11. [Reference: tools and signals](#11-reference-tools-and-signals)
 
 ---
 
-## 0. Pick a mode
+## 1. What you are about to do
 
-| You want to… | Use | What happens |
-|---|---|---|
-| **Watch the model play** | `-bridge` | AI vs AI. The model steers the China AI; a USA AI fights it. The match runs in slow motion so a model thinking for a few seconds per move keeps up. |
-| **Play against the model** | `-control` | You are the USA human player at normal speed. The model steers the China AI opponent. This is the mode for actually **playing**. |
+Three programs work together:
 
-Everywhere below says `-bridge`. For the second mode, replace it with `-control`.
-
-**`-bridge` is not currently watchable as a spectator.** The browser tab under `-bridge` sits in
-the AI opponent's (USA, slot 0) seat — there is no usable HUD for the human tab, only the raw
-render of the AI's view. A proper spectator camera/overlay is planned
-([`superpowers/plans/2026-09-24-llm-spectator-overlay.md`](superpowers/plans/2026-09-24-llm-spectator-overlay.md))
-but not built yet. If you want to actually **play**, not just watch logs scroll by, use
-`-control`: you get the normal human HUD as the USA player, and the model steers the China AI
-against you.
-
-## 1. One-time setup
-
-**First check whether it is already done** — if both files exist, skip straight to step 2:
-
-```bash
-ls ~/projects/personal/generals-dx8wasm/build/wasm-engine-release/GeneralsMD/GeneralsXZH.wasm \
-   ~/projects/personal/generals-dx8wasm/build/wasm-engine-release/GeneralsMD/assets.data
+```
+ Claude Code (the model)  ──MCP (stdio)──►  MCP server (node)  ──WebSocket /control──►  game tab (Chrome)
+                                              │ also serves the game
+                                              └─ http://127.0.0.1:8100/
 ```
 
-Otherwise:
+- **Claude Code** runs the model and starts the MCP server for you.
+- **The MCP server** (`tools/mcp-general/mcp-server.mjs`) serves the game over HTTP on localhost and
+  relays the model's tool calls to the game.
+- **The game tab** runs the engine in the browser. Inside it, a small bridge reads the game state
+  and turns the model's orders into instructions for the game's own skirmish AI.
+
+**The model does not click or move units.** It sets priorities and gives high-level orders
+("build a war factory now", "train tanks", "attack the enemy start"). The game's built-in AI
+executes them: pathing, targeting and micro stay with the engine. The AI also keeps playing on its
+own between the model's turns, so a slow model never freezes its army.
+
+A match typically lasts 20–40 minutes of real time.
+
+## 2. Pick a mode
+
+| You want to… | Flag | What happens |
+|---|---|---|
+| **Play against the model** | `-control` | You are the human player (slot 0, USA) at normal speed, with the normal HUD. The model steers the China AI against you. **Use this for the validation match.** |
+| **Watch the model play** | `-bridge` | AI vs AI. The model steers the China AI; a USA AI fights it. The match runs in slow motion (8 logic fps by default) so the model keeps up. |
+
+**`-bridge` has no spectator seat yet.** The tab shows the USA AI's raw view without a usable HUD.
+A spectator overlay is planned
+([`superpowers/plans/2026-09-24-llm-spectator-overlay.md`](superpowers/plans/2026-09-24-llm-spectator-overlay.md))
+but not built. If you want to see and understand the match, use `-control`.
+
+**Speed.** Under `-control` the game runs in real time: 30 game seconds pass in 30 real seconds,
+whether or not the model is thinking. A model that takes 10–20 s per turn therefore reacts slowly to
+fast events. That is expected; the AI underneath still defends and builds on its own.
+
+## 3. One-time setup
+
+### Which checkout
+
+Until the `llm-general-v2` branch is merged, everything below must use the **worktree**:
+
+```
+~/projects/personal/generals-dx8wasm/.worktrees/llm-general-v2
+```
+
+The main checkout (`~/projects/personal/generals-dx8wasm`) does not have this work yet. After the
+merge, use the main checkout and rebuild there (see [section 10](#10-the-pre-merge-validation-match), last step).
+
+Set a shell variable so the commands below can be pasted as they are:
 
 ```bash
-cd ~/projects/personal/generals-dx8wasm
+REPO=~/projects/personal/generals-dx8wasm/.worktrees/llm-general-v2
+```
 
-# the engine submodule (NOT --recursive: that also clones the engine's own nested
-# submodules -- upstream replay tests and reference repos -- which this project never uses)
+### Check whether setup is already done
+
+```bash
+ls -la "$REPO/build/wasm-engine-release/GeneralsMD/GeneralsXZH.wasm" \
+       "$REPO/build/wasm-engine-release/GeneralsMD/assets.data"
+git -C "$REPO/engine/GeneralsX" log -1 --format='engine %h %ci'
+```
+
+Both files must exist, and the `.wasm` must be newer than the engine commit shown. If so, skip to
+[section 4](#4-register-the-mcp-server). In the worktree, `assets.data` is a symlink to the main
+checkout's packed data; that is fine.
+
+### Otherwise, build
+
+```bash
+cd "$REPO"
+
+# the engine submodule (NOT --recursive: that clones upstream test repos this project never uses)
 git submodule update --init engine/GeneralsX
 
-# build the engine — Release: smaller, faster, and what step 2 below points at
+# Release engine: smaller and faster, and what the MCP registration below points at (~2 min incremental)
 BUILD_TYPE=Release bash scripts/build-engine.sh z_generals
 
 # the MCP server's dependencies
 (cd tools/mcp-general && npm ci)
 ```
 
-Release is recommended for actually playing a match — a Debug build works too
-(`bash scripts/build-engine.sh z_generals`, then drop `GX_BUILD_DIR` in step 2 below) but runs
-noticeably slower, which eats into the model's real-time budget per move.
-
-Then pack **your** retail Zero Hour data into the build (never committed; ~2 GB, a few
-minutes). Replace the path with the folder on your machine that holds `INIZH.big`,
-`MapsZH.big`, … — `/path/to/GeneralsZH` is a placeholder and will fail as written.
-`IN_GAME=1` is required: without it only the menu loads and a match can never start.
+Then pack **your** retail Zero Hour data into the build (never committed; about 2 GB; a few
+minutes). Point `GENERALS_DATA` at the folder that holds `INIZH.big`, `MapsZH.big`, … on your
+machine. `IN_GAME=1` is required, or only the menu loads and a match can never start.
 
 ```bash
 GENERALS_DATA="$HOME/GeneralsX/GeneralsZH" IN_GAME=1 GX_OUT_DIR=build/wasm-engine-release \
   bash scripts/pack-assets.sh
 ```
 
-(`~/GeneralsX/GeneralsZH` is the script's default location; change it if yours differs.
-`GX_OUT_DIR` must match the engine tree you built — `build/wasm-engine-release` for the Release
-build above, or drop it to pack into the Debug default `build/wasm-engine`.)
+Re-run the check above; both files must now exist.
 
-Check it worked: both of these files must exist.
+You also need **Chrome or another Chromium**. Firefox and Safari do not run the game.
 
-```bash
-ls build/wasm-engine-release/GeneralsMD/GeneralsXZH.wasm build/wasm-engine-release/GeneralsMD/assets.data
-```
+## 4. Register the MCP server
 
-You also need **Chrome or any Chromium**. Firefox and Safari do not run the game.
+Register it once with Claude Code. `-s user` makes it available in every directory.
 
-## 2. Register the MCP server with Claude Code (once)
-
-Run this in any terminal. `-s user` makes it available in every directory; without it, Claude
-Code only offers the server in the directory you ran the command from.
+**For the validation match (you play, the model steers China):**
 
 ```bash
+claude mcp remove generals -s user 2>/dev/null
 claude mcp add generals -s user \
   -e PORT=8100 \
   -e 'MAP=Maps\Alpine Assault.map' \
-  -e EXTRA=-bridge \
+  -e 'EXTRA=-control -aidifficulty medium' \
   -e GX_BUILD_DIR=build/wasm-engine-release \
-  -- node "$HOME/projects/personal/generals-dx8wasm/tools/mcp-general/mcp-server.mjs"
+  -- node "$HOME/projects/personal/generals-dx8wasm/.worktrees/llm-general-v2/tools/mcp-general/mcp-server.mjs"
 ```
 
-To make a `-bridge` match actually watchable in real time in the browser, slow it down less:
-`-e 'EXTRA=-bridge -slowmofps 15'` (default is 8 fps, ~0.25×; 15 is a middle ground between
-watchable and full speed; `30` is real time).
+**To watch AI vs AI instead**, use `-e 'EXTRA=-bridge -aidifficulty medium -slowmofps 15'`.
 
-Check it is registered:
+Check it:
 
 ```bash
 claude mcp list
 ```
 
-`generals` should be listed. It may show as not connected until a session starts it — that is
-normal, the server only runs while a Claude Code session is open.
+`generals` must be listed. It may show as not connected until a session starts it; that is normal,
+because the server only runs while a Claude Code session is open.
 
-Options you can change in that command:
+What each setting does:
 
 | Variable | Meaning |
 |---|---|
-| `PORT` | Where the game is served. Change it if 8100 is taken. |
-| `MAP` | The map. `Maps\Alpine Assault.map` and `Maps\Armored Fury.map` are known to work. Keep the single quotes: the backslash must reach the server as-is. |
-| `EXTRA` | Engine flags. **Must contain `-bridge` or `-control`, with the dash** — without it the server exits at once with a clear error. Add `-aidifficulty medium` (or `hard`) to change the AI level: `-e 'EXTRA=-bridge -aidifficulty medium'`. Add `-slowmofps N` (`1..30`, `30` = real time) to change how fast the match runs relative to real time: `-e 'EXTRA=-bridge -slowmofps 15'` is a good watchable middle ground (default is `8`, ~0.25×). By default the model's AI is Easy and the opponent Medium. |
-| `GX_BUILD_DIR` | `build/wasm-engine-release` above; serves the Release tree instead of the Debug default. Leave unset if you built Debug in step 1. |
-| `OTEL_DISABLE` | Optional. `-e OTEL_DISABLE=1` stops the decision trace file (`mcp-general.otel.ndjson`, written in the directory Claude Code runs in). |
+| `PORT` | Where the game is served, on `127.0.0.1`. Change it if 8100 is taken. |
+| `MAP` | The map to boot straight into. `Maps\Alpine Assault.map` and `Maps\Armored Fury.map` are known to work. Keep the single quotes so the backslash reaches the server. Required: without it the match never starts and every call times out. |
+| `EXTRA` | Engine flags. **Must contain `-control` or `-bridge`, with the dash**, or the server exits at once with an error. Add `-aidifficulty easy\|medium\|hard` to set the AI level; set it explicitly, because the default leaves the model's AI on Easy. Add `-slowmofps N` (`1..30`) to change the `-bridge` slow-motion rate; `30` is real time. Never add `-stress` (the engine crashes after about five minutes with it). |
+| `GX_BUILD_DIR` | The build tree to serve, relative to the checkout the server file lives in. `build/wasm-engine-release` for the Release build. |
+| `OTEL_DISABLE` | Optional. `-e OTEL_DISABLE=1` turns off the decision trace. Otherwise every tool call is appended to `mcp-general.otel.ndjson` in the directory you start Claude Code from. |
 
-To switch modes or maps later, remove and re-add:
+To change mode, map or difficulty later: remove and add again.
 
-```bash
-claude mcp remove generals -s user
-```
+## 5. Run a match, step by step
 
-## 3a. Start a match (Claude Code)
-
-**1. Start Claude Code** in any directory:
+**Step 1. Start Claude Code** in a directory where a trace file is welcome (for example `/tmp`):
 
 ```bash
-claude
+cd /tmp && claude
 ```
 
-Starting the session starts the MCP server, and the MCP server starts the game server. **There
-is no separate command to launch the game:** the page below exists only while a Claude Code
-session with the `generals` server is running, and only in a session started *after* step 2.
-Check with `/mcp` inside Claude Code: `generals` should show as connected.
+Starting the session starts the MCP server, and the MCP server starts the game server. There is no
+separate command to launch the game. Inside Claude Code, type `/mcp`: `generals` must show as
+connected. If it does not, see [section 8](#8-troubleshooting).
 
-To look at the game without the LLM first, run `node scripts/serve-game.mjs` from the repo instead
-and open the same URL (the normal game, with its menu). Stop it with Ctrl+C before starting
-`claude`, or the two fight over port 8100.
-
-**2. Open the game** in Chrome:
+**Step 2. Open the game** in Chrome, in exactly **one** tab:
 
 ```
 http://127.0.0.1:8100/
 ```
 
-Open exactly **one** tab. A second tab takes over the connection from the first.
+A second tab takes the connection away from the first.
 
-**3. Wait for the match to be ready.** Open the browser console (F12 → Console). After 30–60
-seconds you should see:
+**Step 3. Open the browser console** (F12 → Console) and wait. The match loads by itself straight
+into Alpine Assault; there is no menu. After 30–90 seconds you will see lines like:
 
 ```
 [BRIDGE] 258 regions derived
-[BRIDGE] bridge opt-in enabled (-bridge): bridge player = knob-having skirmish AI
-[BRIDGE] logic slow-mo enabled: 8 fps
 [BRIDGE] bound bridge player = 3 (side 'China', skirmishAI=1)
 ```
 
-**Wait for the last line.** Before it, the model's first look at the game reads the wrong player.
-(With `-control` the slow-mo line is absent and the player number may differ.)
+**Wait for the `bound bridge player` line.** Until then the model's first look at the game answers
+`ready:false`. The exact player number and region count can differ. Under `-bridge` you will also
+see `[BRIDGE] bridge opt-in enabled (-bridge): …` and `[BRIDGE] logic slow-mo enabled: …`.
 
-**4. Give the model its instructions.** Paste this into Claude Code:
+**Step 4. Give the model its instructions.** Paste this into Claude Code:
 
 ```
-Read ~/projects/personal/generals-dx8wasm/tools/mcp-general/prompts/general-system.md and follow
-it as your instructions for this session. You are commanding one army in a live Command &
-Conquer: Generals Zero Hour skirmish through the "generals" MCP tools. Play the match to the end:
-loop get_game_state, decide, issue orders, then wait, and keep going without asking me for
-permission between moves. Tell me briefly what you are doing every few cycles.
+Read ~/projects/personal/generals-dx8wasm/.worktrees/llm-general-v2/tools/mcp-general/prompts/general-system.md
+and follow it as your instructions for this session. You are commanding the China army in a live
+Command & Conquer: Generals Zero Hour skirmish through the "generals" MCP tools, against a human
+player (USA). Play the match to the end: loop get_game_state, decide, issue orders, then wait, and
+keep going without asking me for permission between moves. Every few cycles, tell me in one or two
+lines what you see and what you are doing. Stop when the match field is no longer "ongoing".
 ```
 
-Claude Code will ask permission the first time it uses each `generals` tool. Choose the option to
-allow it for the session, or the match stalls on every call.
+**Step 5. Allow the tools.** Claude Code asks permission the first time the model uses each
+`generals` tool. Choose the option that allows it for the rest of the session, or the match stalls
+on every call. There are eight tools, so expect up to eight prompts in the first minutes.
 
-**5. Watch.** The model loops `get_game_state` → orders → `wait`. In the browser you see the China
-base build and its army move out.
+**Step 6. Play.** You control USA with mouse and keyboard as in a normal skirmish. The model's
+China base builds, trains and attacks. See [section 6](#6-what-to-expect-while-it-plays) for what
+you should notice.
 
-**To stop:** end the Claude Code session (`/exit` or Ctrl+C twice). That stops the MCP server and
-the game server with it. Close the tab.
+**Step 7. End.** When one side has no buildings left, the game ends. The model's next
+`get_game_state` shows `match: "won"` or `"lost"` and it should stop and say so. Then end the Claude
+Code session (`/exit` or Ctrl+C twice). That stops the MCP server and the game server with it.
+Close the tab.
 
-## 3b. Any other MCP client
+## 6. What to expect while it plays
+
+**First 1–3 minutes.** The model calls `get_game_state`, sets build priorities (power, supply,
+barracks, war factory) and team priorities, then waits. China builds its base much like a normal AI.
+Its first `wait` calls may report `completed:false` while the match is still settling; that only
+means less game time passed than it asked for.
+
+**Early orders you can check on screen.**
+- After `build_now` is accepted, that structure's entry in the model's `build_plan` shows
+  `queued:true`, and a China dozer soon starts it.
+- After `train_now` is accepted, the named team appears in `team_queue` with `priority:true`, and the
+  China war factory starts that unit.
+- Before a factory is finished, `train_now` is refused with "required factories/tech missing". The
+  model should wait and retry, not treat it as an error.
+
+**First contact.** When you attack China, the model's next snapshot shows `under_attack:true`,
+`last_attacked_seconds_ago` near zero, and your units under `enemy.players[*].threats_near_me`. A
+good model reacts with `train_now` counters, `build_now` defenses, or `attack my_base` to pull its
+army home. Reactions arrive with a delay of one model turn plus the wait it chose.
+
+**Attacks.** `attack` sends every idle combat team to a region at once (see the limitations). Expect
+China to move out in one wave toward your base (`enemy_start_1` or similar), not in small groups.
+
+**Scouting.** `scout` sends one unit. What it reveals appears in the next snapshot under `enemy`.
+The model sees only what China's units can see; the rest is fog.
+
+**How it narrates.** Every few cycles the model tells you in Claude Code what it sees and does.
+Compare that with the screen: this is the main thing the validation match checks.
+
+**Long matches.** A long session fills the model's context. Claude Code may compact the
+conversation; the model then keeps playing from the summary. If it forgets the instructions, paste
+the Step 4 prompt again.
+
+## 7. Limitations and what to do about them
+
+| Limitation | What it means for you | What to do |
+|---|---|---|
+| **One tab only** | A second tab takes the connection; the first stops responding. | Keep one tab. If you opened two, close the extra and reload the one you keep. |
+| **Reloading the tab restarts the match** | The engine restarts from scratch. The model sees a new `match_id` and, if a `wait` was running, an `interrupted` result. | Avoid reloading mid-match. If you must, tell the model a new match started; it should re-read the state. |
+| **No reconnect after an MCP server restart** | If Claude Code restarts the server, the open tab does not reconnect by itself. Every call fails. | Reload the tab (this restarts the match). |
+| **No authentication on `/control`** | Any program on your machine could send orders to the game. The server listens on `127.0.0.1` only. | Do not set `HOST=0.0.0.0`. |
+| **`attack` commits every idle combat team** | No "send half". `commit` is accepted but ignored. | Expect all-in waves. Judge the model on timing and target, not group size. |
+| **`scout` picks the first mobile unit**, not the cheapest | It may send a tank or a dozer to scout. | Note it if it happens; it is a known gap. |
+| **`enemy_start_N` may point at an empty or allied start** | On maps with more start positions than players, some names lead nowhere useful. | Alpine Assault with two players is fine. On other maps, watch where attacks go. |
+| **`under_attack` also reacts to allied or self damage** | Friendly fire or a unit hurting itself can light it up for a moment. | Trust `threats_near_me` for what is really at the base. |
+| **`attackers_this_match` is history, not now** | It lists everyone who ever attacked China this match. | For what is happening now, use `under_attack` and `threats_near_me`. |
+| **`build_plan` `built` means started, not finished** | `built:true` appears as soon as the scaffold exists; `under_construction:true` says it is still building. `queued` never clears once set. | Do not count a scaffold as usable. A refusal "already built or queued" for a destroyed building means it is still a priority; wait. |
+| **`army.teams` is always empty** | A placeholder in the snapshot. | Use `army.by_type` and `team_queue`. |
+| **Model's AI defaults to Easy** | Without `-aidifficulty`, China's own AI is Easy, which also sets its economy handicap. | Keep `-aidifficulty medium` (as registered above) or use `hard`. |
+| **`won`/`lost` has never been seen live** | Automated tests only ever reached "ongoing"; this match is the first proof. | Record whether `match` flipped when the game ended ([section 10](#10-the-pre-merge-validation-match)). |
+| **`-bridge` has no spectator view** | You watch the USA AI's raw view. | Use `-control` to see a real match. |
+| **Real-time lag under `-control`** | The model reacts one turn late to fast events. | Expected. Use `-bridge` with slow motion if you want to judge pure decision quality. |
+| **The `match` telemetry span never closes** | The trace file has one span per tool call, but no match summary. | Read the per-call spans in `mcp-general.otel.ndjson`. |
+| **Two rare edge cases in loss accounting** | Loss deltas are keyed by `match_id`, seeded from the wall clock; they assume the clock does not jump backwards between reloads. | Nothing to do. The cumulative `losses` counters are always right. |
+
+## 8. Troubleshooting
+
+| You see | Do this |
+|---|---|
+| `generals` missing from `/mcp` in Claude Code | `claude mcp list`. If absent, redo [section 4](#4-register-the-mcp-server). If present but failing, start `claude` again and read the error in `/mcp`. |
+| The server exits with `EXTRA must contain -bridge (or -control)` | Re-register with `-e 'EXTRA=-control …'`, dash included. |
+| `http://127.0.0.1:8100/` does not load | The server only runs while a Claude Code session is open. Start `claude` first. If the port is busy, stop whatever uses it (`node scripts/serve-game.mjs` is a common culprit) or re-register with another `PORT`. |
+| The page loads the menu, not a match | `MAP` is missing or wrong. Re-register with `-e 'MAP=Maps\Alpine Assault.map'`. |
+| Every tool call: `no browser connected` | Open or reload the game tab. |
+| Every tool call: `reply timeout` | The match is still loading. Wait for the `bound bridge player` console line, then let the model retry. |
+| `get_game_state` returns `ready:false` | Normal before the bind. The model should `wait` and look again. |
+| `wait` returns `completed:false` | Less game time passed than requested before the 50 s wall cap. Normal early on and under heavy slow motion. |
+| `wait` returns `interrupted:true` | The match restarted (tab reload) or stopped. The model should call `get_game_state` before acting. |
+| `set_team_priorities` → `no requested units matched any team` | Early in the match China has no team for that unit yet. Wait and retry. |
+| `attack` → `no attack-role teams available` | China has no combat units yet. Wait. |
+| `unknown region` | The name is not in `map.regions` (case-sensitive). Use `my_base` / `enemy_start_1` or copy a name from the latest state. |
+| Tool calls failing after Claude Code restarted the server | Reload the tab (restarts the match). |
+| The model stops after a few moves and asks what to do | Reply: "keep playing until the match ends; don't ask me between moves". |
+| The game tab crashes with an `Aborted(...)` heap message | Only known with `-stress`. Remove it from `EXTRA`. |
+
+More in [`LLM-GENERAL.md` §12](LLM-GENERAL.md).
+
+## 9. Using another MCP client
 
 Add this to the client's MCP configuration (Claude Desktop: `claude_desktop_config.json`; Cursor:
 `.cursor/mcp.json`; others: see their docs). Use the absolute path on your machine:
@@ -188,59 +306,123 @@ Add this to the client's MCP configuration (Claude Desktop: `claude_desktop_conf
   "mcpServers": {
     "generals": {
       "command": "node",
-      "args": ["/home/YOU/projects/personal/generals-dx8wasm/tools/mcp-general/mcp-server.mjs"],
+      "args": ["/home/YOU/projects/personal/generals-dx8wasm/.worktrees/llm-general-v2/tools/mcp-general/mcp-server.mjs"],
       "env": {
         "PORT": "8100",
         "MAP": "Maps\\Alpine Assault.map",
-        "EXTRA": "-bridge"
+        "EXTRA": "-control -aidifficulty medium",
+        "GX_BUILD_DIR": "build/wasm-engine-release"
       }
     }
   }
 }
 ```
 
-In JSON the backslash is doubled (`\\`). Then follow [3a](#3a-start-a-match-claude-code) from
-"Open the game": the same URL, the same wait for the `bound bridge player` line, and the same
-instructions pasted to the model. If your client lets you set a system prompt, paste the contents
-of `tools/mcp-general/prompts/general-system.md` there instead.
+In JSON the backslash is doubled. Then follow [section 5](#5-run-a-match-step-by-step) from Step 2.
+If the client lets you set a system prompt, paste `tools/mcp-general/prompts/general-system.md`
+there instead of Step 4's "read this file" line.
 
-The model needs **tool use** (function calling) and should be able to run a long agentic loop.
-Stronger models play better; the tools and prompt were written for Claude Opus.
+The model needs tool use (function calling) and must be able to run a long agentic loop. Stronger
+models play better; the tools and prompt were written for Claude.
 
-## 4. If something goes wrong
+## 10. The pre-merge validation match
 
-| You see | Do this |
+Every review of this branch asked for one full match played by a live model before merging. This
+is the only proof that `match` flips to `won`/`lost`, and the best check that the signals match
+what is on screen.
+
+**Play it:** follow sections 4 and 5 with the `-control` registration. Play normally; attack China
+at least once so the combat signals fire, and let the match run to the end.
+
+**Watch for these, and note what you saw:**
+
+1. Did `match` change to `won` or `lost` when the game ended, and did the model stop?
+2. When you attacked, did the model report `under_attack` and name the right threats
+   (`threats_near_me`) within a turn or two?
+3. After a `build_now`, did the structure appear on screen, and did the model's report of
+   `build_plan` (`queued`, then `built`, then `under_construction:false`) match it?
+4. After a `train_now`, did the team show in `team_queue` with `priority:true` and did the unit
+   come out of the war factory?
+5. Did `attack` and `scout` move the units the model said they would move?
+6. Anything that looked wrong or confusing, with the time it happened.
+
+The decision trace (`/tmp/mcp-general.otel.ndjson` if you started Claude Code in `/tmp`) holds every
+tool call with its arguments and result, so you can check details afterwards.
+
+**Record it** in `docs/superpowers/RESULTS-llm-general.md` under a new heading, for example:
+
+```markdown
+## Model-driven match (<date>, repo <sha>, engine <sha>)
+
+Mode `-control -aidifficulty medium`, map Alpine Assault, model <name>. Human: USA. Model: China.
+Result: <won / lost>, after <minutes>. `match` flipped: <yes / no>. Model stopped by itself: <yes / no>.
+
+| Signal | Matched the screen? | Notes |
+|---|---|---|
+| under_attack / threats_near_me | | |
+| build_plan after build_now | | |
+| team_queue after train_now | | |
+| attack / scout | | |
+
+Other observations: …
+```
+
+You can ask the Claude Code session that played the match to draft this from its own transcript
+and the trace file; check it before committing.
+
+**Then merge, engine first**, or `main` points at an engine commit nobody can fetch:
+
+```bash
+cd ~/projects/personal/generals-dx8wasm/.worktrees/llm-general-v2/engine/GeneralsX
+git checkout wasm-build && git merge --ff-only llm-general-v2 && git push origin wasm-build
+cd ~/projects/personal/generals-dx8wasm
+git merge llm-general-v2 && git submodule update engine/GeneralsX && bash scripts/ci.sh && git push origin main
+```
+
+(Or merge the two pull requests on GitHub in that order.) After the merge, build the main checkout's
+Release engine and point the registration back at it:
+
+```bash
+cd ~/projects/personal/generals-dx8wasm && BUILD_TYPE=Release bash scripts/build-engine.sh z_generals
+claude mcp remove generals -s user
+claude mcp add generals -s user -e PORT=8100 -e 'MAP=Maps\Alpine Assault.map' \
+  -e 'EXTRA=-control -aidifficulty medium' -e GX_BUILD_DIR=build/wasm-engine-release \
+  -- node "$HOME/projects/personal/generals-dx8wasm/tools/mcp-general/mcp-server.mjs"
+```
+
+## 11. Reference: tools and signals
+
+**The eight tools**, all the model sees:
+
+| Tool | What it does | How to confirm it worked |
+|---|---|---|
+| `get_game_state` | The fog-limited snapshot: economy, base, army, combat state, production, build plan, team queue, scouted enemies | — |
+| `set_build_priorities` | Reorders the structures China builds next | `applied_order` in the reply; `structures` 20–30 game seconds later |
+| `set_team_priorities` | Which unit roles China trains, by priority | `active_teams` in the reply; `production` later |
+| `build_now` | One structure now, ahead of the plan | `build_plan` entry `queued:true` |
+| `train_now` | One squad of a role now | `team_queue` entry for the named team with `priority:true` |
+| `attack` | Send all idle combat teams to a region | Units move; `warning` if the target is in fog |
+| `scout` | Send one unit to reveal a region | New entries under `enemy` next turn |
+| `wait` | Let 1–30 game seconds pass and return the state at the end | `completed`; `interrupted` if the match reset |
+
+**Snapshot signals worth knowing:**
+
+| Field | Meaning |
 |---|---|
-| The `generals` tools are missing in Claude Code | `claude mcp list`. If absent, redo step 2 with `-s user`. |
-| The page at `http://127.0.0.1:8100/` does not load | The server only runs while a Claude Code session is open. Start `claude` first. If the port is taken, re-add with another `PORT`. |
-| Every tool call fails: `no browser connected` | Open (or reload) the game tab. |
-| Every tool call fails: `reply timeout` | The match is still loading. Wait for the `bound bridge player` console line, then retry. |
-| Tool calls stopped working after the MCP server restarted | Reload the tab. It does not reconnect by itself; the match restarts. |
-| `set_team_priorities` keeps returning `no requested units matched any team` | Early in the match the AI has no team for that unit yet. Let it `wait` and retry. |
-| `attack` returns `no attack-role teams available` | The AI has not built combat units yet. Wait. |
-| The model stops after a few moves and asks what to do | Say "keep playing until the match ends; don't ask me between moves". |
-
-More in [`LLM-GENERAL.md` §12](LLM-GENERAL.md).
-
-## What the model can do
-
-Eight tools, all it sees:
-
-| Tool | What it does |
-|---|---|
-| `get_game_state` | Its economy, base, army, combat state (under attack? losses?), production, build plan (queued/built), and only the enemy units it has actually scouted (fog of war applies) |
-| `set_build_priorities` | The order its base builds structures in |
-| `set_team_priorities` | Which unit types it trains, by priority (roles like `crusader_tank` map to its own faction's units) |
-| `attack` | Send its army to a map region — the executor handles pathing and fighting |
-| `scout` | Send one unit to reveal a region |
-| `build_now` | Ask for one specific structure right now, ahead of the build plan |
-| `train_now` | Train one squad of a unit role right now, ahead of the team priorities |
-| `wait` | Let game time pass (1–30 s) |
-
-It never controls individual units or clicks; it turns the knobs of the game's own skirmish AI.
+| `ready` | `false` until the bridge has found China's player. |
+| `match_id` | Changes when a new match starts (a restart or a tab reload). |
+| `match` | `ongoing`, `won` or `lost`. |
+| `self.under_attack`, `last_attacked_seconds_ago` | Whether China was hit recently, and how long ago. |
+| `self.attackers_this_match` | Everyone who attacked China at any time this match. |
+| `enemy.players[*].threats_near_me` | Visible enemy units near China's base now. |
+| `losses`, `losses_since_last_observe` | Cumulative and since-last-look counts of units and buildings lost, destroyed and built. |
+| `production` | What China's factories are building right now. |
+| `build_plan[]` | China's build list: `built` (construction started), `under_construction`, `queued` (requested as a priority). |
+| `team_queue[]` | China's AI team build queue; `priority:true` means requested by `train_now` or a map script. |
+| `map.regions` | Valid names for `attack`/`scout`; `my_base` and `enemy_start_N` come first. |
 
 ---
 
-*Verified end to end with the repository's scripted MCP client (`tools/mcp-general/test/e2e.scripted.test.mjs`)
-under both `-control` and `-bridge`. A full match played by a live Claude Code session has not yet
-been recorded — if you play one, add what you saw to [`STATUS.md`](STATUS.md).*
+*Automated verification (see `superpowers/RESULTS-llm-general.md`) covers every tool and signal
+under both modes with a scripted client. A full match played by a live model has not been recorded
+yet; [section 10](#10-the-pre-merge-validation-match) is how to do it.*
