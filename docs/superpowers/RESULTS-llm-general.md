@@ -311,3 +311,37 @@ Command Center — while `self.under_attack` kept reporting `false`.
 **Where they went:** [`plans/2026-09-24-llm-general-v2.md`](plans/2026-09-24-llm-general-v2.md)
 (Tasks 1, 4, 5, 9, 10, 11), together with match result, production, semantic regions, game-time
 `wait`, `ready:false` before the bind and configurable slow motion.
+
+---
+
+## v2 verification (2026-09-25)
+
+Full verification of `2026-09-24-llm-general-v2` (Tasks 1–11), run in the worktree
+(`.worktrees/llm-general-v2`, branch `llm-general-v2`) against the Release engine
+(`GX_BUILD_DIR=build/wasm-engine-release`) unless noted. Every command below ran in the
+foreground with an explicit timeout.
+
+| Command | Result | Duration (approx.) |
+|---|---|---|
+| `bash scripts/ci.sh` | **ALL GREEN** | ~2 min |
+| `(cd tools/mcp-general && node --test $(ls test/*.test.mjs \| grep -v -e wire -e e2e))` — 12 unit suites | **12/12 pass** (includes `lifecycle.test.mjs` against the Debug build) | ~5.4 s |
+| `ready.wire.test.mjs` (`-control`) | **PASS** — `ready:false` observed race-dependent (bind won it this run), `ready:true` with faction afterward | ~1 min |
+| `observe.wire.test.mjs` (`-control`) | **PASS** — full snapshot incl. `losses`, `losses_since_last_observe`, semantic `map.regions` (`my_base`, `enemy_start_1`, then raw names) | ~1 min |
+| `set-build-list.wire.test.mjs` (`-control`) | **PASS** — `effect:"priority_changed"`, `applied_order` | ~1 min |
+| `set-team-priorities.wire.test.mjs` (`-control`) | **PASS** — `effect:"priority_changed"`, `active_teams` (24 China team prototypes) | ~1 min |
+| `attack.wire.test.mjs` (`-control -aidifficulty hard -slowmofps 30`, replacing `-stress`) | **PASS** — fogged-target `accepted:true` + `warning`, unknown region `accepted:false` | ~1 min |
+| `scout.wire.test.mjs` (`-control -aidifficulty hard -slowmofps 30`, replacing `-stress`) | **PASS** — `scout_dispatched:"ChinaInfantryRedguard"`, region echoed | ~1 min |
+| `bridge-player.wire.test.mjs` (`-bridge -aidifficulty hard -slowmofps 30`, replacing `-stress`) | **PASS** — binds `China`, non-empty `applied_order` | ~1 min |
+| `opponent.wire.test.mjs` (`-bridge -aidifficulty hard -slowmofps 30`, replacing `-stress`) | **PASS** — distinct fighting AI opponent (`America`) confirmed | ~1 min |
+| `build-now.wire.test.mjs` (`-bridge`) | **PASS** — `effect:"requested_now"` | ~1 min |
+| `production.wire.test.mjs` (`-bridge`) | **PASS** — real production entry (`ChinaSupplyCenter` → `ChinaVehicleSupplyTruck`, `percent`, `remaining`) | ~1 min |
+| `regions.wire.test.mjs` (`-bridge`) | **PASS** — `my_base` + `enemy_start_1` resolve and echo | ~1 min |
+| `combat-awareness.wire.test.mjs` (`-bridge -aidifficulty hard -slowmofps 30`) | **PASS** — `under_attack`/`attacked_by`/`losses` tracked a real attack, oracle guards (start-state false, true→false transition, threat correlation) all satisfied | ~4 min this run (budget up to 12 min) |
+| `match-state.wire.test.mjs` (`-bridge -aidifficulty hard -slowmofps 30`) | **SKIP** (documented-acceptable) — "the match did not end within 20 minutes; match field only proved 'ongoing'" | 20 min |
+| `timeout 1200 node tools/mcp-general/test/e2e.scripted.test.mjs` (`-control`, default) | **PASS** (after a fix — see below) | <1 min |
+| `EXTRA=-bridge timeout 1200 node tools/mcp-general/test/e2e.scripted.test.mjs` | **PASS** | <1 min |
+| Flag-less 90 s boot probe (`.superpowers/sdd/2026-09-24-llm-general-v2/console-probe.mjs`, `REPO=$PWD PORT=8190 EXTRA='' GX_BUILD_DIR=build/wasm-engine-release MAP='Maps\Alpine Assault.map' SOAK_S=90`) | **PASS** — `bridgeLines:0`, `aborts:[]`, `lastFrame:2445` | ~95 s |
+
+**One bug found and fixed by this task:** `e2e.scripted.test.mjs` still asserted `typeof waited.frame === 'number'` — a holdover from before Task 10 changed `wait`'s reply shape to `{accepted, waited_game_seconds, wall_seconds, state}`. Every run of the scripted E2E failed on this assertion regardless of engine behavior. Fixed to assert `waited.waited_game_seconds` and `waited.state.frame` instead (both E2E runs above are post-fix).
+
+**Not run — needs a human:** Step 3 of the task-11 brief calls for "one live match with Claude Code." Per the controlling task's ruling, that requires a human-attached MCP client and was not attempted here. **Still to do**, tracked as an explicit gap: play one match with `claude mcp add generals` per `docs/PLAY-WITH-AN-LLM.md` and record what happened here.
