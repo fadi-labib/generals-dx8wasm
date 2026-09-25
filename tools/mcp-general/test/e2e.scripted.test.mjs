@@ -156,7 +156,8 @@ try {
 
     const waited = await tool('wait', { seconds: 3 });
     assert.equal(waited.accepted, true, 'wait should always accept');
-    assert.equal(typeof waited.frame, 'number', 'wait should report a frame');
+    assert.equal(typeof waited.waited_game_seconds, 'number', 'wait should report waited_game_seconds');
+    assert.ok(waited.state && typeof waited.state.frame === 'number', 'wait should return a final state with a frame');
   }
 
   // Acceptance: every tool round-tripped (no throw above), observations were
