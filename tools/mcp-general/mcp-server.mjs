@@ -90,36 +90,42 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
           if (!delta) return;
           for (const [k, v] of Object.entries(delta)) totalLosses[k] = (totalLosses[k] ?? 0) + v;
         };
+        // The engine can reply `ready:false` (e.g. "bound player not found")
+        // WITH a finite frame (ControlBridge.cpp:757/764 send a frame on
+        // every reply, ready or not) — a finite frame alone is not enough to
+        // start the clock. Keep polling through both the frameless and the
+        // not-yet-ready-but-framed replies until one is truly ready, or give
+        // up at the wall cap without ever starting the count.
+        const isReady = (o) => !!(o && o.ready === true && Number.isFinite(o.frame));
         let obs = await control.send({ op: 'observe', args: {} });
-        accumulate(obs && obs.losses_since_last_observe);
-        // The engine can reply `ready:false` (e.g. "bound player not found") with
-        // no `frame` at all. Keep polling through those until a finite frame
-        // shows up, or give up at the wall cap without ever starting the count.
-        while (!Number.isFinite(obs && obs.frame) && Date.now() - t0 < waitWallCapMs) {
+        while (!isReady(obs) && Date.now() - t0 < waitWallCapMs) {
           await new Promise((r) => setTimeout(r, 500));
           obs = await control.send({ op: 'observe', args: {} });
-          accumulate(obs && obs.losses_since_last_observe);
         }
-        if (!Number.isFinite(obs && obs.frame)) {
+        if (!isReady(obs)) {
           result = {
             accepted: false,
-            reason: 'game not ready (no frame reported)',
+            completed: false,
+            reason: 'game not ready (bridge player not bound)',
             wall_seconds: (Date.now() - t0) / 1000,
           };
         } else {
+          // The first ready snapshot is the baseline: its losses_since_last_observe
+          // covers the interval BEFORE this wait started, so it is not summed in.
+          // Only later internal observes' deltas are added.
           const start = obs.frame;
           while (obs.frame - start < seconds * FPS && Date.now() - t0 < waitWallCapMs) {
             await new Promise((r) => setTimeout(r, 500));
             obs = await control.send({ op: 'observe', args: {} });
             accumulate(obs && obs.losses_since_last_observe);
           }
-          const capped = (obs.frame - start) < seconds * FPS;
+          const completed = (obs.frame - start) >= seconds * FPS;
           result = {
             accepted: true,
+            completed,
             waited_game_seconds: (obs.frame - start) / FPS,
             wall_seconds: (Date.now() - t0) / 1000,
             frame: obs.frame,   // backward compat: top-level frame, mirrors state.frame
-            ...(capped ? { capped: true } : {}),
             state: { ...obs, losses_since_last_observe: totalLosses },
           };
         }

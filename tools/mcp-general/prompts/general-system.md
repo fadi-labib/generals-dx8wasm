@@ -66,6 +66,9 @@ Be decisive. Issue the order, pass time, observe, adjust.
   `train_now` a counter, `build_now` a defense, or pull the army back with `attack my_base`.
 - `losses_since_last_observe` is what you lost (and killed) since your last look. `wait`
   returns the state at the end of the wait, with everything that happened meanwhile.
+- `wait` also returns `completed`: if `completed` is false, the game did not advance the
+  full time you asked for (it hit the wall cap) — check the state and `wait` again if you
+  still need more time.
 - `match` is `ongoing`, `won` or `lost`. Stop when it is not `ongoing`.
 - `production` is what your factories are building right now.
 

@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Task 10 fix round 1 — `wait` must tolerate observe replies that have no
-// frame at all (the engine's `{ready:false, reason:'bound player not found'}`
-// shape), rather than computing NaN game seconds from `undefined - undefined`.
+// Task 10 fix round 1 (a-c) — `wait` must tolerate observe replies that have
+// no frame at all (the engine's `{ready:false, reason:'bound player not
+// found'}` shape), rather than computing NaN game seconds from `undefined -
+// undefined`.
+//
+// Task 1 follow-up (d-f) — `wait` must also tolerate observe replies that DO
+// carry a finite frame while `ready:false` (the real bridge shape:
+// ControlBridge.cpp:757/764 send a frame on every reply, ready or not), must
+// treat the first ready snapshot as a baseline (its losses happened before
+// the wait started, so they must not be summed in), and must say via
+// `completed` whether the requested game seconds actually elapsed, instead of
+// the old optional `capped` flag.
 //
 // Run: node tools/mcp-general/test/wait-not-ready.test.mjs
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -24,9 +33,10 @@ async function callWait(control, seconds, extra = {}) {
 
 // (a) The first two observes come back not-ready (no frame, no loss delta —
 // exactly the engine's "bound player not found" shape); real frames follow.
-// wait must: skip those two while looking for a finite frame, start counting
-// from the first finite frame it sees, and not let the frameless replies
-// pollute the loss sum (they carry no losses_since_last_observe to sum).
+// wait must: skip those two while looking for a ready snapshot, start
+// counting from the first ready snapshot it sees (as the baseline, whose
+// losses are NOT summed in), and not let the frameless replies pollute the
+// loss sum either (they carry no losses_since_last_observe to sum).
 {
   let frame = 1000;
   let observeCalls = 0;
@@ -48,22 +58,22 @@ async function callWait(control, seconds, extra = {}) {
 
   const result = await callWait(control, 2);
   assert.equal(result.accepted, true);
+  assert.equal(result.completed, true);
   assert.ok(Number.isFinite(result.waited_game_seconds), `waited_game_seconds should be finite, got ${result.waited_game_seconds}`);
   assert.ok(result.waited_game_seconds >= 2, `waited ${result.waited_game_seconds} game s, wanted >= 2`);
-  // Only the ready:true observes (from call 3 onward) ever carried a loss
-  // delta; the frameless replies must not have been summed in (e.g. as NaN
-  // or by throwing on a missing losses_since_last_observe).
-  const realObserves = observeCalls - 2;
+  // The first ready observe (call 3) is the baseline and is excluded from the
+  // sum; only the ready observes AFTER it (call 4 onward) ever contribute.
+  const readyObservesAfterBaseline = (observeCalls - 2) - 1;
   assert.equal(
     result.state.losses_since_last_observe.units_lost,
-    realObserves,
-    'the frameless not-ready replies must be skipped, not summed',
+    readyObservesAfterBaseline,
+    'the frameless not-ready replies and the baseline ready snapshot must both be excluded from the sum',
   );
-  console.log('PASS: wait-not-ready (a) — skips frameless observes, counts from the first finite frame');
+  console.log('PASS: wait-not-ready (a) — skips frameless observes, counts from the first ready snapshot, excludes the baseline');
 }
 
 // (b) Finding C: the wall cap is now injectable (waitWallCapMs), so a mock that
-// never reports a finite frame can be exercised in a fast unit test with a tiny
+// never reports a ready snapshot can be exercised in a fast unit test with a tiny
 // cap instead of waiting out the real 50s default.
 {
   const control = {
@@ -77,16 +87,18 @@ async function callWait(control, seconds, extra = {}) {
   const result = await callWait(control, 2, { waitWallCapMs: 200 });
   const elapsedMs = Date.now() - t0;
   assert.equal(result.accepted, false);
-  assert.equal(result.reason, 'game not ready (no frame reported)');
+  assert.equal(result.completed, false);
+  assert.equal(result.reason, 'game not ready (bridge player not bound)');
   assert.ok(Number.isFinite(result.wall_seconds), 'wall_seconds should be finite');
   assert.ok(elapsedMs < 5000, `should give up near the tiny cap, took ${elapsedMs}ms`);
-  console.log('PASS: wait-not-ready (b) — gives up at the (injectable) wall cap when no frame ever arrives');
+  console.log('PASS: wait-not-ready (b) — gives up at the (injectable) wall cap when no ready snapshot ever arrives');
 }
 
 // (c) Finding C: when the cap stops a wait short of the requested game seconds
-// (but AFTER a real frame was seen), the reply must say so via capped:true, and
-// frame must also be echoed at the top level (backward compat with pre-fix
-// clients that read `frame` directly instead of `state.frame`).
+// (but AFTER a ready snapshot was seen), the reply must say so via
+// completed:false (no capped key at all), and frame must also be echoed at
+// the top level (backward compat with clients that read `frame` directly
+// instead of `state.frame`).
 {
   let frame = 2000;
   const control = {
@@ -98,11 +110,93 @@ async function callWait(control, seconds, extra = {}) {
 
   const result = await callWait(control, 30, { waitWallCapMs: 200 });
   assert.equal(result.accepted, true);
-  assert.equal(result.capped, true, 'capped:true expected when the wall cap cuts the wait short');
+  assert.equal(result.completed, false, 'completed:false expected when the wall cap cuts the wait short');
+  assert.equal(result.capped, undefined, 'capped is removed; completed:false replaces it');
   assert.ok(Number.isFinite(result.frame), 'frame should be echoed at the top level');
   assert.equal(result.frame, result.state.frame, 'top-level frame must mirror state.frame');
   assert.ok(result.waited_game_seconds < 30, 'should not have reached the requested game seconds');
-  console.log('PASS: wait-not-ready (c) — capped:true + top-level frame when the cap cuts a wait short');
+  console.log('PASS: wait-not-ready (c) — completed:false (no capped) + top-level frame when the cap cuts a wait short');
+}
+
+// (d) The real bridge shape (ControlBridge.cpp:757/764): ready:false replies
+// carry a frame too, not just ready:true ones. The old "finite frame" loop
+// condition would have latched onto one of these and started counting from
+// an unready snapshot. The fix must require ready===true AND a finite frame
+// before it starts the clock, and the frames counted must start from the
+// first snapshot that satisfies both.
+{
+  let frame = 999; // the finite frame the not-ready replies bring; ready ones start at 1000
+  let observeCalls = 0;
+  const control = {
+    send: async (msg) => {
+      if (msg.op !== 'observe') return { accepted: true, echoOp: msg.op };
+      observeCalls += 1;
+      if (observeCalls <= 2) return { ready: false, reason: 'bridge player not bound yet', frame: 100 };
+      return { ready: true, frame: (frame += 30) };
+    },
+  };
+
+  const result = await callWait(control, 2);
+  assert.equal(result.accepted, true);
+  assert.equal(result.completed, true);
+  assert.ok(result.waited_game_seconds >= 2, `waited ${result.waited_game_seconds} game s, wanted >= 2`);
+  // The first ready snapshot lands at frame 1029 (999 + 30); the count must
+  // start there, not from the not-ready replies' frame:100.
+  assert.equal(result.waited_game_seconds, (result.frame - 1029) / 30);
+  console.log('PASS: wait-not-ready (d) — a finite frame on a ready:false reply does not start the clock');
+}
+
+// (e) Every snapshot reports ready:false, but each one carries a finite frame
+// (the real bridge shape). wait must never mistake that for readiness: it
+// must give up at the wall cap with accepted:false, completed:false, and a
+// reason that says the game is not ready because the player is not bound.
+{
+  const control = {
+    send: async (msg) => {
+      if (msg.op !== 'observe') return { accepted: true, echoOp: msg.op };
+      return { ready: false, reason: 'bridge player not bound yet', frame: 100 };
+    },
+  };
+
+  const result = await callWait(control, 2, { waitWallCapMs: 200 });
+  assert.equal(result.accepted, false);
+  assert.equal(result.completed, false);
+  assert.match(result.reason, /not bound/);
+  console.log('PASS: wait-not-ready (e) — a finite frame on every ready:false reply never starts the clock');
+}
+
+// (f) Baseline: the first ready snapshot's losses_since_last_observe happened
+// before the wait started (they cover the interval since the PREVIOUS
+// observe, which predates this wait call) and must not be added to the
+// total. Only later internal observes' deltas count.
+{
+  let frame = 3000;
+  let readyObserveCalls = 0;
+  const control = {
+    send: async (msg) => {
+      if (msg.op !== 'observe') return { accepted: true, echoOp: msg.op };
+      readyObserveCalls += 1;
+      const units_lost = readyObserveCalls === 1 ? 5 : 1; // baseline reports pre-wait losses
+      return {
+        ready: true,
+        frame: (frame += 30),
+        losses_since_last_observe: {
+          units_lost, buildings_lost: 0, units_destroyed: 0,
+          buildings_destroyed: 0, units_built: 0, buildings_built: 0,
+        },
+      };
+    },
+  };
+
+  const result = await callWait(control, 2);
+  assert.equal(result.completed, true);
+  const laterObserves = readyObserveCalls - 1; // excludes the baseline
+  assert.equal(
+    result.state.losses_since_last_observe.units_lost,
+    laterObserves,
+    'the baseline snapshot\'s pre-wait losses (5) must be excluded; only later observes\' deltas (1 each) count',
+  );
+  console.log('PASS: wait-not-ready (f) — the baseline snapshot\'s losses are excluded from the total');
 }
 
 process.exit(0);

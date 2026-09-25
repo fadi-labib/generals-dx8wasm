@@ -172,7 +172,8 @@ export const TOOLS = [
     description:
       'Advance the GAME clock by this many game seconds (under slow motion ' +
       'this takes longer in real time). Returns the full game state at the ' +
-      'end, including everything lost or built meanwhile.',
+      'end, including everything lost or built meanwhile; returns ' +
+      'completed:false if it could not advance the full time before the wall cap.',
     inputSchema: {
       type: 'object',
       properties: { seconds: { type: 'number', minimum: 1, maximum: 30, default: 5 } },
