@@ -89,18 +89,34 @@ export function createMcpServer({ control, tracer } = {}) {
         };
         let obs = await control.send({ op: 'observe', args: {} });
         accumulate(obs && obs.losses_since_last_observe);
-        const start = obs.frame;
-        while (obs.frame - start < seconds * FPS && Date.now() - t0 < WALL_CAP_MS) {
+        // The engine can reply `ready:false` (e.g. "bound player not found") with
+        // no `frame` at all. Keep polling through those until a finite frame
+        // shows up, or give up at the wall cap without ever starting the count.
+        while (!Number.isFinite(obs && obs.frame) && Date.now() - t0 < WALL_CAP_MS) {
           await new Promise((r) => setTimeout(r, 500));
           obs = await control.send({ op: 'observe', args: {} });
           accumulate(obs && obs.losses_since_last_observe);
         }
-        result = {
-          accepted: true,
-          waited_game_seconds: (obs.frame - start) / FPS,
-          wall_seconds: (Date.now() - t0) / 1000,
-          state: { ...obs, losses_since_last_observe: totalLosses },
-        };
+        if (!Number.isFinite(obs && obs.frame)) {
+          result = {
+            accepted: false,
+            reason: 'game not ready (no frame reported)',
+            wall_seconds: (Date.now() - t0) / 1000,
+          };
+        } else {
+          const start = obs.frame;
+          while (obs.frame - start < seconds * FPS && Date.now() - t0 < WALL_CAP_MS) {
+            await new Promise((r) => setTimeout(r, 500));
+            obs = await control.send({ op: 'observe', args: {} });
+            accumulate(obs && obs.losses_since_last_observe);
+          }
+          result = {
+            accepted: true,
+            waited_game_seconds: (obs.frame - start) / FPS,
+            wall_seconds: (Date.now() - t0) / 1000,
+            state: { ...obs, losses_since_last_observe: totalLosses },
+          };
+        }
       } else {
         // Forward the validated args as the envelope's `args`; the C++ bridge
         // reads args.order / args.teams / args.target_region / args.region.

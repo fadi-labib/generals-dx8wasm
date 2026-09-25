@@ -167,7 +167,8 @@ export const TOOLS = [
   },
   {
     name: 'wait',
-    op: null, // server-side only: sleep, then report the current frame via observe
+    op: null, // server-side only: polls observe until the GAME clock advances by
+              // `seconds` (or a wall cap), then returns the final snapshot
     description:
       'Advance the GAME clock by this many game seconds (under slow motion ' +
       'this takes longer in real time). Returns the full game state at the ' +
