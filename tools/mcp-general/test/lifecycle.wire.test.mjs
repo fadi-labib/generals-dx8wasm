@@ -31,4 +31,4 @@ assert.equal(code, 0, 'server did not exit within 5s of stdin closing');
 await new Promise((resolve, reject) => {
   const s = createServer().once('error', reject).listen(PORT, '127.0.0.1', () => s.close(resolve));
 });
-console.log('PASS: lifecycle.test.mjs');
+console.log('PASS: lifecycle.wire.test.mjs');

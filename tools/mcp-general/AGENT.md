@@ -112,7 +112,7 @@ in the browser.
 ## Tests
 
 ```bash
-(cd tools/mcp-general && node --test $(ls test/*.test.mjs | grep -v -e wire -e e2e))   # 12 unit suites, no game
+(cd tools/mcp-general && node --test $(ls test/*.test.mjs | grep -v -e wire -e e2e))   # 11 unit suites, no game
 node tools/mcp-general/test/tools-list.test.mjs      # tools/list discovery (no game)
 node tools/mcp-general/test/tools-forward.test.mjs   # each tool forwards the right op (no game)
 node tools/mcp-general/test/e2e.scripted.test.mjs    # full MCP -> game round-trip (boots the game, ~2-4 min)

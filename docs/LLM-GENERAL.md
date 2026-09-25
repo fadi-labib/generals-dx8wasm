@@ -471,7 +471,7 @@ EXTRA=-bridge node tools/mcp-general/test/e2e.scripted.test.mjs
 | `validate` | every schema rule in `tools.mjs` is enforced; an invalid call is `isError` and never reaches the channel; an invalid `wait` does not sleep |
 | `ws-frame` | a frame header over 1 MiB is refused before buffering; both `/control` and `/mqtt` drop such a client |
 | `wait-not-ready` | `wait` polls through a frameless `ready:false` observe instead of crashing on it |
-| `lifecycle` | the MCP server exits when its client goes away (covers **stdin close** only — the server also handles SIGTERM/SIGINT, but the test doesn't exercise those paths) instead of orphaning the port; needs a Debug build |
+| `lifecycle.wire` | the MCP server exits when its client goes away (covers **stdin close** only — the server also handles SIGTERM/SIGINT, but the test doesn't exercise those paths) instead of orphaning the port; needs a Debug build (wire test) |
 
 The wire tests set `EXTRA` through `test/lib/bridge-extra.mjs`, which **adds** `-control` to
 whatever you export rather than replacing it: `EXTRA='-aidifficulty hard' node …/attack.wire.test.mjs`
