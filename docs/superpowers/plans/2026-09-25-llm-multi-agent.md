@@ -161,7 +161,7 @@ IS accurate and per-match, so the fix lives in the host, not the engine:
 - The host removes the file on shutdown (the Task-1-of-v2 shutdown path).
 
 - [ ] **Step 1: Failing test** — start a host programmatically with a mock `control` (export a `startHost({ control })` helper from `mcp-server.mjs` so tests avoid booting the game), then spawn `node mcp-server.mjs` with `GENERALS_HOST=1 GENERALS_ROLE=economy GENERALS_HOST_FILE=<tmp>` and drive it with an MCP stdio client: `tools/list` is economy's; `set_build_priorities` reaches the mock control; `attack` is denied; a request with a bad token to the endpoint gets 401; after the host stops, the file is gone.
-- [ ] **Step 2: FAIL. Step 3: Implement** (`node:http`, JSON bodies, constant-time token compare with `crypto.timingSafeEqual`). **Step 4: PASS; unit suites green; `lifecycle.test.mjs` still passes. Step 5: Commit** `feat(mcp): a game host that role servers attach to`.
+- [ ] **Step 2: FAIL. Step 3: Implement** (`node:http`, JSON bodies, constant-time token compare with `crypto.timingSafeEqual`). **Step 4: PASS; unit suites green; `lifecycle.wire.test.mjs` still passes. Step 5: Commit** `feat(mcp): a game host that role servers attach to`.
 
 ---
 

@@ -154,7 +154,8 @@ export const TOOLS = [
       'plan. Use when you need something specific now (a power plant when power is negative, ' +
       'a war factory to switch to tanks). The result names the template that was requested; ' +
       'confirm in build_plan in the next get_game_state (the matching entry\'s queued turns ' +
-      'true, then built once it finishes) — requested is not built.',
+      'true; built turns true once construction starts, not once it finishes) — requested is ' +
+      'not built.',
     inputSchema: { type: 'object', properties: { structure: { type: 'string', enum: STRUCTURES } }, required: ['structure'], additionalProperties: false },
   },
   {

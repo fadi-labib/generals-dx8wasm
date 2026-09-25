@@ -199,4 +199,33 @@ async function callWait(control, seconds, extra = {}) {
   console.log('PASS: wait-not-ready (f) — the baseline snapshot\'s losses are excluded from the total');
 }
 
+// (g) Finding 5: a capped wait whose inner accumulation loop runs zero
+// iterations (the wall cap is already exhausted right after the baseline
+// ready snapshot) must still report all six losses_since_last_observe keys
+// as 0, not an empty object — §5 promises all six keys on every reply.
+{
+  let frame = 4000;
+  const control = {
+    send: async (msg) => {
+      if (msg.op !== 'observe') return { accepted: true, echoOp: msg.op };
+      return { ready: true, frame: (frame += 30) }; // no losses_since_last_observe at all
+    },
+  };
+
+  const result = await callWait(control, 2, { waitWallCapMs: 0 });
+  assert.equal(result.accepted, true);
+  assert.equal(result.completed, false, 'the wall cap is already exhausted after the baseline, so 0 game seconds elapsed');
+  const sixKeys = [
+    'units_lost', 'buildings_lost', 'units_destroyed',
+    'buildings_destroyed', 'units_built', 'buildings_built',
+  ];
+  for (const k of sixKeys) {
+    assert.equal(
+      result.state.losses_since_last_observe[k], 0,
+      `losses_since_last_observe.${k} should be zero-filled on a zero-iteration wait, got ${JSON.stringify(result.state.losses_since_last_observe)}`,
+    );
+  }
+  console.log('PASS: wait-not-ready (g) — a capped/zero-iteration wait still returns all six loss keys as 0');
+}
+
 process.exit(0);

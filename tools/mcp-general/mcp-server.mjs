@@ -85,7 +85,13 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
         // so tests don't have to burn 50 real seconds to exercise the cap.
         const seconds = args.seconds ?? 5;   // validated: a number in 1..30
         const FPS = 30, t0 = Date.now();
-        const totalLosses = {};
+        // Finding 5: seed all six keys at 0 so a capped/zero-iteration wait (the
+        // inner accumulation loop below never runs) still returns every key §5
+        // promises, instead of an empty object.
+        const totalLosses = {
+          units_lost: 0, buildings_lost: 0, units_destroyed: 0,
+          buildings_destroyed: 0, units_built: 0, buildings_built: 0,
+        };
         const accumulate = (delta) => {
           if (!delta) return;
           for (const [k, v] of Object.entries(delta)) totalLosses[k] = (totalLosses[k] ?? 0) + v;

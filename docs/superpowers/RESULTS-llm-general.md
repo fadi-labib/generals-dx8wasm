@@ -338,19 +338,19 @@ What changed since the previous (2026-09-25, pre-fix-wave) record, driving this 
 | `bash scripts/ci.sh` | **ALL GREEN** | `ALL GREEN (fast checks; set CI_HEAVY=1 for the capture gates …)` | ~1 min |
 | `(cd tools/mcp-general && node --test $(ls test/*.test.mjs \| grep -v -e wire -e e2e))` — 11 unit files | **11/11 pass** | `# tests 11 / # pass 11 / # fail 0` | ~7 s |
 | `attack.wire.test.mjs` | **PASS** | fogged-target `accepted:true` + warning; unknown region `accepted:false` | ~1 min |
-| `bridge-player.wire.test.mjs` | **PASS** | binds `China`; `observe()` reports `attackers_this_match:[]`; `set_build_list` acted on bridge AI | ~1 min |
+| `bridge-player.wire.test.mjs` | **PASS** | binds `China`; `observe()` reports `attackers_this_match:[]`; `set_build_list` acted on bridge AI | ~15 s |
 | `build-now.wire.test.mjs` | **PASS** | barracks refused post-hoc, `build_plan` confirms every barracks entry built/queued | ~2 min |
-| `build-plan.wire.test.mjs` | **PASS** | `build_now airfield` flipped `ChinaAirfield` (entry 10) to `queued` | ~2 min |
-| `combat-awareness.wire.test.mjs` | **PASS** | `under_attack`, `attackers_this_match` and losses track a real attack | ~12 s |
+| `build-plan.wire.test.mjs` | **PASS** | `build_now airfield` flipped `ChinaAirfield` (entry 10) to `queued` | ~12 s |
+| `combat-awareness.wire.test.mjs` | **PASS** | `under_attack`, `attackers_this_match` and losses track a real attack | ~7 min |
 | `lifecycle.wire.test.mjs` | **PASS** | `PASS: lifecycle.wire.test.mjs` | ~1 min |
 | `match-state.wire.test.mjs` (1st run, `timeout 1200`) | **SKIP-outer** (not the test's own verdict) | killed by the outer `timeout 1200` before the test's own 20-min deadline fired (exit 124), no verdict printed | 20 min |
 | `match-state.wire.test.mjs` (re-run, `timeout 1500`) | **SKIP** (documented-acceptable) | test's own verdict: `"the match did not end within 20 minutes; match field only proved 'ongoing'"`, exit 0 | ~21 min |
-| `observe.wire.test.mjs` | **PASS** | full snapshot incl. `build_plan`, `attackers_this_match:[]`, semantic `map.regions` | ~1 min |
+| `observe.wire.test.mjs` | **PASS** | full snapshot incl. `build_plan`, `attackers_this_match:[]`, semantic `map.regions` | ~15 s |
 | `opponent.wire.test.mjs` | **PASS** | bridge player + distinct fighting skirmish-AI opponent (`America`) confirmed | ~15 s |
-| `production.wire.test.mjs` | **PASS** | real production entry (`ChinaSupplyCenter` → `ChinaVehicleSupplyTruck`, `percent`, `remaining`) | ~15 s |
-| `ready.wire.test.mjs` | **PASS** | `ready:false` observed (bind won the race) then `ready:true` with faction | ~1 min |
-| `regions.wire.test.mjs` | **PASS** | `scout my_base` accepted before any observe; regions start with `my_base` + 1 enemy start | ~10 s |
-| `scout.wire.test.mjs` | **PASS** | `scout_dispatched:"ChinaInfantryRedguard"`; unknown region `accepted:false` | ~15 s |
+| `production.wire.test.mjs` | **PASS** | real production entry (`ChinaSupplyCenter` → `ChinaVehicleSupplyTruck`, `percent`, `remaining`) | ~1 min |
+| `ready.wire.test.mjs` | **PASS** | `ready:false` observed (bind won the race) then `ready:true` with faction | ~10 s |
+| `regions.wire.test.mjs` | **PASS** | `scout my_base` resolved before any observe (`accepted:false, reason:"no scoutable unit available"`); regions start with `my_base` + 1 enemy start | ~12 s |
+| `scout.wire.test.mjs` | **PASS** | `scout_dispatched:"ChinaInfantryRedguard"`; unknown region `accepted:false` | ~1 min |
 | `set-build-list.wire.test.mjs` | **PASS** | `effect:"priority_changed"`, `applied_order`; unmatched order `accepted:false` | ~15 s |
 | `set-team-priorities.wire.test.mjs` | **PASS** | `effect:"priority_changed"`, `active_teams` (24 China team prototypes); unmatched unit `accepted:false` | ~15 s |
 | `train-now.wire.test.mjs` | **PASS** | `raptor_jet` refused pre-airfield; `crusader_tank` accepted, new BattleMaster appeared in production within 90s | ~1 min |

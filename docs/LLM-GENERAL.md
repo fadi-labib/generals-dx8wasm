@@ -245,7 +245,7 @@ the AI acts on its own schedule), `units_ordered` (`attack`, `scout` — immedia
 | `set_team_priorities` | `teams: [{unit, priority 1..10, count?}]` with `unit` ∈ `ranger` `missile_defender` `crusader_tank` `humvee` `tomahawk` `raptor_jet` | `set_team_priorities` | `{accepted, effect:"priority_changed", active_teams:[{name, priority}]}` — the prototypes actually touched. |
 | `attack` | `target_region: string`, `commit: "all"\|"ready_only"` | `attack` | `{accepted, effect:"units_ordered", teams_committed:N, target, warning?}` — `warning` present when the region is fogged. Fog **never** blocks the order. |
 | `scout` | `region: string` | `scout` | `{accepted, effect:"units_ordered", scout_dispatched:"<template>", region}` — one INFANTRY/VEHICLE on a plain move. |
-| `build_now` | `structure: string` (one of the `set_build_priorities` structures) | `build_now` | `{accepted, effect:"requested_now", template:"<TemplateName>"}` — one structure requested ahead of the build plan. Confirm it in the next `get_game_state` (`production`/`structures`); requested is not built. |
+| `build_now` | `structure: string` (one of the `set_build_priorities` structures) | `build_now` | `{accepted, effect:"requested_now", template:"<TemplateName>"}` — one structure requested ahead of the build plan. Confirm it in `build_plan` in the next `get_game_state`; requested is not built. |
 | `train_now` | `unit: string` (one of the `set_team_priorities` roles) | `train_now` | `{accepted, effect:"requested_now", team:"<TeamPrototypeName>"}` — one squad requested ahead of team priorities. Confirm in `production`. |
 | `wait` | `seconds: 1..30` (default 5) | — | `{accepted, completed, waited_game_seconds, wall_seconds, frame, state}` — counts **game** seconds (polls `observe` every 500 ms, **50 s wall cap** — finding C: 120 s was longer than several generic MCP clients' own default request timeout, so the client would time out before the bridge ever gave up). The clock only starts at the first snapshot that is both `ready:true` and reports a finite `frame` (the bridge sends a frame on `ready:false` replies too, e.g. before the player is bound, so a finite frame alone does not mean the match is ready); snapshots before that are polled through and contribute nothing. That first ready snapshot is the baseline — its `losses_since_last_observe` covers the time before the wait started, so it is **not** added to the total; every later internal observe's delta is. `completed:true` means the requested game seconds fully elapsed before the wall cap; `completed:false` means the cap cut the wait short. `frame` mirrors `state.frame` at the top level (backward compat for callers that read it there directly). `state` is the final snapshot, with `losses_since_last_observe` summed over the whole wait (excluding the baseline). If no ready snapshot arrives by the wall cap: `{accepted:false, completed:false, reason:'game not ready (bridge player not bound)', wall_seconds}`. The cap is injectable in-process (`createMcpServer({..., waitWallCapMs})`) for tests. |
 
@@ -325,11 +325,13 @@ structures, `[{type,count}]` sorted by count, per enemy player. `production[].re
 **integer quantity** (how many more of that item are queued behind/including this one), not a
 time — use `percent` for progress on the item currently building. `build_plan` is the bound
 player's own build list, in order (`[]` if it has none); each entry is `{template, built, queued}`
-where `built` means a live object already exists for that entry and `queued` is the priority-build
+where `built` means a live object already exists for that entry (construction has started — it
+may still be a scaffold under construction, not yet finished) and `queued` is the priority-build
 flag `build_now` sets — the direct read-back of a `build_now` order: after `build_now` accepts,
-the matching entry's `queued` turns `true`; once the structure finishes, `built` also turns `true`
+the matching entry's `queued` turns `true`
 (`queued` is never cleared once set — a finished entry can show both `built:true` and
-`queued:true`). `losses`/`losses_since_last_observe`
+`queued:true`). `structures` counts every owned structure of that kind regardless of build
+status, so a building still under construction is already counted there too. `losses`/`losses_since_last_observe`
 are cumulative / delta-since-last-`observe` counters, each carrying all **six** keys
 (`units_lost`, `buildings_lost`, `units_destroyed`, `buildings_destroyed`, `units_built`,
 `buildings_built`); the delta resets to zero after each `observe` unless read through `wait`,
@@ -448,7 +450,7 @@ node tools/mcp-general/test/attack.wire.test.mjs              # attack into fog 
 node tools/mcp-general/test/scout.wire.test.mjs               # one unit moves out          (-control -aidifficulty hard -slowmofps 30)
 node tools/mcp-general/test/bridge-player.wire.test.mjs       # binds the China AI, not human (-bridge -aidifficulty hard -slowmofps 30)
 node tools/mcp-general/test/opponent.wire.test.mjs            # a real fighting opponent exists (-bridge -aidifficulty hard -slowmofps 30)
-node tools/mcp-general/test/build-now.wire.test.mjs           # build_now refuses once the AI already built one (-bridge)
+node tools/mcp-general/test/build-now.wire.test.mjs           # build_now accepted or refused, either proven by build_plan read-back (-bridge)
 node tools/mcp-general/test/train-now.wire.test.mjs           # train_now accepted -> production gains it, or refused names why (-bridge -aidifficulty hard)
 node tools/mcp-general/test/production.wire.test.mjs          # production reflects the factory queue (-bridge)
 node tools/mcp-general/test/regions.wire.test.mjs             # my_base / enemy_start_N resolve and echo (-bridge)
