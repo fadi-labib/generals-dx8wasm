@@ -326,8 +326,9 @@ structures, `[{type,count}]` sorted by count, per enemy player. `production[].re
 time — use `percent` for progress on the item currently building. `build_plan` is the bound
 player's own build list, in order (`[]` if it has none); each entry is
 `{template, built, under_construction, queued}` where `built` means a live structure exists for
-that entry (construction has started; a GLA rebuild hole does not count), `under_construction`
-tells a scaffold (`true`) from a finished structure (`false`), and `queued` is the priority-build
+that entry (construction has started), `under_construction` tells a scaffold (`true`) from a
+finished structure (`false`; a GLA rebuild hole reports `built:true, under_construction:true`,
+matching `build_now`, which treats it as already built), and `queued` is the priority-build
 flag `build_now` sets — the direct read-back of a `build_now` order: after `build_now` accepts,
 the matching entry's `queued` turns `true`. `queued` is never cleared once set — a finished entry
 keeps `queued:true`, and a later `build_now` for the same structure is refused as "already built

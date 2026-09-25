@@ -903,8 +903,8 @@ allied with the bridge player, still gets an `enemy_start_N` alias); and `match`
 automated test has observed either terminal state.
 - ~~`build_plan[].built` / `structures` count scaffolds.~~ **Closed** for `build_plan`:
   `build_plan[].under_construction` (from `OBJECT_STATUS_UNDER_CONSTRUCTION` on the entry's live
-  object) tells a scaffold from a finished structure, and a GLA rebuild hole no longer counts as
-  `built`. `structures` still counts scaffolds.
+  object, or a GLA rebuild hole) tells a scaffold from a finished structure. `structures` still
+  counts scaffolds.
 
 ## HEAP. `-file … -stress` aborts at logic frame ~315: heap address zero overwritten ❌ (found 2026-09-23)
 
