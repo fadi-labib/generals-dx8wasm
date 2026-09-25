@@ -36,6 +36,9 @@ think) — time passes whether or not you act.
 - **`scout(region)`** — send a cheap unit to reveal a region. Results appear in
   the next `get_game_state` under `enemy`. Scout before committing to an attack
   on unseen ground.
+- **`build_now(structure)`** — ask for one specific structure right now, ahead of the build
+  plan. Use when something is urgent (power is negative, you need a war factory now).
+- **`train_now(unit)`** — train one squad of this unit role right now, ahead of team priorities.
 - **`wait(seconds)`** — pass time without new orders.
 
 Region names come from `get_game_state`'s `map.regions` — pass one of those
@@ -54,3 +57,24 @@ strings to `attack` / `scout`.
   what beat you.
 
 Be decisive. Issue the order, pass time, observe, adjust.
+
+## Reading the situation
+
+- `ready:false` means the match is still starting — `wait` and look again.
+- `self.under_attack` / `last_attacked_seconds_ago` / `attacked_by` are real. When under
+  attack, check `enemy.players[*].threats_near_me` for what is at your base, then respond:
+  `train_now` a counter, `build_now` a defense, or pull the army back with `attack my_base`.
+- `losses_since_last_observe` is what you lost (and killed) since your last look. `wait`
+  returns the state at the end of the wait, with everything that happened meanwhile.
+- `match` is `ongoing`, `won` or `lost`. Stop when it is not `ongoing`.
+- `production` is what your factories are building right now.
+
+## Knowing what your orders did
+
+- `set_build_priorities` / `set_team_priorities` change priorities (`effect:"priority_changed"`).
+  The AI acts on them on its own schedule. Re-issuing the same priorities every few seconds does
+  nothing; give it 20–30 game seconds, then check `production` and `structures`.
+- `build_now` / `train_now` ask for one specific thing now (`effect:"requested_now"`). Confirm it
+  in `production` next turn — requested is not built.
+- `attack` / `scout` order units immediately (`effect:"units_ordered"`).
+- Regions: `my_base`, `enemy_start_1`, … are the start positions; use them before raw names.

@@ -21,24 +21,27 @@ Command & Conquer: Generals Zero Hour skirmish against the built-in AI.
 
 | File | Role |
 |------|------|
-| `mcp-server.mjs` | The MCP server. Run over stdio; boots the game server in-process and forwards each `tools/call` to the game. |
-| `tools.mjs` | The six v1 tool definitions (names, descriptions, JSON Schemas, bridge op). Single source of truth. |
+| `mcp-server.mjs` | The MCP server. Run over stdio; boots the game server in-process and forwards each `tools/call` to the game. Exits with its client (stdin close, SIGTERM, SIGINT) so it never orphans the port. |
+| `tools.mjs` | The eight tool definitions (names, descriptions, JSON Schemas, bridge op). Single source of truth. |
 | `control-channel.mjs` | Node side of the `/control` WebSocket (Phase 2). `mcp-server` calls its `send()`. |
 | `prompts/general-system.md` | System prompt for the playing model. |
 | `test/*.test.mjs` | Conformance + forwarding + E2E tests. |
 
-## The six tools
+## The eight tools
 
 | Tool | Bridge op | Purpose |
 |------|-----------|---------|
-| `get_game_state` | `observe` | Fog-limited snapshot (economy, structures, army, scouted enemy). |
-| `set_build_priorities` | `set_build_list` | Ordered list of structures to build. |
-| `set_team_priorities` | `set_team_priorities` | Unit squads to train + priority. |
-| `attack` | `attack` | Attack-move offensive teams to a region (warns, never blocks, on fog). |
-| `scout` | `scout` | Reveal a region with a cheap unit. |
-| `wait` | — | Pass time (server-side sleep, then reports the current frame). |
+| `get_game_state` | `observe` | Fog-limited snapshot (economy, structures, army, combat state, production, scouted enemy). `{"ready":false,...}` until the bridge binds. |
+| `set_build_priorities` | `set_build_list` | Ordered list of structures to build (`effect:"priority_changed"`). |
+| `set_team_priorities` | `set_team_priorities` | Unit squads to train + priority (`effect:"priority_changed"`). |
+| `attack` | `attack` | Attack-move offensive teams to a region (warns, never blocks, on fog; `effect:"units_ordered"`). |
+| `scout` | `scout` | Reveal a region with a cheap unit (`effect:"units_ordered"`). |
+| `build_now` | `build_now` | Ask for one specific structure right now, ahead of the build plan (`effect:"requested_now"`). |
+| `train_now` | `train_now` | Train one squad of a unit role right now, ahead of team priorities (`effect:"requested_now"`). |
+| `wait` | — | Advance the GAME clock by N seconds (polls `observe`, game time not wall time under slow-mo) and return the final snapshot, losses summed over the whole wait. |
 
-Region names for `attack`/`scout` come from `get_game_state`'s `map.regions`.
+Region names for `attack`/`scout` come from `get_game_state`'s `map.regions`, which starts with
+`my_base` and `enemy_start_1..N` once your command center is found.
 
 ## Prerequisites
 
@@ -111,10 +114,13 @@ node tools/mcp-general/test/tools-forward.test.mjs   # each tool forwards the ri
 node tools/mcp-general/test/e2e.scripted.test.mjs    # full MCP -> game round-trip (boots the game, ~2-4 min)
 ```
 
-## Notes / v1 limitations
+## Notes / known limitations
 
-- `attack`/`scout` take a plain-string region (a name from `map.regions`), not a
-  curated enum — semantic regions (my_base/enemy_base/…) are a v2 item.
+- `attack`/`scout` take a plain-string region — `map.regions` lists `my_base` and
+  `enemy_start_1..N` first (once your command center is found), then every raw
+  waypoint/trigger name on the map.
 - The MCP server and the game run in the same process (the server imports
   `serve-game.mjs`). This is intentional: the control channel holds one browser
   socket (the game tab), and the server is the Node side of it.
+- `match` (`ongoing`/`won`/`lost`) comes from the engine's `VictoryConditions`. `lost` is
+  reliable in 1v1; with 3+ sides the engine only declares a result once one alliance remains.

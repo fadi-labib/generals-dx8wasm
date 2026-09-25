@@ -263,6 +263,7 @@ bakes them into the page.
 | `-control` | Create the LLM-general control bridge so an external model can steer the skirmish AI over `/control`; nothing else changes. See [`docs/LLM-GENERAL.md`](docs/LLM-GENERAL.md) |
 | `-bridge` | `-control` plus slow-mo and an AI-vs-AI `-file` match: the model's AI in slot 1, a fighting AI opponent in slot 0. What the MCP server uses |
 | `-slowmo` | Run logic at 8 fps (~0.25×) while rendering at full rate |
+| `-slowmofps N` | Set the logic fps `-slowmo`/`-bridge` run at, `1..30` (`30` = real time; default `8`) |
 
 ```bash
 # hard skirmish on a specific map
