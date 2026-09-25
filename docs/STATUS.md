@@ -197,11 +197,14 @@ backend and runs a real, playable build.
   verified 2026-09-25) — an MCP server lets a model steer the skirmish AI's build list, team
   priorities, attacks, scouting and direct build/train orders through a `/control` WebSocket into
   the engine's `ControlBridge`, with real combat awareness (`under_attack`, `attackers_this_match`,
-  losses), a `build_plan` snapshot and game-time `wait`. Machine-verified: 11 unit-test files, 16
-  wire tests and a scripted end-to-end match (both `-control` and `-bridge`) on the real GPU
-  (`docs/superpowers/RESULTS-llm-general.md` "v2 verification"). **No human has watched a model
-  play a full match yet** — that is the next step before merge — and the remaining review findings
-  are in [`OPEN-ITEMS.md` §LG](OPEN-ITEMS.md). Reference: [`LLM-GENERAL.md`](LLM-GENERAL.md).
+  losses), a `build_plan` snapshot (with `under_construction`), a `team_queue` snapshot, a
+  reload-safe `match_id` and game-time `wait` (interrupted by a match reset, cancellable, its
+  consumed loss deltas carried match_id-safe to the next reply). Machine-verified: 12 unit-test
+  files, 16 wire tests and a scripted end-to-end match (both `-control` and `-bridge`) on the real
+  GPU (`docs/superpowers/RESULTS-llm-general.md` "v2 verification", repo `e82c3cf`, engine
+  `684a873a3`). **No human has watched a model play a full match yet** — that is the next step
+  before merge — and the remaining review findings are in [`OPEN-ITEMS.md` §LG](OPEN-ITEMS.md).
+  Reference: [`LLM-GENERAL.md`](LLM-GENERAL.md).
 
 **Since 2026-07-26, in brief** (full narrative: [`SESSION-RECORD-2026-08.md`](SESSION-RECORD-2026-08.md)):
 - **Asset bundle 2.10 GB → 1.27 GiB** and signed off after a full play-through; the remaining size

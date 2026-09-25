@@ -886,6 +886,30 @@ suite (`superpowers/RESULTS-llm-general.md` "v2 verification"). Closed by that p
   `enemy_start_1..N` once the command center is found.
 - `-slowmofps N` (`1..30`, `30` = real time) makes the slow-mo rate configurable, new this plan.
 
+**Follow-up fix wave, verified 2026-09-25 (repo `e82c3cf`, engine `684a873a3`,
+`superpowers/RESULTS-llm-general.md` "v2 verification"). Closed:**
+
+- ~~`wait` does not notice a match reset or a loss of readiness mid-wait.~~ **Closed**: `wait`
+  detects a `match_id` change or the game no longer being ready and returns
+  `{interrupted:true, reason:"match reset: match_id changed"|"game stopped being ready", ...}`
+  instead of polling a dead or different match.
+- ~~A cancelled `wait` silently drops the losses it had already accumulated.~~ **Closed**: `wait`
+  honours client cancellation and puts back what it had taken or accumulated so a cancelled call
+  never loses a delta; a failed `control.send` does the same.
+- ~~Consumed-but-undelivered loss deltas had no reliable identity across observes.~~ **Closed**:
+  carried deltas are now tagged with the engine's `match_id` (a counter bumped on every map load,
+  seeded from `max(counter+1, wall-clock seconds)` so it keeps growing across a page reload):
+  same id merges in any order, a higher id always wins over a lower one, and the carry survives
+  error exits.
+- ~~`train-now.wire`'s positive path could pass with no order at all (a hard AI finishing its own
+  unit looked identical to a caused one).~~ **Closed**: the oracle is now causal and
+  mutation-checked — the observe right after an accepted `train_now` must hold one more matching
+  `team_queue` entry (new snapshot field, exposed via `Player::getAIPlayer()`) than the observe
+  right before it.
+- ~~`build_plan[].built` did not distinguish a GLA rebuild hole from "not built".~~ **Closed**: a
+  rebuild hole now reports `built:true, under_construction:true`, matching `build_now`'s own
+  precondition that the hole already counts as built.
+
 Multi-agent / orchestrator is the plan after it, pending the one-army-vs-many-armies decision.
 Still open from this feature (unchanged by this plan): single-tab channel with no reconnect/auth,
 the `match` telemetry span never ending, `-bridge` designating China for the session, the
@@ -905,6 +929,20 @@ automated test has observed either terminal state.
   `build_plan[].under_construction` (from `OBJECT_STATUS_UNDER_CONSTRUCTION` on the entry's live
   object, or a GLA rebuild hole) tells a scaffold from a finished structure. `structures` still
   counts scaffolds.
+
+New, from the follow-up fix wave (test-harness caveats, not product bugs):
+- `regions.wire`'s first phase treats any refusal other than `"unknown region"` as proof that
+  `my_base` resolved (e.g. `"no scoutable unit available"`); it does not independently confirm
+  the alias bound to the right region, and it relies on the harness's own wait for the bridge
+  bind rather than asserting that wait itself.
+- `build-plan.wire`'s "exactly one entry flips" assertion can flake if a map script happens to
+  flip a second entry of the same template in the same window as the requested `build_now`.
+- `match_id` reload safety (`max(counter+1, wall-clock seconds)`) assumes the host's wall clock
+  never steps backwards between a reload and the process that preceded it; an NTP step-back
+  could in principle produce a stale-looking id.
+- `ready.wire`'s `ready:false` `match_id` assertion only runs when the observe-before-bind call
+  wins its race against the bridge bind; when the bind wins first (as it did in this run) the
+  assertion is skipped and the test says so rather than failing.
 
 ## HEAP. `-file … -stress` aborts at logic frame ~315: heap address zero overwritten ❌ (found 2026-09-23)
 
