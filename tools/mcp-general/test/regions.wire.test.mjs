@@ -4,6 +4,29 @@ import { bootGame } from './lib/game-harness.mjs';
 const g = await bootGame({ extra: '-bridge -slowmofps 30', port: 8145 });
 let failure;
 try {
+  // Task 5: region aliases must resolve before the FIRST observe is ever sent.
+  // resolveMyStart() used to run only from observe(); attack/scout sent before
+  // any observe would reject "my_base" as unknown-region even once the command
+  // center existed. Boot already waits for the bind line (waitForBind:true is
+  // the harness default); without sending any observe, retry `scout my_base`
+  // every 2s for up to 60s until the reply stops being an unknown-region
+  // refusal (a scout accept, or a resource-only rejection, both prove the
+  // alias resolved).
+  {
+    const deadline = Date.now() + 60000;
+    let last;
+    for (;;) {
+      last = await g.send({ op: 'scout', args: { region: 'my_base' } }, 15000);
+      const isUnknownRegion = last.accepted === false && /unknown region/.test(last.reason || '');
+      if (!isUnknownRegion) break;
+      if (Date.now() > deadline) {
+        throw new Error(`my_base still "unknown region" after 60s with no observe sent; last reply: ${JSON.stringify(last)}`);
+      }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    console.log(`ok — scout my_base resolved before any observe: ${JSON.stringify(last)}`);
+  }
+
   // resolveMyStart is lazy ("try again next observe" until the command center
   // exists), so poll until my_base resolves rather than asserting on the first
   // observe. While it's unresolved, every snapshot must show NO start aliases
