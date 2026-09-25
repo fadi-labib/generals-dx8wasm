@@ -64,8 +64,18 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
   // got to look), so the carry is dropped instead of being misattributed to
   // the new match.
   let carryLosses = null; // { delta: {...}, frame: N } | null
+  // Round-2 review fix (Minor 1): if the incoming delta's frame is EARLIER
+  // than what's already carried, the two deltas are from different matches
+  // (a reset happened between them) -- merging them would tag the combined
+  // total with the later (old-match) frame via Math.max, so a future reply
+  // from the new match (whose frame sits between the two) would see it as
+  // still-in-the-future and drop the whole thing, losing the new match's
+  // delta too. Replace instead of merging whenever that happens.
   const addCarry = (delta, frame) => {
     if (!delta) return;
+    if (carryLosses && Number.isFinite(frame) && frame < carryLosses.frame) {
+      carryLosses = null; // supersede the old (different-match) carry, don't merge into it
+    }
     if (!carryLosses) carryLosses = { delta: {}, frame: -Infinity };
     for (const [k, v] of Object.entries(delta)) carryLosses.delta[k] = (carryLosses.delta[k] ?? 0) + v;
     if (Number.isFinite(frame)) carryLosses.frame = Math.max(carryLosses.frame, frame);
@@ -221,12 +231,24 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
             // also land while THIS observe was in flight. Fold its delta in
             // first (if it's plausibly still the same match) so it isn't
             // lost, then carry the lot.
+            //
+            // Round-2 review fix (Minor 2): but if this in-flight observe
+            // turns out to be a RESET (ready, frame went backwards), it's not
+            // "plausibly still the same match" -- it's the new match's first
+            // delta (same reasoning as Important 3 below), and the old
+            // match's totalLosses must not be carried forward with it. Keep
+            // only the new match's own delta, tagged with its own frame.
             if (signal?.aborted) {
-              if (isReady(obs) && obs.frame >= lastGood.frame) {
-                accumulate(obs.losses_since_last_observe);
-                lastGood = obs;
+              if (isReady(obs) && obs.frame < lastGood.frame) {
+                carryLosses = null;
+                addCarry(obs.losses_since_last_observe, obs.frame);
+              } else {
+                if (isReady(obs) && obs.frame >= lastGood.frame) {
+                  accumulate(obs.losses_since_last_observe);
+                  lastGood = obs;
+                }
+                addCarry(totalLosses, lastGood.frame);
               }
-              addCarry(totalLosses, lastGood.frame);
               return cancelledReply();
             }
             // Bug 1: after the baseline, a snapshot that is no longer ready,
