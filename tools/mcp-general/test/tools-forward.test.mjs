@@ -11,11 +11,27 @@ import assert from 'node:assert/strict';
 import { createMcpServer } from '../mcp-server.mjs';
 
 const sent = [];
+let frame = 1000;
 const control = {
   send: async (msg) => {
     sent.push(msg);
-    // wait's observe needs a frame back; everything else just echoes.
-    return msg.op === 'observe' ? { frame: 4242 } : { accepted: true, echoOp: msg.op };
+    // wait's observe needs a frame back (advancing 30/call = 1 game second at
+    // 30 FPS) plus a per-observe loss delta, so wait's accumulation can be
+    // asserted; everything else just echoes.
+    return msg.op === 'observe'
+      ? {
+          ready: true,
+          frame: (frame += 30),
+          losses_since_last_observe: {
+            units_lost: 1,
+            buildings_lost: 0,
+            units_destroyed: 0,
+            buildings_destroyed: 0,
+            units_built: 0,
+            buildings_built: 0,
+          },
+        }
+      : { accepted: true, echoOp: msg.op };
   },
 };
 
@@ -59,17 +75,30 @@ assert.deepEqual(sent.at(-1), { op: 'build_now', args: { structure: 'power_plant
 await call('train_now', { unit: 'crusader_tank' });
 assert.deepEqual(sent.at(-1), { op: 'train_now', args: { unit: 'crusader_tank' } });
 
-// 6) wait -> no bridge op; sleeps then observes; result echoes frame.
-const waitRes = await call('wait', { seconds: 1 });
-assert.deepEqual(sent.at(-1), { op: 'observe', args: {} }, 'wait should observe to read the frame');
+// 6) wait -> no bridge op; polls observe until the GAME clock (not wall
+// clock) has advanced by `seconds`, and returns the final snapshot with
+// losses_since_last_observe summed over every internal observe.
+const beforeWait = sent.length;
+const waitRes = await call('wait', { seconds: 2 });
+const internalObserves = sent.slice(beforeWait).filter((m) => m.op === 'observe').length;
 assert.equal(waitRes.accepted, true);
-assert.equal(waitRes.waited_seconds, 1);
-assert.equal(waitRes.frame, 4242);
+assert.ok(waitRes.waited_game_seconds >= 2, `waited ${waitRes.waited_game_seconds} game s`);
+assert.equal(waitRes.state.ready, true, 'wait must return the snapshot it ended on');
+assert.equal(
+  waitRes.state.losses_since_last_observe.units_lost,
+  internalObserves,
+  'wait must sum losses_since_last_observe over every internal observe',
+);
 
-// Full forwarded op sequence (wait contributes the trailing observe).
+// Full forwarded op sequence up to wait, then every op wait sent is an observe.
 assert.deepEqual(
-  sent.map((m) => m.op),
-  ['observe', 'set_build_list', 'set_team_priorities', 'attack', 'scout', 'build_now', 'train_now', 'observe'],
+  sent.slice(0, beforeWait).map((m) => m.op),
+  ['observe', 'set_build_list', 'set_team_priorities', 'attack', 'scout', 'build_now', 'train_now'],
+);
+assert.ok(internalObserves >= 1, 'wait should have observed at least once');
+assert.ok(
+  sent.slice(beforeWait).every((m) => m.op === 'observe'),
+  'wait should only forward observe ops',
 );
 
 // Unknown tool is a clean tool error, not a throw.

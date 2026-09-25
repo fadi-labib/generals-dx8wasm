@@ -169,9 +169,9 @@ export const TOOLS = [
     name: 'wait',
     op: null, // server-side only: sleep, then report the current frame via observe
     description:
-      'Advance the game a short interval without issuing new orders, letting ' +
-      'production finish and battles resolve. Use deliberately when the right ' +
-      'move is to mass forces or tech up rather than act.',
+      'Advance the GAME clock by this many game seconds (under slow motion ' +
+      'this takes longer in real time). Returns the full game state at the ' +
+      'end, including everything lost or built meanwhile.',
     inputSchema: {
       type: 'object',
       properties: { seconds: { type: 'number', minimum: 1, maximum: 30, default: 5 } },

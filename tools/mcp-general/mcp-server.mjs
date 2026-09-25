@@ -75,13 +75,32 @@ export function createMcpServer({ control, tracer } = {}) {
     let result;
     try {
       if (tool.name === 'wait') {
-        // No bridge op: the sim runs in real-time slow-mo the whole interval;
-        // sleep, then report the current frame via a plain observe so the agent
-        // can choose to just pass time. (spec A.6)
+        // Game time, not wall time: under slow-mo, wall seconds are a fraction
+        // of game seconds, so poll observe until the GAME clock has advanced.
+        // Return the final snapshot: its losses_since_last_observe would
+        // otherwise be lost, so accumulate every internal observe's deltas
+        // into the returned snapshot's losses_since_last_observe.
         const seconds = args.seconds ?? 5;   // validated: a number in 1..30
-        await new Promise((r) => setTimeout(r, seconds * 1000));
-        const obs = await control.send({ op: 'observe', args: {} });
-        result = { accepted: true, waited_seconds: seconds, frame: obs ? obs.frame : undefined };
+        const FPS = 30, WALL_CAP_MS = 120_000, t0 = Date.now();
+        const totalLosses = {};
+        const accumulate = (delta) => {
+          if (!delta) return;
+          for (const [k, v] of Object.entries(delta)) totalLosses[k] = (totalLosses[k] ?? 0) + v;
+        };
+        let obs = await control.send({ op: 'observe', args: {} });
+        accumulate(obs && obs.losses_since_last_observe);
+        const start = obs.frame;
+        while (obs.frame - start < seconds * FPS && Date.now() - t0 < WALL_CAP_MS) {
+          await new Promise((r) => setTimeout(r, 500));
+          obs = await control.send({ op: 'observe', args: {} });
+          accumulate(obs && obs.losses_since_last_observe);
+        }
+        result = {
+          accepted: true,
+          waited_game_seconds: (obs.frame - start) / FPS,
+          wall_seconds: (Date.now() - t0) / 1000,
+          state: { ...obs, losses_since_last_observe: totalLosses },
+        };
       } else {
         // Forward the validated args as the envelope's `args`; the C++ bridge
         // reads args.order / args.teams / args.target_region / args.region.
