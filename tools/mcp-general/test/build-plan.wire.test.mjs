@@ -11,6 +11,8 @@ try {
   for (const e of before.build_plan) {
     assert.equal(typeof e.template, 'string');
     assert.equal(typeof e.built, 'boolean');
+    assert.equal(typeof e.under_construction, 'boolean');
+    if (e.under_construction) assert.ok(e.built, 'under_construction implies built');
     assert.equal(typeof e.queued, 'boolean');
   }
   // Pick a role whose entry is neither built nor queued, late in the list (the AI will not
@@ -26,8 +28,11 @@ try {
   const after = await g.send({ op: 'observe', args: {} });
   const idx = after.build_plan.findIndex((e, i) => e.template === r.template && e.queued && !before.build_plan[i]?.queued);
   assert.ok(idx >= 0, `build_now ${role} (${r.template}) accepted, but no ${r.template} entry flipped to queued: ${JSON.stringify(after.build_plan)}`);
-  const flipped = after.build_plan.filter((e, i) => e.queued && !before.build_plan[i]?.queued);
-  assert.equal(flipped.length, 1, `exactly one entry should flip to queued, got ${JSON.stringify(flipped)}`);
+  // Skirmish map scripts also call Player::buildSpecificBuilding (the same priority flag), so
+  // an unrelated entry may flip between the two observes on its own. Only entries of the
+  // requested template are ours to count: exactly one of THOSE must have flipped.
+  const flipped = after.build_plan.filter((e, i) => e.template === r.template && e.queued && !before.build_plan[i]?.queued);
+  assert.equal(flipped.length, 1, `exactly one ${r.template} entry should flip to queued, got ${JSON.stringify(flipped)}`);
   console.log(`ok — build_now ${role} flipped ${r.template} (entry ${idx}) to queued`);
 } catch (e) { failure = e; } finally { await g.close(); }
 if (failure) { console.error(failure.message); process.exit(1); }

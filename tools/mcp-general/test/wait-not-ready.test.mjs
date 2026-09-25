@@ -34,9 +34,9 @@ async function callWait(control, seconds, extra = {}) {
 // (a) The first two observes come back not-ready (no frame, no loss delta —
 // exactly the engine's "bound player not found" shape); real frames follow.
 // wait must: skip those two while looking for a ready snapshot, start
-// counting from the first ready snapshot it sees (as the baseline, whose
-// losses are NOT summed in), and not let the frameless replies pollute the
-// loss sum either (they carry no losses_since_last_observe to sum).
+// counting from the first ready snapshot it sees (the clock baseline; its
+// delta IS summed in, see (f)), and not let the frameless replies pollute the
+// loss sum (they carry no losses_since_last_observe to sum).
 {
   let frame = 1000;
   let observeCalls = 0;
@@ -61,15 +61,15 @@ async function callWait(control, seconds, extra = {}) {
   assert.equal(result.completed, true);
   assert.ok(Number.isFinite(result.waited_game_seconds), `waited_game_seconds should be finite, got ${result.waited_game_seconds}`);
   assert.ok(result.waited_game_seconds >= 2, `waited ${result.waited_game_seconds} game s, wanted >= 2`);
-  // The first ready observe (call 3) is the baseline and is excluded from the
-  // sum; only the ready observes AFTER it (call 4 onward) ever contribute.
-  const readyObservesAfterBaseline = (observeCalls - 2) - 1;
+  // Every ready observe (call 3 onward, the baseline included) contributes its
+  // delta; the two frameless replies contribute nothing.
+  const readyObserves = observeCalls - 2;
   assert.equal(
     result.state.losses_since_last_observe.units_lost,
-    readyObservesAfterBaseline,
-    'the frameless not-ready replies and the baseline ready snapshot must both be excluded from the sum',
+    readyObserves,
+    'the frameless not-ready replies must be excluded from the sum; every ready snapshot, the baseline included, counts',
   );
-  console.log('PASS: wait-not-ready (a) — skips frameless observes, counts from the first ready snapshot, excludes the baseline');
+  console.log('PASS: wait-not-ready (a) — skips frameless observes, counts from the first ready snapshot, baseline delta included');
 }
 
 // (b) Finding C: the wall cap is now injectable (waitWallCapMs), so a mock that
@@ -165,10 +165,12 @@ async function callWait(control, seconds, extra = {}) {
   console.log('PASS: wait-not-ready (e) — a finite frame on every ready:false reply never starts the clock');
 }
 
-// (f) Baseline: the first ready snapshot's losses_since_last_observe happened
-// before the wait started (they cover the interval since the PREVIOUS
-// observe, which predates this wait call) and must not be added to the
-// total. Only later internal observes' deltas count.
+// (f) Baseline: the first ready snapshot's losses_since_last_observe covers the
+// interval since the PREVIOUS observe the caller saw (the bridge resets its
+// delta on every observe, including this internal one). Dropping it would make
+// those losses vanish from every reply, breaking "the deltas sum to the
+// cumulative counters" at the MCP layer. So the baseline delta IS included;
+// every later internal observe's delta is added on top.
 {
   let frame = 3000;
   let readyObserveCalls = 0;
@@ -176,7 +178,7 @@ async function callWait(control, seconds, extra = {}) {
     send: async (msg) => {
       if (msg.op !== 'observe') return { accepted: true, echoOp: msg.op };
       readyObserveCalls += 1;
-      const units_lost = readyObserveCalls === 1 ? 5 : 1; // baseline reports pre-wait losses
+      const units_lost = readyObserveCalls === 1 ? 5 : 1; // baseline carries the pre-wait delta
       return {
         ready: true,
         frame: (frame += 30),
@@ -190,13 +192,13 @@ async function callWait(control, seconds, extra = {}) {
 
   const result = await callWait(control, 2);
   assert.equal(result.completed, true);
-  const laterObserves = readyObserveCalls - 1; // excludes the baseline
+  const laterObserves = readyObserveCalls - 1;
   assert.equal(
     result.state.losses_since_last_observe.units_lost,
-    laterObserves,
-    'the baseline snapshot\'s pre-wait losses (5) must be excluded; only later observes\' deltas (1 each) count',
+    5 + laterObserves,
+    'the baseline snapshot\'s delta (5) must be included, plus every later observe\'s delta (1 each)',
   );
-  console.log('PASS: wait-not-ready (f) — the baseline snapshot\'s losses are excluded from the total');
+  console.log('PASS: wait-not-ready (f) — the baseline snapshot\'s delta is included in the total');
 }
 
 // (g) Finding 5: a capped wait whose inner accumulation loop runs zero

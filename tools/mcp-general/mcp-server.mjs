@@ -116,9 +116,13 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
             wall_seconds: (Date.now() - t0) / 1000,
           };
         } else {
-          // The first ready snapshot is the baseline: its losses_since_last_observe
-          // covers the interval BEFORE this wait started, so it is not summed in.
-          // Only later internal observes' deltas are added.
+          // The first ready snapshot is the baseline for the CLOCK only. Its
+          // losses_since_last_observe covers the interval since the previous observe
+          // the caller saw (the bridge resets its delta on every observe, this
+          // internal one included), so it IS summed in -- otherwise those losses
+          // would appear in no reply and the deltas would no longer add up to the
+          // cumulative `losses` counters.
+          accumulate(obs.losses_since_last_observe);
           const start = obs.frame;
           while (obs.frame - start < seconds * FPS && Date.now() - t0 < waitWallCapMs) {
             await new Promise((r) => setTimeout(r, 500));

@@ -58,6 +58,10 @@ try {
     `expected the bridge to bind to the China AI (BattleMaster role for crusader_tank), but bound side is '${g.bind.side}' — update the expected role/regex for this side`,
   );
   const roleRe = /battlemaster/i;
+  // fielded + queued of the role: army.by_type entries plus production items matching roleRe.
+  const roleTotal = (o) =>
+    Object.entries(o.army?.by_type || {}).filter(([k]) => roleRe.test(k)).reduce((n, [, c]) => n + c, 0) +
+    (o.production || []).filter((p) => roleRe.test(p.item)).length;
 
   // 4) train_now crusader_tank must be accepted now that a war factory exists.
   //
@@ -79,7 +83,7 @@ try {
   const trainEnd = Date.now() + 3 * 60 * 1000;
   for (;;) {
     const snap = await g.send({ op: 'observe', args: {} });
-    beforeCount = (snap.production || []).filter((p) => roleRe.test(p.item)).length;
+    beforeCount = roleTotal(snap);
     r = await g.send({ op: 'train_now', args: { unit: 'crusader_tank' } });
     if (r.accepted || Date.now() >= trainEnd) break;
     await new Promise((res) => setTimeout(res, 5000));
@@ -88,14 +92,16 @@ try {
   assert.equal(r.effect, 'requested_now', JSON.stringify(r));
   assert.ok(r.team, `accepted train_now should echo the matched team: ${JSON.stringify(r)}`);
 
-  // 5) Within 90 s, production must show a matching item count strictly greater than the
-  //    beforeCount baseline (proves train_now queued something new, not that one was already
-  //    queued by the AI on its own).
+  // 5) Within 90 s, fielded + queued BattleMasters must exceed the beforeCount baseline
+  //    (proves train_now queued something new, not that one was already queued by the AI on
+  //    its own). Counting the queue alone raced: an AI-queued unit finishing between polls
+  //    leaves the queue and hides our +1. A finished unit moves from production to army, so
+  //    the sum is invariant to completion; only a BattleMaster dying lowers it.
   let gained = false;
   const end = Date.now() + 90 * 1000;
   while (Date.now() < end && !gained) {
     const o = await g.send({ op: 'observe', args: {} });
-    const afterCount = (o.production || []).filter((p) => roleRe.test(p.item)).length;
+    const afterCount = roleTotal(o);
     gained = afterCount > beforeCount;
     if (!gained) await new Promise((res) => setTimeout(res, 3000));
   }

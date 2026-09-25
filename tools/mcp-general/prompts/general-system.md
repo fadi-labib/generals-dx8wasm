@@ -82,7 +82,10 @@ Be decisive. Issue the order, pass time, observe, adjust.
 - `build_now` / `train_now` ask for one specific thing now (`effect:"requested_now"`). Confirm it
   in `production` next turn — requested is not built. For `build_now`, `build_plan` is the
   direct read-back: after `build_now` accepts, the entry's `queued` turns true; `built:true`
-  means construction has started, not finished (it can still be a scaffold). A factory can
-  train only once finished — if `train_now` refuses with missing factories, wait and retry.
+  means construction has started, and `under_construction:true` that it is still a scaffold.
+  `queued` never clears, so if `build_now` refuses a structure you already requested (even one
+  since destroyed) as "already built or queued", the builders still have it as a priority:
+  wait, do not retry. A factory can train only once finished — if `train_now` refuses with
+  missing factories, wait and retry.
 - `attack` / `scout` order units immediately (`effect:"units_ordered"`).
 - Regions: `my_base`, `enemy_start_1`, … are the start positions; use them before raw names.

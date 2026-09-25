@@ -85,12 +85,12 @@ assert.equal(waitRes.accepted, true);
 assert.equal(waitRes.completed, true);
 assert.ok(waitRes.waited_game_seconds >= 2, `waited ${waitRes.waited_game_seconds} game s`);
 assert.equal(waitRes.state.ready, true, 'wait must return the snapshot it ended on');
-// The first internal observe is the baseline (its losses predate the wait)
-// and is excluded from the sum; only the observes after it contribute.
+// Every internal observe contributes its delta, the clock baseline included: the
+// bridge resets the delta on that observe too, so dropping it would lose those losses.
 assert.equal(
   waitRes.state.losses_since_last_observe.units_lost,
-  internalObserves - 1,
-  'wait must sum losses_since_last_observe over every internal observe AFTER the baseline',
+  internalObserves,
+  'wait must sum losses_since_last_observe over every internal observe, baseline included',
 );
 
 // Full forwarded op sequence up to wait, then every op wait sent is an observe.
