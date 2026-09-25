@@ -20,6 +20,25 @@
 // resolves the name (unknown names return accepted:false). Curating a semantic
 // Region enum (my_base/enemy_base/etc.) is deferred to v2.
 
+const STRUCTURES = [
+  'power_plant',
+  'supply_center',
+  'barracks',
+  'war_factory',
+  'airfield',
+  'defense_turret',
+  'superweapon',
+];
+
+const UNITS = [
+  'ranger',
+  'missile_defender',
+  'crusader_tank',
+  'humvee',
+  'tomahawk',
+  'raptor_jet',
+];
+
 /** @type {Array<{name:string,description:string,inputSchema:object,op:(string|null)}>} */
 export const TOOLS = [
   {
@@ -37,24 +56,16 @@ export const TOOLS = [
     description:
       'Set the ordered list of structures to build next. The executor ' +
       'constructs them in this order as resources allow. Replaces the current ' +
-      'plan. Use to tech up, expand economy, or add production/defense.',
+      'plan. Use to tech up, expand economy, or add production/defense. This ' +
+      'changes a PRIORITY: the AI acts on it on its own schedule, so the ' +
+      "reply's effect is \"priority_changed\", not a confirmation that anything " +
+      'started. Use build_now / train_now for "now".',
     inputSchema: {
       type: 'object',
       properties: {
         order: {
           type: 'array',
-          items: {
-            type: 'string',
-            enum: [
-              'power_plant',
-              'supply_center',
-              'barracks',
-              'war_factory',
-              'airfield',
-              'defense_turret',
-              'superweapon',
-            ],
-          },
+          items: { type: 'string', enum: STRUCTURES },
           minItems: 1,
           maxItems: 12,
         },
@@ -73,7 +84,10 @@ export const TOOLS = [
       'ROLES that map to your own faction: ranger = basic infantry, ' +
       'missile_defender = anti-tank infantry, crusader_tank = main battle tank, ' +
       'humvee = fast anti-infantry vehicle, tomahawk = artillery, raptor_jet = ' +
-      'strike aircraft (GLA has none). Read active_teams back to see what took.',
+      'strike aircraft (GLA has none). Read active_teams back to see what took. ' +
+      'This changes a PRIORITY: the AI acts on it on its own schedule, so the ' +
+      "reply's effect is \"priority_changed\", not a confirmation that anything " +
+      'started. Use build_now / train_now for "now".',
     inputSchema: {
       type: 'object',
       properties: {
@@ -82,17 +96,7 @@ export const TOOLS = [
           items: {
             type: 'object',
             properties: {
-              unit: {
-                type: 'string',
-                enum: [
-                  'ranger',
-                  'missile_defender',
-                  'crusader_tank',
-                  'humvee',
-                  'tomahawk',
-                  'raptor_jet',
-                ],
-              },
+              unit: { type: 'string', enum: UNITS },
               priority: { type: 'integer', minimum: 1, maximum: 10 },
               count: { type: 'integer', minimum: 1, maximum: 20 },
             },
@@ -141,6 +145,25 @@ export const TOOLS = [
       required: ['region'],
       additionalProperties: false,
     },
+  },
+  {
+    name: 'build_now',
+    op: 'build_now',
+    description:
+      'Tell your builders to start one structure as soon as they can, ahead of the build ' +
+      'plan. Use when you need something specific now (a power plant when power is negative, ' +
+      'a war factory to switch to tanks). The result names the template that was requested; ' +
+      'confirm it in the next get_game_state (production / structures) — requested is not built.',
+    inputSchema: { type: 'object', properties: { structure: { type: 'string', enum: STRUCTURES } }, required: ['structure'], additionalProperties: false },
+  },
+  {
+    name: 'train_now',
+    op: 'train_now',
+    description:
+      'Train one squad containing this unit role right away, ahead of the team priorities. ' +
+      'Roles map to your faction (crusader_tank = your main battle tank, and so on). Confirm in ' +
+      'the next get_game_state production list.',
+    inputSchema: { type: 'object', properties: { unit: { type: 'string', enum: UNITS } }, required: ['unit'], additionalProperties: false },
   },
   {
     name: 'wait',

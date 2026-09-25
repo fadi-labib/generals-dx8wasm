@@ -12,10 +12,12 @@ import { createMcpServer } from '../mcp-server.mjs';
 
 const EXPECTED = [
   'attack',
+  'build_now',
   'get_game_state',
   'scout',
   'set_build_priorities',
   'set_team_priorities',
+  'train_now',
   'wait',
 ];
 
@@ -28,7 +30,7 @@ await client.connect(clientTransport);
 
 const { tools } = await client.listTools();
 
-assert.equal(tools.length, 6, `expected 6 tools, got ${tools.length}`);
+assert.equal(tools.length, 8, `expected 8 tools, got ${tools.length}`);
 assert.deepEqual(tools.map((t) => t.name).sort(), EXPECTED, 'tool names mismatch');
 
 for (const t of tools) {

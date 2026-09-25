@@ -51,6 +51,14 @@ assert.deepEqual(sent.at(-1), { op: 'attack', args: { target_region: 'center' } 
 await call('scout', { region: 'center' });
 assert.deepEqual(sent.at(-1), { op: 'scout', args: { region: 'center' } });
 
+// 5b) build_now -> build_now {structure}
+await call('build_now', { structure: 'power_plant' });
+assert.deepEqual(sent.at(-1), { op: 'build_now', args: { structure: 'power_plant' } });
+
+// 5c) train_now -> train_now {unit}
+await call('train_now', { unit: 'crusader_tank' });
+assert.deepEqual(sent.at(-1), { op: 'train_now', args: { unit: 'crusader_tank' } });
+
 // 6) wait -> no bridge op; sleeps then observes; result echoes frame.
 const waitRes = await call('wait', { seconds: 1 });
 assert.deepEqual(sent.at(-1), { op: 'observe', args: {} }, 'wait should observe to read the frame');
@@ -61,7 +69,7 @@ assert.equal(waitRes.frame, 4242);
 // Full forwarded op sequence (wait contributes the trailing observe).
 assert.deepEqual(
   sent.map((m) => m.op),
-  ['observe', 'set_build_list', 'set_team_priorities', 'attack', 'scout', 'observe'],
+  ['observe', 'set_build_list', 'set_team_priorities', 'attack', 'scout', 'build_now', 'train_now', 'observe'],
 );
 
 // Unknown tool is a clean tool error, not a throw.
@@ -69,5 +77,5 @@ const bad = await client.callTool({ name: 'does_not_exist', arguments: {} });
 assert.ok(bad.isError, 'unknown tool should return isError');
 
 await client.close();
-console.log('PASS: tools-forward — all six tools forward the correct op');
+console.log('PASS: tools-forward — all eight tools forward the correct op');
 process.exit(0);

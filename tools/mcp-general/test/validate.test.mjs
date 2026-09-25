@@ -23,6 +23,8 @@ ok('attack', { target_region: 'Waypoint 12', commit: 'all' });
 ok('scout', { region: 'Waypoint 12' });
 ok('wait', { seconds: 5 });
 ok('wait', {});
+ok('build_now', { structure: 'power_plant' });
+ok('train_now', { unit: 'crusader_tank' });
 
 bad('get_game_state', { extra: 1 }, /unknown property/);
 bad('set_build_priorities', { order: 'power_plant' }, /expected array/);
@@ -37,6 +39,7 @@ bad('attack', { target_region: 'x', commit: 'later' }, /must be one of/);
 bad('wait', { seconds: 'soon' }, /expected number/);
 bad('wait', { seconds: 0 }, />= 1/);
 bad('wait', { seconds: 31 }, /<= 30/);
+bad('build_now', { structure: 'castle' }, /must be one of/);
 
 // End to end through the MCP layer: the bad call is an isError result and nothing was forwarded.
 const sent = [];
