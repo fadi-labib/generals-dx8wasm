@@ -17,9 +17,10 @@ const bad = (name, args, re) => {
 };
 
 ok('get_game_state', {});
+ok('list_regions', {});
 ok('set_build_priorities', { order: ['power_plant', 'war_factory'] });
 ok('set_team_priorities', { teams: [{ unit: 'crusader_tank', priority: 8, count: 4 }] });
-ok('attack', { target_region: 'Waypoint 12', commit: 'all' });
+ok('attack', { target_region: 'Waypoint 12' });
 ok('scout', { region: 'Waypoint 12' });
 ok('wait', { seconds: 5 });
 ok('wait', {});
@@ -27,6 +28,7 @@ ok('build_now', { structure: 'power_plant' });
 ok('train_now', { unit: 'crusader_tank' });
 
 bad('get_game_state', { extra: 1 }, /unknown property/);
+bad('list_regions', { extra: 1 }, /unknown property/);
 bad('set_build_priorities', { order: 'power_plant' }, /expected array/);
 bad('set_build_priorities', { order: [] }, /at least 1/);
 bad('set_build_priorities', { order: Array(13).fill('barracks') }, /at most 12/);
@@ -35,7 +37,9 @@ bad('set_team_priorities', { teams: [{ unit: 'ranger' }] }, /priority: required/
 bad('set_team_priorities', { teams: [{ unit: 'ranger', priority: 11 }] }, /<= 10/);
 bad('set_team_priorities', { teams: [{ unit: 'ranger', priority: 2.5 }] }, /expected integer/);
 bad('attack', {}, /target_region: required/);
-bad('attack', { target_region: 'x', commit: 'later' }, /must be one of/);
+// `commit` is ignored by the engine and no longer part of the schema (docs/LLM-GENERAL.md §13);
+// a caller that still passes it is rejected as an unknown property.
+bad('attack', { target_region: 'my_base', commit: 'all' }, /unknown property/);
 bad('wait', { seconds: 'soon' }, /expected number/);
 bad('wait', { seconds: 0 }, />= 1/);
 bad('wait', { seconds: 31 }, /<= 30/);

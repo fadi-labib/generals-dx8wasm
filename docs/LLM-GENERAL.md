@@ -244,7 +244,9 @@ Declared in `tools/mcp-general/tools.mjs`, served by `tools/list`. Column three 
 the tool compiles to; `wait` has none. Every accepted write reply carries an `effect` field so the
 caller can tell what kind of thing just happened: `priority_changed` (the two `set_*` tools —
 the AI acts on its own schedule), `units_ordered` (`attack`, `scout` — immediate), or
-`requested_now` (`build_now`, `train_now` — immediate request, not yet built).
+`requested_now` (`build_now`, `train_now` — immediate request, not yet built). `tools/list` also
+carries an `annotations` object per tool (MCP `ToolAnnotations`): `readOnlyHint`/`destructiveHint`/
+`idempotentHint`/`openWorldHint`, so a client can tell reads from writes without parsing prose.
 
 | Tool | Args | Op | Reply (`result`) |
 |---|---|---|---|
@@ -252,7 +254,7 @@ the AI acts on its own schedule), `units_ordered` (`attack`, `scout` — immedia
 | `list_regions` | — | `observe` (server-side) | `{ready:true, regions:[...all names...], aliases:[...alias names...]}`, or the engine's `ready:false` reply unchanged. `regions` is the full raw waypoint/trigger list `get_game_state`'s `map.regions` no longer carries; the list does not change during a match. |
 | `set_build_priorities` | `order: string[1..12]` of `power_plant` `supply_center` `barracks` `war_factory` `airfield` `defense_turret` `superweapon` | `set_build_list` | `{accepted, effect:"priority_changed", applied_order:[...]}` — read back from the mutated list, so items the faction cannot build are simply absent. |
 | `set_team_priorities` | `teams: [{unit, priority 1..10, count?}]` with `unit` ∈ `ranger` `missile_defender` `crusader_tank` `humvee` `tomahawk` `raptor_jet` | `set_team_priorities` | `{accepted, effect:"priority_changed", active_teams:[{name, priority}]}` — the prototypes actually touched. |
-| `attack` | `target_region: string`, `commit: "all"\|"ready_only"` | `attack` | `{accepted, effect:"units_ordered", teams_committed:N, target, warning?}` — `warning` present when the region is fogged. Fog **never** blocks the order. |
+| `attack` | `target_region: string` | `attack` | `{accepted, effect:"units_ordered", teams_committed:N, target, warning?}` — `warning` present when the region is fogged. Fog **never** blocks the order. |
 | `scout` | `region: string` | `scout` | `{accepted, effect:"units_ordered", scout_dispatched:"<template>", region}` — one INFANTRY/VEHICLE on a plain move. |
 | `build_now` | `structure: string` (one of the `set_build_priorities` structures) | `build_now` | `{accepted, effect:"requested_now", template:"<TemplateName>"}` — one structure requested ahead of the build plan. Confirm it in `build_plan` in the next `get_game_state`; requested is not built. |
 | `train_now` | `unit: string` (one of the `set_team_priorities` roles) | `train_now` | `{accepted, effect:"requested_now", team:"<TeamPrototypeName>"}` — one squad requested ahead of team priorities. Confirm in `team_queue` (an entry `{team:<that name>, priority:true}` appears at once), then `production`. |
@@ -634,9 +636,11 @@ configurable; the MCP server now exits with its client instead of orphaning the 
   currently no usable spectator seat either — you are watching the AI opponent's view, not a
   neutral camera; a proper spectator overlay is planned
   ([`superpowers/plans/2026-09-24-llm-spectator-overlay.md`](superpowers/plans/2026-09-24-llm-spectator-overlay.md)).
-- **`attack` commits every idle attack-role team** (`commit` is parsed but not yet differentiated)
-  and **`scout` picks the first mobile unit** rather than the cheapest — next plan, together with
-  multi-agent group control.
+- **`attack` commits every idle attack-role team.** It took a `commit: "all"|"ready_only"`
+  argument, but the engine ignored it, so it was removed from the schema (a caller that still
+  passes it is now rejected as an unknown property) until the engine can actually differentiate
+  "all idle teams" from "only teams already ready". **`scout` picks the first mobile unit** rather
+  than the cheapest — next plan, together with multi-agent group control.
 
 ## 14. File map
 

@@ -111,10 +111,11 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
   // name, description, and JSON Schema. This is the entire way the agent
   // "learns" the API.
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: TOOLS.map(({ name, description, inputSchema }) => ({
+    tools: TOOLS.map(({ name, description, inputSchema, annotations }) => ({
       name,
       description,
       inputSchema,
+      annotations,
     })),
   }));
 
