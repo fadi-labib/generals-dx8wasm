@@ -37,6 +37,28 @@ test('snapshot: changes, alerts, threats and building are rendered', () => {
   assert.ok(r.split('\n').length <= 6);
 });
 
+test('snapshot: destroyed units/buildings from losses_since_last_observe append to "Since last look"', () => {
+  const r = renderReport('get_game_state', snap({
+    changes: { units_lost: { ChinaTankBattleMaster: 1 } },
+    losses_since_last_observe: { units_destroyed: 5, buildings_destroyed: 2 },
+  }));
+  assert.match(r, /^Since last look: units lost: ChinaTankBattleMaster x1; destroyed: 5 units, 2 buildings$/m);
+});
+
+test('snapshot: destroyed appears alone when there is otherwise nothing new', () => {
+  const r = renderReport('get_game_state', snap({
+    losses_since_last_observe: { units_destroyed: 3, buildings_destroyed: 0 },
+  }));
+  assert.match(r, /^Since last look: destroyed: 3 units$/m);
+});
+
+test('snapshot: no destroyed clause when both counts are zero or missing', () => {
+  const r1 = renderReport('get_game_state', snap({ losses_since_last_observe: { units_destroyed: 0, buildings_destroyed: 0 } }));
+  assert.match(r1, /^Since last look: nothing new$/m);
+  const r2 = renderReport('get_game_state', snap());
+  assert.match(r2, /^Since last look: nothing new$/m);
+});
+
 test('snapshot: first look', () => {
   assert.match(renderReport('get_game_state', snap({ changes: { first_look: true } })), /first look of this match/);
 });

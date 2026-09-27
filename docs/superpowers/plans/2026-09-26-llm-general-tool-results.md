@@ -3,6 +3,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Note (2026-09-28, after two live model-driven matches):** this plan's `structuredContent`
+> decision below did not hold up. Claude Code 2.1.283 shows the model *only* `structuredContent`
+> (as a JSON string) when a result carries it, dropping both text blocks — so the report this plan
+> built was never actually seen. `mcp-server.mjs` no longer returns `structuredContent`; see
+> `docs/LLM-GENERAL.md` "Result format" and `docs/superpowers/RESULTS-llm-general.md`
+> "Model-driven matches, headless (2026-09-28)". The rest of this plan (as executed) is left as-is.
+
 **Goal:** Make every MCP tool result readable at a glance and cheap to read, and give the model the signals it missed in the first live match (what changed, obvious problems), without changing the engine.
 
 **Architecture:** A server-side presentation layer in `tools/mcp-general`: `view.mjs` slims the engine snapshot (named regions only, unfinished build-plan entries only), `changes.mjs` computes a "since your last look" diff and factual alerts, and `report.mjs` renders a short plain-text report. `mcp-server.mjs` returns each result as two text blocks (report, then compact JSON) plus MCP `structuredContent`. A new `list_regions` tool returns the full raw waypoint list on request. The engine and its control protocol are unchanged; wire tests (which talk to the engine directly) are unaffected.

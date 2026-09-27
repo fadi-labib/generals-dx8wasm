@@ -55,6 +55,8 @@ export function computeChanges(prev, next) {
   return out;
 }
 
+const BUILDER_RE = /Dozer|Worker/;
+
 export function computeAlerts(snap) {
   const a = [];
   if (snap?.self?.under_attack === true) a.push('under_attack');
@@ -62,5 +64,11 @@ export function computeAlerts(snap) {
   const building = (snap?.build_plan ?? []).some((e) => e && e.under_construction === true);
   if ((snap?.self?.cash ?? 0) >= 3000 && (snap?.production ?? []).length === 0 && !building) a.push('cash_unspent');
   if (snap?.match === 'won' || snap?.match === 'lost') a.push('match_over');
+  if (snap?.economy && snap.economy.supply_collectors === 0 && snap.economy.income_per_min === 0) {
+    a.push('economy_stalled');
+  }
+  if (snap?.army?.by_type && !Object.keys(snap.army.by_type).some((t) => BUILDER_RE.test(t))) {
+    a.push('no_builders');
+  }
   return a;
 }

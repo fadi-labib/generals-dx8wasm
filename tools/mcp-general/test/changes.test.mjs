@@ -8,6 +8,7 @@ const base = (over = {}) => ({
   self: { cash: 1000, power: { produced: 10, consumed: 5, surplus: 5 }, under_attack: false },
   structures: { ChinaCommandCenter: 1, ChinaPowerPlant: 1 },
   army: { total: 2, by_type: { ChinaVehicleDozer: 1, ChinaTankBattleMaster: 1 } },
+  economy: { supply_collectors: 1, income_per_min: 500 },
   production: [],
   build_plan: [
     { template: 'ChinaCommandCenter', built: true, under_construction: false, queued: false },
@@ -68,6 +69,39 @@ test('alerts: under attack, negative power, unspent cash, match over — in that
     build_plan: [{ template: 'ChinaWarFactory', built: false, under_construction: false, queued: true }],
   });
   assert.deepEqual(computeAlerts(s), ['under_attack', 'power_negative', 'cash_unspent', 'match_over']);
+});
+
+test('alerts: economy_stalled and no_builders append after the existing ones', () => {
+  const s = base({
+    match: 'lost',
+    self: { cash: 12000, power: { produced: 0, consumed: 1, surplus: -1 }, under_attack: true },
+    build_plan: [{ template: 'ChinaWarFactory', built: false, under_construction: false, queued: true }],
+    economy: { supply_collectors: 0, income_per_min: 0 },
+    army: { total: 1, by_type: { ChinaTankBattleMaster: 1 } },
+  });
+  assert.deepEqual(computeAlerts(s),
+    ['under_attack', 'power_negative', 'cash_unspent', 'match_over', 'economy_stalled', 'no_builders']);
+});
+
+test('economy_stalled needs both supply_collectors:0 and income_per_min:0', () => {
+  assert.deepEqual(computeAlerts(base({ economy: { supply_collectors: 0, income_per_min: 500 } })), []);
+  assert.deepEqual(computeAlerts(base({ economy: { supply_collectors: 1, income_per_min: 0 } })), []);
+  assert.deepEqual(computeAlerts(base({ economy: { supply_collectors: 0, income_per_min: 0 } })), ['economy_stalled']);
+});
+
+test('economy_stalled and no_builders never fire without an economy/army section', () => {
+  assert.deepEqual(computeAlerts({ ready: true, match: 'ongoing', self: {} }), []);
+});
+
+test('no_builders matches Dozer (China/USA) and Worker (GLA) regardless of faction prefix', () => {
+  assert.deepEqual(computeAlerts(base({ army: { total: 1, by_type: { ChinaVehicleDozer: 1 } } })), []);
+  assert.deepEqual(computeAlerts(base({ army: { total: 1, by_type: { AmericaVehicleDozer: 1 } } })), []);
+  assert.deepEqual(computeAlerts(base({ army: { total: 1, by_type: { GLAInfantryWorker: 1 } } })), []);
+  assert.deepEqual(computeAlerts(base({ army: { total: 1, by_type: { ChinaTankBattleMaster: 1 } } })), ['no_builders']);
+});
+
+test('no_builders does not fire when army.by_type is absent (only when it exists)', () => {
+  assert.deepEqual(computeAlerts(base({ army: { total: 0 } })), []);
 });
 
 test('cash is not "unspent" while something is building or producing', () => {

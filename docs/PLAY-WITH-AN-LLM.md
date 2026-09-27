@@ -423,7 +423,7 @@ claude mcp add generals -s user -e PORT=8100 -e 'MAP=Maps\Alpine Assault.map' \
 |---|---|
 | `ready` | `false` until the bridge has found China's player. |
 | `changes` | What started, finished, died and appeared since your last look — read this first. |
-| `alerts` | Facts that usually need action: `under_attack`, `power_negative`, `cash_unspent`, `match_over`. |
+| `alerts` | Facts that usually need action: `under_attack`, `power_negative`, `cash_unspent`, `match_over`, `economy_stalled`, `no_builders`. |
 | `match_id` | Changes when a new match starts (a restart or a tab reload). |
 | `match` | `ongoing`, `won` or `lost`. |
 | `self.under_attack`, `last_attacked_seconds_ago` | Whether China was hit recently, and how long ago. |

@@ -46,7 +46,9 @@ Region names for `attack`/`scout` come from `get_game_state`'s `map.regions`, wh
 come from `list_regions`.
 
 Every successful tool result carries a short plain-text report (block 1) plus the same data as
-compact JSON (block 2) and `structuredContent`; only an `isError:true` result keeps one block.
+compact JSON (block 2); no `structuredContent` (Claude Code 2.1.283 shows only structuredContent
+when a result has it, hiding the report — see docs/LLM-GENERAL.md "Result format"). Only an
+`isError:true` result keeps one block.
 
 ## Prerequisites
 

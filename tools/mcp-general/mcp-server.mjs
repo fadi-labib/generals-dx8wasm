@@ -33,6 +33,29 @@ import { shapeSnapshot, isRegionAlias } from './view.mjs';
 import { computeChanges, computeAlerts } from './changes.mjs';
 import { renderReport } from './report.mjs';
 
+// A `control.send` failure surfaces a wire-level message from
+// control-channel.mjs (`control channel: reply timeout (id=…, op=…)` or
+// `control channel: no browser connected`) that does not tell the model
+// whether the game is merely slow or has actually stopped. A live match
+// showed the model unable to distinguish "still loading" from "the game
+// stopped answering" from that raw text alone (docs/OPEN-ITEMS.md §LG,
+// 2026-09-28). Explain the two real failure modes in plain language, with the
+// original wire message kept at the end in parentheses for debugging; any
+// other control-channel error (e.g. "browser disconnected") keeps the old
+// plain shape.
+function explainControlError(message) {
+  if (/reply timeout/.test(message)) {
+    return 'The game tab is connected but the game did not answer within 10 s. The match may ' +
+      'still be loading, may have ended (game-over screen), or the game may have stalled. Call ' +
+      'get_game_state again in a few seconds; if it keeps timing out for a minute, stop and tell ' +
+      `the user. (${message})`;
+  }
+  if (/no browser connected/.test(message)) {
+    return `No game tab is connected. Ask the user to open or reload the game page. (${message})`;
+  }
+  return `control channel error: ${message}`;
+}
+
 // Build an MCP server whose tools forward to the given control channel.
 // `control` must expose `send({op, args}) => Promise<result>` (the Task-2.2
 // Node control channel, or a mock in tests). Optional `tracer` (Phase 7) records
@@ -185,7 +208,6 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
               { type: 'text', text: renderReport('wait', cancelled) },
               { type: 'text', text: JSON.stringify(cancelled) },
             ],
-            structuredContent: cancelled,
           };
         };
         // Hand the accumulated totals back to the carry (cancel, interruption).
@@ -327,19 +349,23 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
       if (owed) addCarry(owed.delta, owed.matchId);
       return {
         isError: true,
-        content: [{ type: 'text', text: `control channel error: ${e && e.message ? e.message : e}` }],
+        content: [{ type: 'text', text: explainControlError(e && e.message ? e.message : String(e)) }],
       };
     }
     // The observation / apply reply is one JSON object; the first text block
     // is a short human-readable report of it (report.mjs), the second the
-    // compact JSON itself (spec A.1: "returned as the tool result's text"),
-    // and `structuredContent` carries the same data typed.
+    // compact JSON itself (spec A.1: "returned as the tool result's text").
+    // Deliberately no `structuredContent`: no outputSchema is declared, so it
+    // is optional, and Claude Code 2.1.283 passes the model ONLY
+    // structuredContent (as a JSON string) when it is present, dropping the
+    // text blocks entirely -- which silently hid the report in a live match
+    // (0 of 71 tool results showed report text; see docs/LLM-GENERAL.md
+    // "Result format" and RESULTS-llm-general.md 2026-09-28).
     return {
       content: [
         { type: 'text', text: renderReport(name, result) },
         { type: 'text', text: JSON.stringify(result) },
       ],
-      structuredContent: result,
     };
   }
 
@@ -358,9 +384,7 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
       const res = await dispatch(name, args, signal);
       span.setAttribute('tool.result', res.isError ? 'error' : 'ok');
       try {
-        const parsed = !res.isError
-          ? (res.structuredContent !== undefined ? res.structuredContent : JSON.parse(res.content.at(-1).text))
-          : undefined;
+        const parsed = !res.isError ? JSON.parse(res.content.at(-1).text) : undefined;
         if (parsed) {
           if (typeof parsed.accepted === 'boolean') span.setAttribute('tool.accepted', parsed.accepted);
           if (parsed.warning) span.setAttribute('warning', String(parsed.warning)); // fog annotation

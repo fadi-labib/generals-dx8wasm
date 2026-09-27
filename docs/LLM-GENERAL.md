@@ -235,13 +235,15 @@ await control.send({ op: 'attack', args: { target_region: state.map.regions[0] }
 
 ## 5. The nine tools
 
-**Result format.** Every successful `tools/call` result carries the same data three ways: the
-first text block is a short (at most 6-line), plain-text report meant to be read at a glance
+**Result format.** Every successful `tools/call` result carries the same data two ways: the first
+text block is a short (at most 6-line), plain-text report meant to be read at a glance
 (`tools/mcp-general/report.mjs`); the second text block is the compact JSON shown in the reply
-tables below; and `structuredContent` carries the identical value, typed. A client that renders
-text shows the report; the data behind it is the same in the other two, so either is fine to
-parse. An `isError:true` result (a bad call, a control-channel failure) keeps a single text block,
-the error message.
+tables below. Deliberately **no `structuredContent`**: no tool declares an `outputSchema`, so it is
+optional, and Claude Code 2.1.283 was found (a live model-driven match, 2026-09-28) to pass the
+model *only* `structuredContent`, as a JSON string, whenever a result carries it — dropping the
+text blocks entirely, so the model never saw a single report line across 71 tool calls. Omitting
+`structuredContent` is what makes the client fall back to showing the text blocks. An `isError:true`
+result (a bad call, a control-channel failure) keeps a single text block, the error message.
 
 Declared in `tools/mcp-general/tools.mjs`, served by `tools/list`. Column three is the control-op
 the tool compiles to; `wait` has none. Every accepted write reply carries an `effect` field so the
@@ -416,8 +418,12 @@ saw a snapshot from them.
 they apply: `under_attack` (`self.under_attack === true`), `power_negative`
 (`self.power.surplus < 0`), `cash_unspent` (`self.cash >= 3000` and nothing is producing or
 under construction — `production` is empty and no `build_plan` entry has `under_construction:
-true`), and `match_over` (`match` is `won` or `lost`). Alerts are facts, never advice: the model
-still decides what, if anything, to do about them.
+true`), `match_over` (`match` is `won` or `lost`), `economy_stalled` (`economy.supply_collectors
+=== 0` and `economy.income_per_min === 0`; never fires when the snapshot has no `economy` section),
+and `no_builders` (`army.by_type` exists and has no key matching `/Dozer|Worker/` — China/USA
+dozers are `…VehicleDozer`, GLA workers `GLAInfantryWorker`; never fires when `army.by_type` is
+absent). Alerts are facts, never advice: the model still decides what, if anything, to do about
+them.
 
 ## 6. The wire protocol
 

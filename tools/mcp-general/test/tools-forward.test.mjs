@@ -53,7 +53,9 @@ const gsRes = await client.callTool({ name: 'get_game_state', arguments: {} });
 assert.ok(!gsRes.isError, `get_game_state returned isError: ${JSON.stringify(gsRes)}`);
 assert.equal(gsRes.content.length, 2, 'a successful result has exactly two text blocks');
 assert.doesNotMatch(gsRes.content[0].text, /\{/, 'the report block is plain text, no JSON');
-assert.deepEqual(gsRes.structuredContent, JSON.parse(gsRes.content.at(-1).text));
+assert.equal(gsRes.structuredContent, undefined,
+  'no structuredContent: Claude Code 2.1.283 shows only structuredContent when present, hiding the report');
+assert.doesNotThrow(() => JSON.parse(gsRes.content.at(-1).text), 'block 2 parses to the data');
 let r = parseResult(gsRes);
 assert.deepEqual(sent.at(-1), { op: 'observe', args: {} });
 

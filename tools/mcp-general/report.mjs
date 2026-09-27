@@ -12,16 +12,31 @@ const WRITE_TOOLS = new Set([
 const join = (obj) => Object.keys(obj).join(', ');
 const joinCounts = (obj) => Object.entries(obj).map(([t, c]) => `${t} x${c}`).join(', ');
 
-function sinceLastLook(changes) {
-  if (!changes) return 'nothing new';
-  if (changes.first_look) return 'first look of this match';
+function destroyedClause(losses) {
+  const units = losses?.units_destroyed ?? 0;
+  const buildings = losses?.buildings_destroyed ?? 0;
+  if (!units && !buildings) return null;
+  const bits = [];
+  if (units) bits.push(`${units} units`);
+  if (buildings) bits.push(`${buildings} buildings`);
+  return `destroyed: ${bits.join(', ')}`;
+}
+
+function sinceLastLook(changes, losses) {
   const parts = [];
-  if (changes.structures_started) parts.push(`started ${join(changes.structures_started)}`);
-  if (changes.structures_completed) parts.push(`finished ${join(changes.structures_completed)}`);
-  if (changes.structures_lost) parts.push(`lost ${join(changes.structures_lost)}`);
-  if (changes.units_gained) parts.push(`units gained: ${joinCounts(changes.units_gained)}`);
-  if (changes.units_lost) parts.push(`units lost: ${joinCounts(changes.units_lost)}`);
-  if (changes.enemy_seen) parts.push(`enemy seen: ${joinCounts(changes.enemy_seen)}`);
+  if (changes) {
+    if (changes.first_look) parts.push('first look of this match');
+    else {
+      if (changes.structures_started) parts.push(`started ${join(changes.structures_started)}`);
+      if (changes.structures_completed) parts.push(`finished ${join(changes.structures_completed)}`);
+      if (changes.structures_lost) parts.push(`lost ${join(changes.structures_lost)}`);
+      if (changes.units_gained) parts.push(`units gained: ${joinCounts(changes.units_gained)}`);
+      if (changes.units_lost) parts.push(`units lost: ${joinCounts(changes.units_lost)}`);
+      if (changes.enemy_seen) parts.push(`enemy seen: ${joinCounts(changes.enemy_seen)}`);
+    }
+  }
+  const destroyed = destroyedClause(losses);
+  if (destroyed) parts.push(destroyed);
   return parts.length ? parts.join('; ') : 'nothing new';
 }
 
@@ -49,7 +64,7 @@ function renderSnapshot(snap) {
   const sign = surplus >= 0 ? '+' : '';
   const lines = [
     `${faction} | cash ${cash} | power ${sign}${surplus} | ${snap.army?.total ?? 0} units | match ${snap.match}`,
-    `Since last look: ${sinceLastLook(snap.changes)}`,
+    `Since last look: ${sinceLastLook(snap.changes, snap.losses_since_last_observe)}`,
   ];
   if (snap.alerts?.length) lines.push(`Alerts: ${snap.alerts.join(', ')}`);
   const threats = threatsNearBase(snap.enemy);

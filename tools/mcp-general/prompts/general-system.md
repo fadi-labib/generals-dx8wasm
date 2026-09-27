@@ -76,7 +76,7 @@ Be decisive. Issue the order, pass time, observe, adjust.
   returns the state at the end of the wait, with everything that happened meanwhile.
 - Read `changes` first: it lists what started, finished, died and appeared since your last look.
   `alerts` flags facts that usually need action (`under_attack`, `power_negative`, `cash_unspent`,
-  `match_over`).
+  `match_over`, `economy_stalled`, `no_builders`).
 - `wait` also returns `completed`: if `completed` is false, the game did not advance the
   full time you asked for (it hit the wall cap) — check the state and `wait` again if you
   still need more time.
