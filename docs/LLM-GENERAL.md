@@ -206,7 +206,10 @@ as the system prompt and say "play a match". The prompt sets up the loop the too
 around:
 
 ```
-get_game_state  →  decide  →  set_build_priorities / set_team_priorities / attack / scout
+get_game_state (start, or after an interrupted wait)
+       │
+       ▼
+     decide  →  set_build_priorities / set_team_priorities / attack / scout
        ▲                                                     │
        └────────────────────── wait(seconds) ◀───────────────┘
 ```
@@ -600,7 +603,7 @@ service.
 | `[BRIDGE] inactive: multiplayer match` and every op times out | You started a LAN/Internet game; the bridge refuses to touch lockstep state | Play a `-file` skirmish |
 | `invalid arguments for <tool>: ...` | The call broke the tool's schema | The message names the field and rule; fix the call |
 | `attack` → `no attack-role teams available` | The AI has not built combat units yet | `wait`, then retry; check `army.by_type` |
-| `unknown region` | Name not in `map.regions` (they are case-sensitive) | Copy one from the latest `get_game_state` |
+| `unknown region` | Name not in `map.regions` (they are case-sensitive) | Use an alias from `map.regions` or a name from `list_regions` |
 | After a restart of the MCP server every call fails until reload | `control.js` never reconnects | Reload the tab (restarts the match) |
 | Two tabs open, wrong one responds | Single-owner channel | Close the other tab, reload the one you want |
 | `[BRIDGE]` lines never appear in the console | `EXTRA` lacks `-control`/`-bridge`, so the server does not forward them | Add the flag |
@@ -649,7 +652,7 @@ snapshot entirely — `active_teams` (from `set_team_priorities`) and `team_queu
 ```
 tools/mcp-general/
   mcp-server.mjs            MCP server; boots serve-game in-process; one op per tools/call
-  tools.mjs                 the eight tool definitions (schemas + bridge op)
+  tools.mjs                 the nine tool definitions (schemas + bridge op)
   validate.mjs              JSON-Schema subset validator the server runs on every call
   control-channel.mjs       Node side of /control (framing from web-mp/ws-frame.mjs)
   nl-translator.mjs         sentence → tool calls via Claude tool-use, same dispatch path

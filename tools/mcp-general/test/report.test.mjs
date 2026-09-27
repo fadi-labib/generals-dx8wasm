@@ -58,6 +58,21 @@ test('wait: completed, cut short, interrupted, cancelled, not started', () => {
     'Wait did not start: game not ready (bridge player not bound).');
 });
 
+test('wait: raw float waited_game_seconds is rounded to one decimal in the report only', () => {
+  const r = renderReport('wait', { accepted: true, completed: true, waited_game_seconds: 20.033333333333335, state: snap() });
+  assert.match(r, /^Waited 20 game s \(completed\)/);
+});
+
+test('list_regions on ready:false points back at list_regions, not get_game_state', () => {
+  assert.equal(renderReport('list_regions', { ready: false, reason: 'bridge player not bound yet', frame: 3 }),
+    'Not ready: bridge player not bound yet. Wait a few seconds and call list_regions again.');
+});
+
+test('renderReport tolerates a null/undefined result instead of throwing', () => {
+  assert.equal(typeof renderReport('get_game_state', null), 'string');
+  assert.equal(typeof renderReport('get_game_state', undefined), 'string');
+});
+
 test('refusals lead with REFUSED and add a retry hint', () => {
   const r1 = renderReport('train_now', { accepted: false, reason: 'cannot train X now: required factories/tech missing' });
   assert.match(r1, /^REFUSED: cannot train X now/);
@@ -72,9 +87,10 @@ test('accepted write replies say what happened and how to confirm', () => {
     'Requested ChinaWarFactory now. Confirm: build_plan entry queued.');
   assert.equal(renderReport('train_now', { accepted: true, effect: 'requested_now', team: 'China Big Base Expanders1' }),
     'Requested team China Big Base Expanders1 now. Confirm: team_queue entry with priority:true.');
-  // NOTE: attack's real reply field is `target` (docs/LLM-GENERAL.md §5), not `target_region`.
-  assert.equal(renderReport('attack', { accepted: true, effect: 'units_ordered', target: 'enemy_start_1', warning: 'target not visible' }),
-    'Attack ordered to enemy_start_1. Warning: target not visible');
+  // NOTE: attack's real reply fields are `target` and `teams_committed` (docs/LLM-GENERAL.md §5),
+  // not `target_region`.
+  assert.equal(renderReport('attack', { accepted: true, effect: 'units_ordered', target: 'enemy_start_1', teams_committed: 4, warning: 'target not visible' }),
+    'Attack ordered to enemy_start_1 (4 teams committed). Warning: target not visible');
   assert.match(renderReport('set_build_priorities', { accepted: true, effect: 'priority_changed', applied_order: ['power_plant', 'war_factory'] }),
     /^Build order set: power_plant, war_factory\./);
 });

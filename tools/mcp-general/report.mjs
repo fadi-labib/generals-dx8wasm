@@ -59,15 +59,21 @@ function renderSnapshot(snap) {
   return lines.join('\n');
 }
 
-function notReady(result) {
-  return `Not ready: ${result.reason}. Wait a few seconds and call get_game_state again.`;
+function notReady(toolName, result) {
+  const retry = toolName === 'list_regions' ? 'list_regions' : 'get_game_state';
+  return `Not ready: ${result.reason}. Wait a few seconds and call ${retry} again.`;
+}
+
+// Report-only rounding; the JSON block still carries the raw float.
+function roundGameSeconds(x) {
+  return Math.round(x * 10) / 10;
 }
 
 function renderWait(result) {
   if (result.cancelled) return 'Wait cancelled.';
   if (result.interrupted) return `Wait interrupted: ${result.reason}. Call get_game_state before acting.`;
   if (!result.accepted) return `Wait did not start: ${result.reason}.`;
-  const headline = `Waited ${result.waited_game_seconds} game s (${result.completed ? 'completed' : 'cut short by the wall cap'})`;
+  const headline = `Waited ${roundGameSeconds(result.waited_game_seconds)} game s (${result.completed ? 'completed' : 'cut short by the wall cap'})`;
   return `${headline}\n${renderSnapshot(result.state)}`;
 }
 
@@ -89,9 +95,9 @@ function renderWrite(toolName, result) {
     case 'train_now':
       return `Requested team ${result.team} now. Confirm: team_queue entry with priority:true.`;
     case 'attack': {
-      // The reply's field is `target` (docs/LLM-GENERAL.md §5), not `target_region`
-      // (that name is only the request arg).
-      let r = `Attack ordered to ${result.target}.`;
+      // The reply's fields are `target` and `teams_committed` (docs/LLM-GENERAL.md §5), not
+      // `target_region` (that name is only the request arg).
+      let r = `Attack ordered to ${result.target} (${result.teams_committed} teams committed).`;
       if (result.warning) r += ` Warning: ${result.warning}`;
       return r;
     }
@@ -103,7 +109,9 @@ function renderWrite(toolName, result) {
 }
 
 export function renderReport(toolName, result) {
-  if (result && result.ready === false) return notReady(result);
+  // A bad/missing reply should still produce a tool result, not a thrown JSON-RPC error.
+  result = result ?? {};
+  if (result.ready === false) return notReady(toolName, result);
   if (toolName === 'wait') return renderWait(result);
   if (toolName === 'get_game_state') return renderSnapshot(result);
   if (toolName === 'list_regions') {

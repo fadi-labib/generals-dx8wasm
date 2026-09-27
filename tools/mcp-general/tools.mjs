@@ -93,10 +93,10 @@ export const TOOLS = [
     op: 'set_team_priorities',
     description:
       'Sets which unit squads (roles mapped to your faction, e.g. crusader_tank = main battle ' +
-      'tank) to train and their relative priority, replacing losses by priority. Use to compose ' +
-      'your army; this is a priority, so the AI acts on it on its own schedule (use train_now ' +
-      'for "now"). Confirm via active_teams in the reply, then team_queue later. Example reply: ' +
-      '"Team priorities set for crusader_tank_team1."',
+      'tank) to train and their priority, replacing losses by priority. Use to compose your ' +
+      'army; this is a priority, so the AI acts on it on its own schedule (use train_now for ' +
+      '"now"). Confirm via active_teams in the reply, then team_queue later. Example reply: ' +
+      '"Team priorities set for China Big Base Expanders1."',
     inputSchema: {
       type: 'object',
       properties: {
@@ -128,7 +128,8 @@ export const TOOLS = [
       'Orders idle attack-role teams to attack-move to a target region; the executor handles ' +
       'pathing and engagement. Use once you have a force ready to commit, including into fog ' +
       'you have not scouted (fog never blocks the order, but the reply carries a warning). ' +
-      'Confirm via teams_committed in the reply. Example reply: "Attack ordered to enemy_start_1."',
+      'Confirm via teams_committed in the reply. Example reply: "Attack ordered to enemy_start_1 ' +
+      '(4 teams committed)."',
     inputSchema: {
       type: 'object',
       properties: {
@@ -145,7 +146,7 @@ export const TOOLS = [
     description:
       "Sends one cheap unit to reveal a region you can't currently see, costing that unit and " +
       'some time. Use before committing to an attack on unseen ground. Confirm via enemy in the ' +
-      'next get_game_state. Example reply: "Scout sent to Waypoint 12."',
+      'next snapshot. Example reply: "Scout sent to Waypoint 12."',
     inputSchema: {
       type: 'object',
       properties: { region: { type: 'string' } },
@@ -160,7 +161,7 @@ export const TOOLS = [
     description:
       'Tells builders to start one structure now, ahead of the build plan. Use when something ' +
       'specific is urgent (power negative, need a war factory). Confirm via build_plan in the ' +
-      'next get_game_state (queued turns true, then built/under_construction); requested is not ' +
+      'next snapshot (queued turns true, then built/under_construction); requested is not ' +
       'yet built. Example reply: "Requested ChinaWarFactory now. Confirm: build_plan entry queued."',
     inputSchema: { type: 'object', properties: { structure: { type: 'string', enum: STRUCTURES } }, required: ['structure'], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
@@ -171,7 +172,7 @@ export const TOOLS = [
     description:
       'Trains one squad of this unit role now, ahead of team priorities. Use when you need ' +
       'reinforcements immediately rather than on the AI\'s own schedule. Confirm via team_queue ' +
-      'in the next get_game_state (entry with priority:true); requested is not yet built. ' +
+      'in the next snapshot (entry with priority:true); requested is not yet built. ' +
       'Example reply: "Requested team China Big Base Expanders1 now. Confirm: team_queue entry ' +
       'with priority:true."',
     inputSchema: { type: 'object', properties: { unit: { type: 'string', enum: UNITS } }, required: ['unit'], additionalProperties: false },

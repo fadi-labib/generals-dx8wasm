@@ -271,7 +271,7 @@ the Step 4 prompt again.
 | **Reloading the tab restarts the match** | The engine restarts from scratch. The model sees a new `match_id` and, if a `wait` was running, an `interrupted` result. | Avoid reloading mid-match. If you must, tell the model a new match started; it should re-read the state. |
 | **No reconnect after an MCP server restart** | If Claude Code restarts the server, the open tab does not reconnect by itself. Every call fails. | Reload the tab (this restarts the match). |
 | **No authentication on `/control`** | Any program on your machine could send orders to the game. The server listens on `127.0.0.1` only. | Do not set `HOST=0.0.0.0`. |
-| **`attack` commits every idle combat team** | No "send half". `commit` is accepted but ignored. | Expect all-in waves. Judge the model on timing and target, not group size. |
+| **`attack` commits every idle combat team** | No "send half". The `commit` argument was removed; a call that still passes it is rejected with `invalid arguments`. | Expect all-in waves. Judge the model on timing and target, not group size. |
 | **`scout` picks the first mobile unit**, not the cheapest | It may send a tank or a dozer to scout. | Note it if it happens; it is a known gap. |
 | **`enemy_start_N` may point at an empty or allied start** | On maps with more start positions than players, some names lead nowhere useful. | Alpine Assault with two players is fine. On other maps, watch where attacks go. |
 | **`under_attack` also reacts to allied or self damage** | Friendly fire or a unit hurting itself can light it up for a moment. | Trust `threats_near_me` for what is really at the base. |
