@@ -399,3 +399,48 @@ per-call logs are in `.superpowers/sdd/2026-09-26-llm-general-tool-results/task-
 The size drop comes from the earlier tasks in this plan (slim snapshot, named regions only,
 unfinished `build_plan` only, dropped `army.teams`) landing before this task measured them; Task 5
 itself only removes the extra `get_game_state` call per cycle and adds the measurement.
+
+## Model-driven matches, headless (2026-09-28)
+
+Two full, unattended matches: a headless `claude -p --model sonnet` session with only the nine
+`generals` tools pre-allowed and the shipped system prompt (`tools/mcp-general/prompts/general-system.md`)
+as its whole brief, no human at the keyboard. Both launched the engine with `-bridge -aidifficulty
+medium -slowmofps 30`, map Alpine Assault, China (bridge) vs. America (skirmish AI, Medium).
+
+**Run 1** — ~15 game-minutes, 51 turns, $0.96. China was winning decisively (66 enemy units / 9
+enemy buildings destroyed vs. 30 units lost, 0 buildings lost; a third full-army attack wave
+in flight) when the game stopped answering: every `get_game_state`/`wait` from ~10 minutes in came
+back `control channel: reply timeout`, consistently, not a one-off blip. The browser tab was still
+alive (main thread responsive, JS heap ~2.1 GB, no console error), so this was not a crashed tab;
+cause unknown, possibly the win path ending the engine loop before America's command center was
+confirmed destroyed. `match` never reported `won` before contact was lost — the model correctly
+inferred an imminent win from the trend but could not confirm it.
+
+**Run 2** — 21.6 min wall clock, ~32 game-minutes (frame 38266), 72 turns, $1.63. China lost after
+losing all dozers and supply trucks in one wave (economy collapsed to 0 income with no way to
+rebuild); the enemy then finished the base with a Daisy Cutter strike and a paratrooper assault.
+`match` flipped to `"lost"` and the model stopped by itself on seeing it — the first live proof
+that the `lost` terminal state is actually observed and acted on (`won` still is not). A GAME OVER
+screen was captured (`match/run2/shots/`).
+
+**The model's own feedback, verbatim from its final turn (this commit's fixes in brackets):**
+- Run 1: *"No distinct error signal differentiates 'still loading' from 'connection permanently
+  lost' — both surface as the same `reply timeout`, so I had to guess when to stop retrying."*
+  [Finding 2 — the timeout error now explains loading/ended/stalled and gives a concrete retry
+  rule.]
+- Run 1: *"Nothing in the earlier reports flagged the enemy command center's destruction
+  explicitly; I inferred it only from it disappearing from `structures_seen`... easy to miss."*
+  [Finding 4 — the report now surfaces `losses_since_last_observe`'s destroyed counts directly.]
+- Run 2: *"Losing all dozers and supply trucks silently stalled the entire economy (income → 0)
+  with no explicit alert like `power_negative` — an `economy_stalled` or `no_dozers` alert would
+  have been useful to react faster."* [Finding 3 — `economy_stalled` and `no_builders` alerts,
+  named almost exactly as the model asked for them.]
+- Run 2: *"Once cash/income hit 0, there was no tool to inspect *why*... a clearer root-cause hint
+  in `alerts` would help correct course sooner."* [Finding 3, same fix.]
+- Run 2 also flagged two items left open (out of scope for this commit): an unexplained windfall
+  of 24 `ChinaArtilleryCannon` units with no order or reason shown in the snapshot, and uncertainty
+  about whether `attack(my_base)` recalls units already in transit toward a prior `attack` order.
+
+**Not addressed by this commit** (tracked in `docs/OPEN-ITEMS.md` §LG): run 1's mid-match stop
+itself (why the game stops answering after an apparent win), the unexplained artillery windfall,
+and `attack`'s recall semantics on units already in transit.

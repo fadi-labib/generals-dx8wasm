@@ -928,7 +928,16 @@ Task 4). Also still open, out of scope for the followup plan: `enemy_start_N` al
 validated against an empty or allied start position (a start with no enemy command center, or one
 allied with the bridge player, still gets an `enemy_start_N` alias); and `match` going
 `won`/`lost` (rather than `ongoing`) is proven only by a live, played-to-completion match — no
-automated test has observed either terminal state.
+automated test has observed either terminal state. **Update (2026-09-28, two headless
+model-driven matches, `superpowers/RESULTS-llm-general.md` "Model-driven matches, headless
+(2026-09-28)"):** `won`/`lost` proven live — **partly closed**: `lost` is now observed and
+proven to make the model stop on its own (run 2); `won` is still not observed (run 1's game
+stopped answering while apparently winning, before `match` ever flipped). Still open: **run 1's
+mid-match stop** — every `get_game_state`/`wait` came back `control channel: reply timeout` from
+~10 minutes in, consistently, with the tab still alive (heap ~2.1 GB, no console error); likely a
+China win in progress (66 enemy units / 9 buildings destroyed, 0 buildings lost) but `won` was
+never observed, so the cause (possibly the win path ending the engine loop) and whether the match
+actually finished are unknown.
 - ~~`build_plan[].built` / `structures` count scaffolds.~~ **Closed** for `build_plan`:
   `build_plan[].under_construction` (from `OBJECT_STATUS_UNDER_CONSTRUCTION` on the entry's live
   object, or a GLA rebuild hole) tells a scaffold from a finished structure. `structures` still
