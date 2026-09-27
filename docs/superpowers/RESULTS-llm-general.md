@@ -407,21 +407,27 @@ Two full, unattended matches: a headless `claude -p --model sonnet` session with
 as its whole brief, no human at the keyboard. Both launched the engine with `-bridge -aidifficulty
 medium -slowmofps 30`, map Alpine Assault, China (bridge) vs. America (skirmish AI, Medium).
 
-**Run 1** — ~15 game-minutes, 51 turns, $0.96. China was winning decisively (66 enemy units / 9
-enemy buildings destroyed vs. 30 units lost, 0 buildings lost; a third full-army attack wave
-in flight) when the game stopped answering: every `get_game_state`/`wait` from ~10 minutes in came
-back `control channel: reply timeout`, consistently, not a one-off blip. The browser tab was still
-alive (main thread responsive, JS heap ~2.1 GB, no console error), so this was not a crashed tab;
-cause unknown, possibly the win path ending the engine loop before America's command center was
-confirmed destroyed. `match` never reported `won` before contact was lost — the model correctly
-inferred an imminent win from the trend but could not confirm it.
+**Run 1** — 51 turns, $0.96, ~9 wall-minutes before the first timeout (session ran ~15 min total,
+mostly retries after that). Game time: frame 14,926, the last snapshot the model actually saw,
+is **~8.3 game-minutes** at `-slowmofps 30` (real time, so game seconds = frame/30) — not the
+"~15 game-minutes" the model's own final summary claimed, which was its own unbacked guess, not a
+frame count. China was winning decisively at that last snapshot (66 enemy units / 9 enemy buildings
+destroyed vs. 30 units lost, 0 buildings lost; a third full-army attack wave in flight) when the
+game stopped answering: every `get_game_state`/`wait` from ~9 wall-minutes in came back
+`control channel: reply timeout`, consistently, not a one-off blip. The browser tab was still alive
+(main thread responsive, JS heap ~2.1 GB, no console error), so this was not a crashed tab; cause
+unknown, possibly the win path ending the engine loop before America's command center was confirmed
+destroyed. `match` never reported `won` before contact was lost — the model correctly inferred an
+imminent win from the trend but could not confirm it.
 
-**Run 2** — 21.6 min wall clock, ~32 game-minutes (frame 38266), 72 turns, $1.63. China lost after
-losing all dozers and supply trucks in one wave (economy collapsed to 0 income with no way to
-rebuild); the enemy then finished the base with a Daisy Cutter strike and a paratrooper assault.
-`match` flipped to `"lost"` and the model stopped by itself on seeing it — the first live proof
-that the `lost` terminal state is actually observed and acted on (`won` still is not). A GAME OVER
-screen was captured (`match/run2/shots/`).
+**Run 2** — 21.6 min wall clock, 72 turns, $1.63. Game time: frame 38,266 at `-slowmofps 30` is
+**~21.3 game-minutes**, matching the wall clock almost exactly (the model's own final summary said
+"~32-33 game-minutes", which was its own miscalculation, not this figure). China lost after losing
+all dozers and supply trucks in one wave (economy collapsed to 0 income with no way to rebuild);
+the enemy then finished the base with a Daisy Cutter strike and a paratrooper assault. `match`
+flipped to `"lost"` and the model stopped by itself on seeing it — the first live proof that the
+`lost` terminal state is actually observed and acted on (`won` still is not). A GAME OVER screen
+was captured (`match/run2/shots/`).
 
 **The model's own feedback, verbatim from its final turn (this commit's fixes in brackets):**
 - Run 1: *"No distinct error signal differentiates 'still loading' from 'connection permanently
