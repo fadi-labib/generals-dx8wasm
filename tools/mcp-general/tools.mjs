@@ -46,10 +46,10 @@ export const TOOLS = [
     op: 'observe',
     description:
       'Returns a fog-limited snapshot: economy, structures, army, production, build_plan, ' +
-      'team_queue, changes since your last look, alerts, and only scouted enemy units/structures. ' +
-      'Call this at the start of every decision cycle. Confirm any earlier order by reading the ' +
-      'relevant field back here. Example reply: "China | cash 4200 | power +20 | 12 units | ' +
-      'match ongoing\nSince last look: nothing new"',
+      'team_queue, changes since your last look, alerts, and scouted enemies only. ' +
+      'Call at the start of the match and after an interrupted wait; wait returns state ' +
+      'otherwise. Confirm orders by reading the field back. Example reply: "China | cash 4200 | ' +
+      'power +20 | 12 units | match ongoing\nSince last look: nothing new"',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   },
