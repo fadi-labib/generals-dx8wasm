@@ -22,16 +22,17 @@ Command & Conquer: Generals Zero Hour skirmish against the built-in AI.
 | File | Role |
 |------|------|
 | `mcp-server.mjs` | The MCP server. Run over stdio; boots the game server in-process and forwards each `tools/call` to the game. Exits with its client (stdin close, SIGTERM, SIGINT) so it never orphans the port. |
-| `tools.mjs` | The eight tool definitions (names, descriptions, JSON Schemas, bridge op). Single source of truth. |
+| `tools.mjs` | The nine tool definitions (names, descriptions, JSON Schemas, bridge op). Single source of truth. |
 | `control-channel.mjs` | Node side of the `/control` WebSocket (Phase 2). `mcp-server` calls its `send()`. |
 | `prompts/general-system.md` | System prompt for the playing model. |
 | `test/*.test.mjs` | Conformance + forwarding + E2E tests. |
 
-## The eight tools
+## The nine tools
 
 | Tool | Bridge op | Purpose |
 |------|-----------|---------|
-| `get_game_state` | `observe` | Fog-limited snapshot (economy, structures, army, combat state, production, build_plan, team_queue, scouted enemy). `{"ready":false,...}` until the bridge binds. |
+| `get_game_state` | `observe` | Fog-limited, decision-oriented snapshot (economy, structures, army, combat state, production, build_plan (unfinished only) + build_plan_done, team_queue, scouted enemy, `changes`, `alerts`). `{"ready":false,...}` until the bridge binds. `map.regions` carries only the semantic aliases (`my_base`/`enemy_start_N`). |
+| `list_regions` | — (one `observe` server-side) | The full raw waypoint/trigger name list, for when a semantic alias is not enough. |
 | `set_build_priorities` | `set_build_list` | Ordered list of structures to build (`effect:"priority_changed"`). |
 | `set_team_priorities` | `set_team_priorities` | Unit squads to train + priority (`effect:"priority_changed"`). |
 | `attack` | `attack` | Attack-move offensive teams to a region (warns, never blocks, on fog; `effect:"units_ordered"`). |

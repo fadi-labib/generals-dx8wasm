@@ -201,14 +201,25 @@ see `[BRIDGE] bridge opt-in enabled (-bridge): …` and `[BRIDGE] logic slow-mo 
 Read ~/projects/personal/generals-dx8wasm/.worktrees/llm-general-v2/tools/mcp-general/prompts/general-system.md
 and follow it as your instructions for this session. You are commanding the China army in a live
 Command & Conquer: Generals Zero Hour skirmish through the "generals" MCP tools, against a human
-player (USA). Play the match to the end: loop get_game_state, decide, issue orders, then wait, and
-keep going without asking me for permission between moves. Every few cycles, tell me in one or two
-lines what you see and what you are doing. Stop when the match field is no longer "ongoing".
+player (USA). Play the match to the end: call get_game_state once to start, then loop reading the
+report, issuing orders, and waiting (wait returns the new state, so you do not need to call
+get_game_state again unless a wait comes back interrupted), and keep going without asking me for
+permission between moves. Every few cycles, tell me in one or two lines what you see and what you
+are doing. Stop when the match field is no longer "ongoing".
 ```
 
-**Step 5. Allow the tools.** Claude Code asks permission the first time the model uses each
-`generals` tool. Choose the option that allows it for the rest of the session, or the match stalls
-on every call. There are eight tools, so expect up to eight prompts in the first minutes.
+**Step 5. Allow the tools.** Claude Code asks permission the first time the model uses a
+`generals` tool. Rather than clicking through nine prompts, pre-allow the whole server once, before
+starting the session, by adding this to `~/.claude/settings.json` (all projects) or
+`.claude/settings.json` in the directory you start Claude Code from:
+
+```json
+{ "permissions": { "allow": ["mcp__generals"] } }
+```
+
+or pass it on the command line: `claude --allowedTools mcp__generals`. If you would rather approve
+each tool as it comes up, choose the option that allows it for the rest of the session at each
+prompt — there are nine tools, so expect up to nine prompts in the first minutes.
 
 **Step 6. Play.** You control USA with mouse and keyboard as in a normal skirmish. The model's
 China base builds, trains and attacks. See [section 6](#6-what-to-expect-while-it-plays) for what
@@ -266,7 +277,7 @@ the Step 4 prompt again.
 | **`under_attack` also reacts to allied or self damage** | Friendly fire or a unit hurting itself can light it up for a moment. | Trust `threats_near_me` for what is really at the base. |
 | **`attackers_this_match` is history, not now** | It lists everyone who ever attacked China this match. | For what is happening now, use `under_attack` and `threats_near_me`. |
 | **`build_plan` `built` means started, not finished** | `built:true` appears as soon as the scaffold exists; `under_construction:true` says it is still building. `queued` never clears once set. | Do not count a scaffold as usable. A refusal "already built or queued" for a destroyed building means it is still a priority; wait. |
-| **`army.teams` is always empty** | A placeholder in the snapshot. | Use `army.by_type` and `team_queue`. |
+| **Raw waypoint names are not in the snapshot** | `map.regions` only lists `my_base` and `enemy_start_N`. | The model calls `list_regions` if it needs a raw name. |
 | **Model's AI defaults to Easy** | Without `-aidifficulty`, China's own AI is Easy, which also sets its economy handicap. | Keep `-aidifficulty medium` (as registered above) or use `hard`. |
 | **`won`/`lost` has never been seen live** | Automated tests only ever reached "ongoing"; this match is the first proof. | Record whether `match` flipped when the game ended ([section 10](#10-the-pre-merge-validation-match)). |
 | **`-bridge` has no spectator view** | You watch the USA AI's raw view. | Use `-control` to see a real match. |
@@ -392,11 +403,12 @@ claude mcp add generals -s user -e PORT=8100 -e 'MAP=Maps\Alpine Assault.map' \
 
 ## 11. Reference: tools and signals
 
-**The eight tools**, all the model sees:
+**The nine tools**, all the model sees:
 
 | Tool | What it does | How to confirm it worked |
 |---|---|---|
-| `get_game_state` | The fog-limited snapshot: economy, base, army, combat state, production, build plan, team queue, scouted enemies | — |
+| `get_game_state` | The fog-limited snapshot: economy, base, army, combat state, production, build plan, team queue, scouted enemies, `changes`, `alerts` | — |
+| `list_regions` | The full raw waypoint/trigger name list (not in the snapshot) | — |
 | `set_build_priorities` | Reorders the structures China builds next | `applied_order` in the reply; `structures` 20–30 game seconds later |
 | `set_team_priorities` | Which unit roles China trains, by priority | `active_teams` in the reply; `production` later |
 | `build_now` | One structure now, ahead of the plan | `build_plan` entry `queued:true` |
@@ -410,6 +422,8 @@ claude mcp add generals -s user -e PORT=8100 -e 'MAP=Maps\Alpine Assault.map' \
 | Field | Meaning |
 |---|---|
 | `ready` | `false` until the bridge has found China's player. |
+| `changes` | What started, finished, died and appeared since your last look — read this first. |
+| `alerts` | Facts that usually need action: `under_attack`, `power_negative`, `cash_unspent`, `match_over`. |
 | `match_id` | Changes when a new match starts (a restart or a tab reload). |
 | `match` | `ongoing`, `won` or `lost`. |
 | `self.under_attack`, `last_attacked_seconds_ago` | Whether China was hit recently, and how long ago. |
@@ -417,9 +431,9 @@ claude mcp add generals -s user -e PORT=8100 -e 'MAP=Maps\Alpine Assault.map' \
 | `enemy.players[*].threats_near_me` | Visible enemy units near China's base now. |
 | `losses`, `losses_since_last_observe` | Cumulative and since-last-look counts of units and buildings lost, destroyed and built. |
 | `production` | What China's factories are building right now. |
-| `build_plan[]` | China's build list: `built` (construction started), `under_construction`, `queued` (requested as a priority). |
+| `build_plan[]` | Only unfinished entries: `built` (construction started), `under_construction`, `queued` (requested as a priority). `build_plan_done` counts the finished ones dropped from the list. |
 | `team_queue[]` | China's AI team build queue; `priority:true` means requested by `train_now` or a map script. |
-| `map.regions` | Valid names for `attack`/`scout`; `my_base` and `enemy_start_N` come first. |
+| `map.regions` | Only the semantic aliases: `my_base` and `enemy_start_N`. Raw waypoint names are not in the snapshot — call `list_regions` if you need one. |
 
 ---
 

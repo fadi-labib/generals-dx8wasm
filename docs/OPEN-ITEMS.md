@@ -874,7 +874,11 @@ suite (`superpowers/RESULTS-llm-general.md` "v2 verification"). Closed by that p
   **Closed** for `under_attack`/`last_attacked_seconds_ago`/`attackers_this_match` (renamed from
   `attacked_by` and filtered to enemies only — the followup plan's Task 4), `threats_near_me`,
   `production`, `losses`/`losses_since_last_observe` and `match` (`ongoing`/`won`/`lost`, from
-  `VictoryConditions`). `speed` and `army.teams` remain placeholders.
+  `VictoryConditions`). `speed` remained a placeholder until `-slowmofps` (below).
+- ~~**`army.teams`** remains a fixed placeholder (`[]`) in the snapshot.~~ **Closed**
+  (`2026-09-26-llm-general-tool-results`): it was never a real per-team roster, so it was dropped
+  from the snapshot entirely rather than backfilled; `active_teams` (from `set_team_priorities`)
+  and `team_queue` (from `train_now`) are the real read-backs for army composition.
 - ~~`set_build_priorities`/`set_team_priorities` only nudge; no "do this now" path.~~ **Closed**:
   `build_now`/`train_now` request one thing immediately; every write reply now carries an
   `effect` (`priority_changed`/`units_ordered`/`requested_now`) so the caller can tell a nudge

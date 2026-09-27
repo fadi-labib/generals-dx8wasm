@@ -596,7 +596,7 @@ service.
 | Every tool call: `control channel: no browser connected` | No tab open at the printed URL, or the tab was opened before the server started | Open/reload `http://127.0.0.1:PORT/` |
 | Every tool call: `reply timeout` | The tab is connected but the match is not up yet (still loading), or you started a game from the menu without `-file` and the bridge has nothing to bind to | Wait for `[BRIDGE] bound bridge player` on stderr; use `MAP=` |
 | `get_game_state` returns `{"ready":false,...}` | Called before the bridge binds a player | `wait` and look again; the model should treat `ready:false` as "not started yet", not an error |
-| `set_team_priorities` → `no requested units matched any team` | The AI has no production team yet containing that role (early game), or you asked for `raptor_jet` as GLA | `wait`, then retry; check the role table in [§5](#5-the-eight-tools) |
+| `set_team_priorities` → `no requested units matched any team` | The AI has no production team yet containing that role (early game), or you asked for `raptor_jet` as GLA | `wait`, then retry; check the role table in [§5](#5-the-nine-tools) |
 | `[BRIDGE] inactive: multiplayer match` and every op times out | You started a LAN/Internet game; the bridge refuses to touch lockstep state | Play a `-file` skirmish |
 | `invalid arguments for <tool>: ...` | The call broke the tool's schema | The message names the field and rule; fix the call |
 | `attack` → `no attack-role teams available` | The AI has not built combat units yet | `wait`, then retry; check `army.by_type` |
@@ -616,7 +616,10 @@ Tracked in [`OPEN-ITEMS.md` §LG](OPEN-ITEMS.md); summarised:
 are real, not placeholders; regions gained the `my_base`/`enemy_start_N` semantic aliases;
 `build_now`/`train_now` give a direct "do this now" path beside the priority nudge; `wait` counts
 game time (not wall time) and returns the final snapshot; `-slowmofps` makes the slow-mo rate
-configurable; the MCP server now exits with its client instead of orphaning the port.
+configurable; the MCP server now exits with its client instead of orphaning the port; the fixed
+`army.teams` placeholder (`[]`) was never a real per-team roster, so it was dropped from the
+snapshot entirely — `active_teams` (from `set_team_priorities`) and `team_queue` (from
+`train_now`) are the real read-backs for army composition.
 
 **Still open:**
 
@@ -625,10 +628,9 @@ configurable; the MCP server now exits with its client instead of orphaning the 
 - **`-bridge` records China for the session**; a later menu-started match without a China AI will
   not bind.
 - **Bridge AI Easy vs opponent Medium** by default.
-- **`army.teams`** remains a fixed placeholder (`[]`) in the snapshot. `speed` reflects the real
-  `-slowmofps` rate now ([§5](#5-the-eight-tools)).
+- **`speed`** reflects the real `-slowmofps` rate now ([§5](#5-the-nine-tools)).
 - **Regions below the semantic aliases are raw waypoint names.** Unit and structure names are
-  roles resolved per faction ([§5](#5-the-eight-tools)); the mapping is keyword-based, so a mod
+  roles resolved per faction ([§5](#5-the-nine-tools)); the mapping is keyword-based, so a mod
   with renamed templates falls back to substring matching.
 - **No in-browser chat UI**; the translator is a library.
 - **A human cannot be the bridge player**: the knobs are `AISkirmishPlayer`'s. `-control` lets the

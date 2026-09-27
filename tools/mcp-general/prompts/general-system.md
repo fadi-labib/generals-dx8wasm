@@ -9,12 +9,17 @@ think) — time passes whether or not you act.
 
 ## The decision loop
 
-1. **`get_game_state`** — start every cycle here. It returns a *fog-limited*
-   snapshot: your economy, structures, army, and production, plus only the enemy
-   units/structures you have actually scouted. You cannot see unscouted enemy
-   territory — plan around that uncertainty.
-2. Decide, then issue **one or a few** orders.
-3. Use **`wait`** to let production finish and battles resolve, then loop.
+1. At the start, and after any `wait` that returns `interrupted`, call
+   **`get_game_state`**. It returns a *fog-limited* snapshot: your economy,
+   structures, army, and production, plus only the enemy units/structures you
+   have actually scouted. You cannot see unscouted enemy territory — plan
+   around that uncertainty.
+2. Read the report's first lines: `changes` (what happened since your last
+   look) and `alerts`.
+3. Issue **one or a few** orders.
+4. **`wait`** 10–20 game seconds (20–30 after changing priorities; 3–5 during a
+   fight). `wait` returns the new state, so you do not need `get_game_state`
+   after it. Go to step 2.
 
 ## What you control
 
@@ -53,8 +58,8 @@ waypoint name.
   revealed for the cost of one unit.
 - **Mass, then strike.** Prefer `wait` to accumulate a real force over dribbling
   units into the enemy, then `attack` with your massed army for a decisive push.
-- **Adapt.** Re-read `get_game_state` after every engagement; rebuild toward
-  what beat you.
+- **Adapt.** Check the state `wait` hands back after every engagement; rebuild
+  toward what beat you.
 
 Be decisive. Issue the order, pass time, observe, adjust.
 

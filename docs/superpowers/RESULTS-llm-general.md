@@ -382,3 +382,20 @@ game start-to-finish) has not been run. Per the plan's own ruling, that requires
 keyboard and is left for the handoff after this task: play one match with `claude mcp add
 generals` per `docs/PLAY-WITH-AN-LLM.md` and record who won, whether `match` flipped, and
 whether `under_attack` / `threats_near_me` / `build_plan` matched what was on screen.
+
+### Tool result size (2026-09-27, `2026-09-26-llm-general-tool-results` Task 5, repo b80bfad)
+
+`e2e.scripted.test.mjs` now logs `bytes <tool> text=<report bytes> data=<JSON bytes>` to stderr
+after every tool call and prints the largest `get_game_state` sizes at the end. Both scripted E2E
+runs (`node tools/mcp-general/test/e2e.scripted.test.mjs` and `EXTRA=-bridge …`) passed; full
+per-call logs are in `.superpowers/sdd/2026-09-26-llm-general-tool-results/task-5-report.md`.
+
+| | Before (`verification-2.log`, repo e82c3cf) | After (repo b80bfad) |
+|---|---|---|
+| Largest `get_game_state` data (JSON block) bytes | 6,495 | 2,615 (`-bridge` run) |
+| Largest `get_game_state` report (text block) bytes | — (no report block existed) | 215 (`-bridge` run) |
+| MCP calls per decision cycle | 2 (`get_game_state` + `wait`) | 1 (`wait`; `get_game_state` only at the start and after an `interrupted` wait) |
+
+The size drop comes from the earlier tasks in this plan (slim snapshot, named regions only,
+unfinished `build_plan` only, dropped `army.teams`) landing before this task measured them; Task 5
+itself only removes the extra `get_game_state` call per cycle and adds the measurement.

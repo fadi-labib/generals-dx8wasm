@@ -97,6 +97,10 @@ async function cdpConnect() {
   await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` }, sessionId);
 }
 
+// Task 5 measurement: largest get_game_state data size and report size seen this run.
+let maxGameStateDataBytes = 0;
+let maxGameStateReportBytes = 0;
+
 // Call a tool, retrying until the bridge answers (early calls can reject/timeout
 // before the match is fully in-game). Returns the parsed JSON tool result.
 async function tool(name, args, deadlineMs = STEP_MS) {
@@ -105,7 +109,17 @@ async function tool(name, args, deadlineMs = STEP_MS) {
   while (Date.now() < end) {
     const res = await client.callTool({ name, arguments: args });
     if (res.isError) { lastErr = res.content?.[0]?.text; await sleep(2000); continue; }
-    try { return parseResult(res); } catch (e) { lastErr = e.message; await sleep(1000); }
+    try {
+      const parsed = parseResult(res);
+      const textBytes = res.content?.[0]?.text?.length ?? 0;
+      const dataBytes = res.content?.[1]?.text?.length ?? 0;
+      console.error(`bytes ${name} text=${textBytes} data=${dataBytes}`);
+      if (name === 'get_game_state') {
+        maxGameStateDataBytes = Math.max(maxGameStateDataBytes, dataBytes);
+        maxGameStateReportBytes = Math.max(maxGameStateReportBytes, textBytes);
+      }
+      return parsed;
+    } catch (e) { lastErr = e.message; await sleep(1000); }
   }
   throw new Error(`tool ${name} never succeeded within ${deadlineMs}ms (last: ${lastErr}). ` +
     `console tail:\n${consoleLines.slice(-12).join('\n')}`);
@@ -172,6 +186,8 @@ try {
   console.log('ok — scripted general drove the full MCP -> control -> game loop');
   for (const l of callLog) console.log('  ' + l);
   console.log(`  accepted write ops: ${acceptedWrites}`);
+  console.log(`  largest get_game_state data bytes: ${maxGameStateDataBytes}`);
+  console.log(`  largest get_game_state report bytes: ${maxGameStateReportBytes}`);
 } catch (e) {
   failure = e;
 } finally {
