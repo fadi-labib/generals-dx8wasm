@@ -128,8 +128,8 @@ export const TOOLS = [
       'Orders idle attack-role teams to attack-move to a target region; the executor handles ' +
       'pathing and engagement. Use once you have a force ready to commit, including into fog ' +
       'you have not scouted (fog never blocks the order, but the reply carries a warning). ' +
-      'Confirm via teams_committed in the reply. Example reply: "Attack ordered to enemy_start_1 ' +
-      '(4 teams committed)."',
+      'Confirm via teams_committed (it counts units, not teams). Example reply: "Attack ordered ' +
+      'to enemy_start_1 (4 units committed)."',
     inputSchema: {
       type: 'object',
       properties: {

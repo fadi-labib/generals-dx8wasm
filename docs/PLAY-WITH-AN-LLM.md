@@ -413,7 +413,7 @@ claude mcp add generals -s user -e PORT=8100 -e 'MAP=Maps\Alpine Assault.map' \
 | `set_team_priorities` | Which unit roles China trains, by priority | `active_teams` in the reply; `production` later |
 | `build_now` | One structure now, ahead of the plan | `build_plan` entry `queued:true` |
 | `train_now` | One squad of a role now | `team_queue` entry for the named team with `priority:true` |
-| `attack` | Send all idle combat teams to a region | Units move; `warning` if the target is in fog |
+| `attack` | Send all idle combat teams to a region | Units move; `teams_committed` in the reply counts units, not teams (despite the name); `warning` if the target is in fog |
 | `scout` | Send one unit to reveal a region | New entries under `enemy` next turn |
 | `wait` | Let 1–30 game seconds pass and return the state at the end | `completed`; `interrupted` if the match reset |
 

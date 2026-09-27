@@ -88,9 +88,10 @@ test('accepted write replies say what happened and how to confirm', () => {
   assert.equal(renderReport('train_now', { accepted: true, effect: 'requested_now', team: 'China Big Base Expanders1' }),
     'Requested team China Big Base Expanders1 now. Confirm: team_queue entry with priority:true.');
   // NOTE: attack's real reply fields are `target` and `teams_committed` (docs/LLM-GENERAL.md §5),
-  // not `target_region`.
+  // not `target_region`. `teams_committed` is incremented once per unit ordered
+  // (ControlBridge.cpp:1303-1309,1324), so the report says "units".
   assert.equal(renderReport('attack', { accepted: true, effect: 'units_ordered', target: 'enemy_start_1', teams_committed: 4, warning: 'target not visible' }),
-    'Attack ordered to enemy_start_1 (4 teams committed). Warning: target not visible');
+    'Attack ordered to enemy_start_1 (4 units committed). Warning: target not visible');
   assert.match(renderReport('set_build_priorities', { accepted: true, effect: 'priority_changed', applied_order: ['power_plant', 'war_factory'] }),
     /^Build order set: power_plant, war_factory\./);
 });

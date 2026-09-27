@@ -96,8 +96,10 @@ function renderWrite(toolName, result) {
       return `Requested team ${result.team} now. Confirm: team_queue entry with priority:true.`;
     case 'attack': {
       // The reply's fields are `target` and `teams_committed` (docs/LLM-GENERAL.md §5), not
-      // `target_region` (that name is only the request arg).
-      let r = `Attack ordered to ${result.target} (${result.teams_committed} teams committed).`;
+      // `target_region` (that name is only the request arg). Despite its name, `teams_committed`
+      // is incremented once per unit ordered (ControlBridge.cpp:1303-1309,1324), so the report
+      // says "units", not "teams".
+      let r = `Attack ordered to ${result.target} (${result.teams_committed} units committed).`;
       if (result.warning) r += ` Warning: ${result.warning}`;
       return r;
     }
