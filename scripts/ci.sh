@@ -148,6 +148,25 @@ node web-mp/broker-test.mjs
 kill "$broker_pid" 2>/dev/null || true
 trap - EXIT
 
+echo "== MCP server unit suite (tools/mcp-general, no browser, no engine) =="
+# The LLM General's MCP server (tools/mcp-general) had a full engine-free unit suite -- mock control
+# channels over an in-memory MCP transport -- that no CI path ran, so a regression in the loss
+# accounting, the report renderer or the snapshot diff could go green here. The *.wire.* and e2e.*
+# tests boot the real game in headless Chrome with a GPU and a built engine, so they are excluded
+# BY NAME rather than by some other property: a new wire test is kept out automatically.
+# node_modules is gitignored; install from the lockfile when it is missing (a fresh clone, the
+# hosted runner), never touching an existing local install.
+if [ ! -d tools/mcp-general/node_modules ]; then
+  npm ci --prefix tools/mcp-general --no-audit --no-fund
+fi
+mcp_tests=$(cd tools/mcp-general && ls test/*.test.mjs | grep -v -e wire -e e2e)
+if (cd tools/mcp-general && node --test $mcp_tests); then
+  echo "  PASS: MCP unit suite ($(echo "$mcp_tests" | wc -l) files)"
+else
+  echo "  FAIL: MCP unit suite -- run: (cd tools/mcp-general && node --test \$(ls test/*.test.mjs | grep -v -e wire -e e2e))"
+  exit 1
+fi
+
 if [ "${CI_HEAVY:-0}" != "1" ]; then
   echo "ALL GREEN (fast checks; set CI_HEAVY=1 for the capture gates -- real GPU + Release"
   echo "engine build, run locally or on a self-hosted GPU runner, never on this hosted path)"

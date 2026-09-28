@@ -3,7 +3,9 @@
 #
 # This workflow runs ONLY the fast path from scripts/ci.sh: submodule cleanliness,
 # commit authorship, SPDX headers, and the unit-level suites that need neither the wasm
-# ENGINE nor real GAME DATA -- most of them still open a real (headless) Chromium via
+# ENGINE nor real GAME DATA (including the LLM General MCP server's unit suite,
+# tools/mcp-general, whose dependencies scripts/ci.sh installs itself; its wire and E2E
+# tests need the engine and are excluded) -- most of them still open a real (headless) Chromium via
 # Playwright to exercise web/*.js against a page, they just don't boot the game. It does
 # NOT build the Release engine and does NOT run the real-GPU capture gates
 # (options-roundtrip-test.mjs, touch-gadget-test.mjs, user-data-test.mjs,
