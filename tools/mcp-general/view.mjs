@@ -5,8 +5,10 @@
 // this runs in the MCP server only.
 //  - map.regions: only the semantic aliases (my_base, enemy_start_N). The full
 //    raw waypoint/trigger list (~260 names) is served by the list_regions tool.
-//  - build_plan: only unfinished entries (not built, or still a scaffold);
-//    finished ones are counted in build_plan_done.
+//  - build_plan: unfinished entries (not built, or still a scaffold), plus any
+//    finished entry that is still `queued:true` (a build_now refusal can name
+//    it); the other finished entries are dropped and counted in
+//    build_plan_done.
 //  - army.teams: a fixed placeholder in the engine, removed.
 
 const ALIAS = /^(my_base|enemy_start_\d+)$/;
@@ -25,8 +27,12 @@ export function shapeSnapshot(raw) {
   }
   if (Array.isArray(raw.build_plan)) {
     const done = (e) => e && e.built === true && e.under_construction !== true;
-    view.build_plan = raw.build_plan.filter((e) => !done(e));
-    view.build_plan_done = raw.build_plan.length - view.build_plan.length;
+    // A finished entry that is still `queued:true` is one a build_now refusal
+    // ("already built or queued") can still point at; drop it only when it is
+    // both finished AND not queued. Only the latter counts in build_plan_done.
+    const dropped = (e) => done(e) && e.queued !== true;
+    view.build_plan = raw.build_plan.filter((e) => !dropped(e));
+    view.build_plan_done = raw.build_plan.filter(dropped).length;
   }
   if (raw.army && typeof raw.army === 'object') {
     const { teams, ...army } = raw.army;

@@ -27,15 +27,37 @@ function enemySeen(snap) {
   return total;
 }
 
+// Order-independent: `set_build_priorities` can reorder the engine's build
+// list between two observes (ControlBridge.cpp ~1019-1069), so pairing plan
+// entries by index misses or misattributes completions right after a
+// reorder. Count finished entries (built && not a scaffold) per template on
+// each side instead, and report the rise -- a reorder alone never changes
+// those per-template counts.
+function finishedCounts(plan) {
+  const out = {};
+  if (!Array.isArray(plan)) return out;
+  for (const e of plan) {
+    if (e && e.built === true && e.under_construction !== true) {
+      out[e.template] = (out[e.template] ?? 0) + 1;
+    }
+  }
+  return out;
+}
+
+const templatesIn = (plan) => new Set((Array.isArray(plan) ? plan : [])
+  .filter((e) => e && typeof e.template === 'string').map((e) => e.template));
+
 function completed(prevPlan, nextPlan) {
   const out = {};
   if (!Array.isArray(prevPlan) || !Array.isArray(nextPlan)) return out;
-  for (let i = 0; i < Math.min(prevPlan.length, nextPlan.length); i++) {
-    const a = prevPlan[i], b = nextPlan[i];
-    if (a && b && a.template === b.template && a.under_construction === true &&
-        b.under_construction === false && b.built === true) {
-      out[b.template] = (out[b.template] ?? 0) + 1;
-    }
+  const prevTemplates = templatesIn(prevPlan);
+  const nextTemplates = templatesIn(nextPlan);
+  const prev = finishedCounts(prevPlan);
+  const next = finishedCounts(nextPlan);
+  for (const t of prevTemplates) {
+    if (!nextTemplates.has(t)) continue; // template must exist on both sides
+    const d = (next[t] ?? 0) - (prev[t] ?? 0);
+    if (d > 0) out[t] = d;
   }
   return out;
 }
@@ -49,8 +71,8 @@ export function computeChanges(prev, next) {
   put('structures_completed', completed(prev.build_plan, next.build_plan));
   put('structures_lost', s.down);
   const u = diffCounts(prev.army?.by_type, next.army?.by_type);
-  put('units_gained', u.up);
-  put('units_lost', u.down);
+  put('units_new', u.up);
+  put('units_gone', u.down);
   put('enemy_seen', diffCounts(enemySeen(prev), enemySeen(next)).up);
   return out;
 }

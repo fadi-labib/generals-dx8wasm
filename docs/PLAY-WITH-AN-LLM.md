@@ -463,7 +463,7 @@ claude mcp add generals -s user -e PORT=8100 -e 'MAP=Maps\Alpine Assault.map' \
 | `enemy.players[*].threats_near_me` | Visible enemy units near China's base now. |
 | `losses`, `losses_since_last_observe` | Cumulative and since-last-look counts of units and buildings lost, destroyed and built. |
 | `production` | What China's factories are building right now. |
-| `build_plan[]` | Only unfinished entries: `built` (construction started), `under_construction`, `queued` (requested as a priority). `build_plan_done` counts the finished ones dropped from the list. |
+| `build_plan[]` | Unfinished entries, plus any finished entry still `queued:true` (so a refusal can still name it): `built` (construction started), `under_construction`, `queued` (requested as a priority). `build_plan_done` counts only the finished, unqueued entries dropped from the list. |
 | `team_queue[]` | China's AI team build queue; `priority:true` means requested by `train_now` or a map script. |
 | `map.regions` | Only the semantic aliases: `my_base` and `enemy_start_N`. Raw waypoint names are not in the snapshot — call `list_regions` if you need one. |
 

@@ -32,11 +32,26 @@ test('map.regions keeps only aliases; the full list is returned separately', () 
   assert.deepEqual(regions, RAW.map.regions);
 });
 
-test('build_plan keeps unfinished entries and counts finished ones', () => {
+test('build_plan keeps unfinished entries and counts finished, unqueued ones', () => {
   const { view } = shapeSnapshot(RAW);
-  // finished = built && !under_construction (CommandCenter, Barracks)
-  assert.deepEqual(view.build_plan.map((e) => e.template), ['ChinaPowerPlant', 'ChinaWarFactory']);
-  assert.equal(view.build_plan_done, 2);
+  // finished = built && !under_construction (CommandCenter, Barracks).
+  // ChinaBarracks is finished but still queued:true, so it stays in build_plan;
+  // only ChinaCommandCenter (finished, queued:false) is dropped/counted.
+  assert.deepEqual(view.build_plan.map((e) => e.template), ['ChinaPowerPlant', 'ChinaWarFactory', 'ChinaBarracks']);
+  assert.equal(view.build_plan_done, 1);
+});
+
+test('a finished entry that is queued:true stays visible; a finished, unqueued one does not', () => {
+  const raw = {
+    ready: true, frame: 1, match_id: 1,
+    build_plan: [
+      { template: 'A', built: true, under_construction: false, queued: true },  // finished, queued: kept
+      { template: 'B', built: true, under_construction: false, queued: false }, // finished, unqueued: dropped
+    ],
+  };
+  const { view } = shapeSnapshot(raw);
+  assert.deepEqual(view.build_plan.map((e) => e.template), ['A']);
+  assert.equal(view.build_plan_done, 1);
 });
 
 test('army.teams is dropped; other fields pass through untouched', () => {

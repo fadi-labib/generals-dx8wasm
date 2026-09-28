@@ -48,10 +48,43 @@ test('units gained and lost, and enemies newly seen', () => {
     enemy: { players: [{ player: 2, last_seen: { structures_seen: { AmericaBarracks: 1 }, army_seen: { AmericaTankCrusader: 3 } } }] },
   });
   assert.deepEqual(computeChanges(base(), next), {
-    units_gained: { ChinaInfantryRedguard: 2 },
-    units_lost: { ChinaTankBattleMaster: 1 },
+    units_new: { ChinaInfantryRedguard: 2 },
+    units_gone: { ChinaTankBattleMaster: 1 },
     enemy_seen: { AmericaBarracks: 1, AmericaTankCrusader: 3 },
   });
+});
+
+test('structures_completed is order-independent: a reorder of the build plan still attributes the one that finished', () => {
+  // Reorder the two prev entries in next, and finish the second (now first) one.
+  const prev = base({
+    build_plan: [
+      { template: 'ChinaWarFactory', built: true, under_construction: true, queued: true },
+      { template: 'ChinaBarracks', built: true, under_construction: true, queued: true },
+    ],
+  });
+  const next = base({
+    build_plan: [
+      { template: 'ChinaBarracks', built: true, under_construction: false, queued: true }, // finished
+      { template: 'ChinaWarFactory', built: true, under_construction: true, queued: true }, // still building
+    ],
+  });
+  assert.deepEqual(computeChanges(prev, next), { structures_completed: { ChinaBarracks: 1 } });
+});
+
+test('a pure reorder with nothing finished reports no structures_completed', () => {
+  const prev = base({
+    build_plan: [
+      { template: 'ChinaWarFactory', built: true, under_construction: true, queued: true },
+      { template: 'ChinaBarracks', built: true, under_construction: true, queued: true },
+    ],
+  });
+  const next = base({
+    build_plan: [
+      { template: 'ChinaBarracks', built: true, under_construction: true, queued: true },
+      { template: 'ChinaWarFactory', built: true, under_construction: true, queued: true },
+    ],
+  });
+  assert.deepEqual(computeChanges(prev, next), {});
 });
 
 test('missing sections do not throw', () => {

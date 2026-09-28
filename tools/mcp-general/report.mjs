@@ -22,6 +22,16 @@ function destroyedClause(losses) {
   return `destroyed: ${bits.join(', ')}`;
 }
 
+function lostClause(losses) {
+  const units = losses?.units_lost ?? 0;
+  const buildings = losses?.buildings_lost ?? 0;
+  if (!units && !buildings) return null;
+  const bits = [];
+  if (units) bits.push(`${units} unit${units === 1 ? '' : 's'}`);
+  if (buildings) bits.push(`${buildings} building${buildings === 1 ? '' : 's'}`);
+  return `lost: ${bits.join(', ')}`;
+}
+
 function sinceLastLook(changes, losses) {
   const parts = [];
   if (changes) {
@@ -30,11 +40,13 @@ function sinceLastLook(changes, losses) {
       if (changes.structures_started) parts.push(`started ${join(changes.structures_started)}`);
       if (changes.structures_completed) parts.push(`finished ${join(changes.structures_completed)}`);
       if (changes.structures_lost) parts.push(`lost ${join(changes.structures_lost)}`);
-      if (changes.units_gained) parts.push(`units gained: ${joinCounts(changes.units_gained)}`);
-      if (changes.units_lost) parts.push(`units lost: ${joinCounts(changes.units_lost)}`);
+      if (changes.units_new) parts.push(`units new: ${joinCounts(changes.units_new)}`);
+      if (changes.units_gone) parts.push(`units gone: ${joinCounts(changes.units_gone)}`);
       if (changes.enemy_seen) parts.push(`enemy seen: ${joinCounts(changes.enemy_seen)}`);
     }
   }
+  const lost = lostClause(losses);
+  if (lost) parts.push(lost);
   const destroyed = destroyedClause(losses);
   if (destroyed) parts.push(destroyed);
   return parts.length ? parts.join('; ') : 'nothing new';
@@ -132,6 +144,8 @@ export function renderReport(toolName, result) {
   if (toolName === 'wait') return renderWait(result);
   if (toolName === 'get_game_state') return renderSnapshot(result);
   if (toolName === 'list_regions') {
+    if (result.accepted === false) return `REFUSED: ${result.reason}`;
+    if (!Array.isArray(result.regions)) return notReady(toolName, result);
     return `${result.regions.length} regions. Named: ${result.aliases.join(', ')}.`;
   }
   if (WRITE_TOOLS.has(toolName)) return renderWrite(toolName, result);

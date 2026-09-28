@@ -259,7 +259,7 @@ carries an `annotations` object per tool (MCP `ToolAnnotations`): `readOnlyHint`
 | Tool | Args | Op | Reply (`result`) |
 |---|---|---|---|
 | `get_game_state` | — | `observe` | The snapshot below, or `{"ready":false,"reason":"...","frame":N,"match_id":M}` before the bridge binds. |
-| `list_regions` | — | `observe` (server-side) | `{ready:true, regions:[...all names...], aliases:[...alias names...]}`, or the engine's `ready:false` reply unchanged. `regions` is the full raw waypoint/trigger list `get_game_state`'s `map.regions` no longer carries; the list does not change during a match. |
+| `list_regions` | — | `observe` (server-side) | `{ready:true, regions:[...all names...], aliases:[...alias names...]}`, or the engine's `ready:false` reply unchanged. `regions` is the full raw waypoint/trigger list `get_game_state`'s `map.regions` no longer carries; the list does not change during a match. The engine can also answer a failed op with `{accepted:false, reason:"..."}` (no `ready` field, e.g. "exception in bridge op"); the report renders that as `REFUSED: <reason>`, and any other reply lacking `regions` as not ready. |
 | `set_build_priorities` | `order: string[1..12]` of `power_plant` `supply_center` `barracks` `war_factory` `airfield` `defense_turret` `superweapon` | `set_build_list` | `{accepted, effect:"priority_changed", applied_order:[...]}` — read back from the mutated list, so items the faction cannot build are simply absent. |
 | `set_team_priorities` | `teams: [{unit, priority 1..10, count?}]` with `unit` ∈ `ranger` `missile_defender` `crusader_tank` `humvee` `tomahawk` `raptor_jet` | `set_team_priorities` | `{accepted, effect:"priority_changed", active_teams:[{name, priority}]}` — the prototypes actually touched. |
 | `attack` | `target_region: string` | `attack` | `{accepted, effect:"units_ordered", teams_committed:N, target, warning?}` — despite its name, `teams_committed` counts units ordered, not teams (`ControlBridge.cpp`); `warning` present when the region is fogged. Fog **never** blocks the order. |
@@ -334,7 +334,7 @@ returns it: the engine's reply, slimmed by `view.mjs` and extended with `changes
   "losses_since_last_observe": { "units_lost": 0, "buildings_lost": 0, "units_destroyed": 1,
     "buildings_destroyed": 0, "units_built": 1, "buildings_built": 0 },
   "map": { "regions": ["my_base", "enemy_start_1"] },
-  "changes": { "units_gained": { "ChinaTankBattleMaster": 1 }, "enemy_seen": { "AmericaVehicleHumvee": 2 } },
+  "changes": { "units_new": { "ChinaTankBattleMaster": 1 }, "enemy_seen": { "AmericaVehicleHumvee": 2 } },
   "alerts": ["under_attack"],
   "build_plan_done": 3
 }
@@ -344,11 +344,17 @@ The report block for the same result reads:
 
 ```
 China | cash 8250 | power +3 | 9 units | match ongoing
-Since last look: units gained: ChinaTankBattleMaster x1; enemy seen: AmericaVehicleHumvee x2; destroyed: 1 units
+Since last look: units new: ChinaTankBattleMaster x1; enemy seen: AmericaVehicleHumvee x2; destroyed: 1 units
 Alerts: under_attack
 Threats near base: AmericaVehicleHumvee x2
 Building: ChinaTankBattleMaster (42%)
 ```
+
+`Since last look` also renders our own losses straight from `losses_since_last_observe`
+(`lost: N units, M buildings`, singular when the count is 1), next to `destroyed:` (the enemy's
+losses). This is what surfaces a same-turn replacement the `changes` diff nets to zero — e.g. a
+Power Plant destroyed and a new one started in the same interval leaves `structures_lost` and
+`structures_started` both absent from `changes`, but `lost: 1 building` still shows on the line.
 
 `enemy.*` counts **only objects currently visible to the bound player** — the same
 `getShroudedStatus` gate the human UI uses. An unscouted base is absent, not zero.
@@ -361,17 +367,18 @@ lists visible enemy units within 500 world units (XY only, ignoring height) of a
 structures, `[{type,count}]` sorted by count, per enemy player. `production[].remaining` is an
 **integer quantity** (how many more of that item are queued behind/including this one), not a
 time — use `percent` for progress on the item currently building. `build_plan` is the bound
-player's own build list, in order, **trimmed to unfinished entries only** (not built, or still a
-scaffold); each entry is `{template, built, under_construction, queued}` where `built` means a
-live structure exists for that entry (construction has started), `under_construction` tells a
-scaffold (`true`) from a finished structure (`false`; a GLA rebuild hole reports `built:true,
-under_construction:true`, matching `build_now`, which treats it as already built), and `queued` is
-the priority-build flag `build_now` sets — the direct read-back of a `build_now` order: after
-`build_now` accepts, the matching entry's `queued` turns `true`. `queued` is never cleared once
-set — a finished entry keeps `queued:true`, and a later `build_now` for the same structure is
-refused as "already built or queued" even after it was destroyed; the AI still rebuilds it as a
-priority. The finished entries dropped from `build_plan` are counted in the sibling field
-`build_plan_done` (an integer). `team_queue` is
+player's own build list, in order, **trimmed to unfinished entries, plus any finished entry that
+is still `queued:true`** (so a `build_now` refusal like "already built or queued" always names an
+entry the model can still see); each entry is `{template, built, under_construction, queued}`
+where `built` means a live structure exists for that entry (construction has started),
+`under_construction` tells a scaffold (`true`) from a finished structure (`false`; a GLA rebuild
+hole reports `built:true, under_construction:true`, matching `build_now`, which treats it as
+already built), and `queued` is the priority-build flag `build_now` sets — the direct read-back of
+a `build_now` order: after `build_now` accepts, the matching entry's `queued` turns `true`.
+`queued` is never cleared once set — a finished entry keeps `queued:true`, and a later `build_now`
+for the same structure is refused as "already built or queued" even after it was destroyed; the AI
+still rebuilds it as a priority. Only the finished, **unqueued** entries are dropped from
+`build_plan`; they are counted in the sibling field `build_plan_done` (an integer). `team_queue` is
 the bound AI's team build queue, head first (`[]` if the player has no AI); each entry is
 `{team, priority}` where `team` is the team prototype name and `priority` is the flag only a
 priority request sets — the direct read-back of a `train_now` order: after `train_now` accepts,
@@ -421,11 +428,13 @@ two raw snapshots of the same match — this is the answer to "what happened sin
 `changes` is `{"first_look": true}` when there is no previous snapshot to diff against, or the
 previous one belongs to a different `match_id` (a new match started); otherwise it is an object
 holding only the non-empty keys among `structures_started`, `structures_completed`,
-`structures_lost`, `units_gained`, `units_lost`, `enemy_seen` (each `{<template>: <count>}`), and
+`structures_lost`, `units_new`, `units_gone`, `enemy_seen` (each `{<template>: <count>}`), and
 `{}` when nothing changed. `structures_started`/`structures_lost` are the increase/decrease of
-`structures[t]`; `structures_completed` is a `build_plan` entry (matched by index; the list order
-is stable within a match) whose `under_construction` went from `true` to `false` while `built`
-stayed `true`; `units_gained`/`units_lost` are the increase/decrease of `army.by_type[t]`;
+`structures[t]`; `structures_completed` counts, per `build_plan` template, how many more entries
+are finished (`built && under_construction !== true`) in the new snapshot than in the old one —
+order-independent, so a `set_build_priorities` reorder between the two snapshots never misses or
+misattributes a completion, and only templates present in both snapshots' build lists are
+considered; `units_new`/`units_gone` are the increase/decrease of `army.by_type[t]`;
 `enemy_seen[t]` is the increase, summed over every enemy player's `last_seen.army_seen` and
 `.structures_seen`, of the count for `t` (a newly-seen type counts fully). The baseline is the
 last snapshot actually **delivered** to the caller — a call the MCP client cancelled, an error
@@ -573,9 +582,10 @@ EXTRA=-bridge node tools/mcp-general/test/e2e.scripted.test.mjs
 |---|---|
 | `tools-list` | `tools/list` returns the nine tools with valid schemas and `annotations`; `attack` has no `commit` |
 | `tools-forward` | each tool forwards the right `op`/`args`; `wait` polls `observe` until the game clock advances; a result is a plain-text report block plus a JSON block, with no `structuredContent` |
-| `view` | the slimmed snapshot: `map.regions` keeps only the aliases, `build_plan` only unfinished entries (+ `build_plan_done`), `army.teams` dropped, input not mutated |
+| `view` | the slimmed snapshot: `map.regions` keeps only the aliases, `build_plan` keeps unfinished entries plus finished-but-`queued` ones (+ `build_plan_done`), `army.teams` dropped, input not mutated |
+| `render-safe` | a bridge error reply (`accepted:false`, no `ready`) through `list_regions` still returns a normal two-block result, not a crash |
 | `changes` | `changes` (first look, started/completed/lost, units, enemy seen) and the six `alerts`, in order |
-| `report` | the report block for every tool: snapshot lines, destroyed counts, not-ready, every `wait` outcome, refusals with `REFUSED` and a retry hint |
+| `report` | the report block for every tool: snapshot lines, our own `lost:`/`destroyed:` counts, not-ready, `list_regions` error replies, every `wait` outcome, refusals with `REFUSED` and a retry hint |
 | `control-error` | a reply timeout and "no browser connected" come back as an explained `isError` text; other channel errors keep the plain shape |
 | `control-channel` | the Node WS handshake, framing and id matching against a mock tab |
 | `coexist` | `/mqtt` and `/control` on one server: neither handler kills the other's socket |

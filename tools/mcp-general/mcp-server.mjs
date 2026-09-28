@@ -361,9 +361,20 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
     // text blocks entirely -- which silently hid the report in a live match
     // (0 of 71 tool results showed report text; see docs/LLM-GENERAL.md
     // "Result format" and RESULTS-llm-general.md 2026-09-28).
+    // renderReport is a best-effort summary; it must never be the reason a
+    // call fails. A reply shape it does not expect (a bridge error reply
+    // list_regions never anticipated, or any future renderer bug) still
+    // must reach the model as a normal tool result -- the JSON block always
+    // has the real data.
+    let report;
+    try {
+      report = renderReport(name, result);
+    } catch {
+      report = 'Could not summarise this reply; the data is below.';
+    }
     return {
       content: [
-        { type: 'text', text: renderReport(name, result) },
+        { type: 'text', text: report },
         { type: 'text', text: JSON.stringify(result) },
       ],
     };

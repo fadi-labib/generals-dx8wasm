@@ -22,14 +22,14 @@ test('snapshot: headline and "nothing new"', () => {
 test('snapshot: changes, alerts, threats and building are rendered', () => {
   const r = renderReport('get_game_state', snap({
     changes: { structures_lost: { ChinaPowerPlant: 1 }, structures_completed: { ChinaWarFactory: 1 },
-      units_lost: { ChinaTankBattleMaster: 2 }, enemy_seen: { AmericaTankCrusader: 3 } },
+      units_gone: { ChinaTankBattleMaster: 2 }, enemy_seen: { AmericaTankCrusader: 3 } },
     alerts: ['under_attack', 'power_negative'],
     enemy: { players: [{ player: 2, threats_near_me: [{ type: 'AmericaTankCrusader', count: 3 }] }] },
     production: [{ factory: 'ChinaWarFactory', item: 'ChinaTankBattleMaster', kind: 'unit', percent: 40, remaining: 1 }],
   }));
   assert.match(r, /lost ChinaPowerPlant/);
   assert.match(r, /finished ChinaWarFactory/);
-  assert.match(r, /units lost: ChinaTankBattleMaster x2/);
+  assert.match(r, /units gone: ChinaTankBattleMaster x2/);
   assert.match(r, /enemy seen: AmericaTankCrusader x3/);
   assert.match(r, /^Alerts: under_attack, power_negative$/m);
   assert.match(r, /^Threats near base: AmericaTankCrusader x3$/m);
@@ -39,10 +39,10 @@ test('snapshot: changes, alerts, threats and building are rendered', () => {
 
 test('snapshot: destroyed units/buildings from losses_since_last_observe append to "Since last look"', () => {
   const r = renderReport('get_game_state', snap({
-    changes: { units_lost: { ChinaTankBattleMaster: 1 } },
+    changes: { units_gone: { ChinaTankBattleMaster: 1 } },
     losses_since_last_observe: { units_destroyed: 5, buildings_destroyed: 2 },
   }));
-  assert.match(r, /^Since last look: units lost: ChinaTankBattleMaster x1; destroyed: 5 units, 2 buildings$/m);
+  assert.match(r, /^Since last look: units gone: ChinaTankBattleMaster x1; destroyed: 5 units, 2 buildings$/m);
 });
 
 test('snapshot: destroyed appears alone when there is otherwise nothing new', () => {
@@ -57,6 +57,23 @@ test('snapshot: no destroyed clause when both counts are zero or missing', () =>
   assert.match(r1, /^Since last look: nothing new$/m);
   const r2 = renderReport('get_game_state', snap());
   assert.match(r2, /^Since last look: nothing new$/m);
+});
+
+test('snapshot: a same-turn replacement (build+destroy net to zero in changes) still shows our own loss', () => {
+  const r = renderReport('get_game_state', snap({
+    changes: {},
+    losses_since_last_observe: { buildings_lost: 1 },
+  }));
+  assert.match(r, /^Since last look: lost: 1 building$/m);
+  assert.ok(r.split('\n').length <= 6);
+});
+
+test('snapshot: lost units and buildings both render, alongside destroyed', () => {
+  const r = renderReport('get_game_state', snap({
+    changes: {},
+    losses_since_last_observe: { units_lost: 2, buildings_lost: 1, units_destroyed: 3 },
+  }));
+  assert.match(r, /^Since last look: lost: 2 units, 1 building; destroyed: 3 units$/m);
 });
 
 test('snapshot: first look', () => {
@@ -121,4 +138,18 @@ test('accepted write replies say what happened and how to confirm', () => {
 test('list_regions', () => {
   assert.equal(renderReport('list_regions', { ready: true, regions: ['my_base', 'enemy_start_1', 'Waypoint 3'], aliases: ['my_base', 'enemy_start_1'] }),
     '3 regions. Named: my_base, enemy_start_1.');
+});
+
+test('list_regions: a bridge error reply (accepted:false, no ready field) renders REFUSED, not a crash', () => {
+  assert.equal(
+    renderReport('list_regions', { accepted: false, reason: 'exception in bridge op' }),
+    'REFUSED: exception in bridge op',
+  );
+});
+
+test('list_regions: any other reply lacking `regions` renders as not ready, instead of throwing', () => {
+  assert.doesNotThrow(() => renderReport('list_regions', {}));
+  assert.match(renderReport('list_regions', {}), /Not ready/);
+  assert.doesNotThrow(() => renderReport('list_regions', { ready: true }));
+  assert.match(renderReport('list_regions', { ready: true }), /Not ready/);
 });
