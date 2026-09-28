@@ -160,3 +160,29 @@ test('not ready with no reason given falls back to a plain phrase, not "undefine
   assert.equal(renderReport('list_regions', {}),
     'Not ready: no reason given. Wait a few seconds and call list_regions again.');
 });
+
+// Finding 2: a failed observation must never render as a fabricated snapshot
+// ("undefined | cash undefined | power +0 | 0 units | match undefined").
+test('get_game_state: a bridge error reply (accepted:false, no ready) renders REFUSED, not a snapshot', () => {
+  assert.equal(renderReport('get_game_state', { accepted: false, reason: 'exception in bridge op' }),
+    'REFUSED: exception in bridge op');
+});
+
+test('get_game_state: a reply that is not ready:true renders as not ready, never a headline', () => {
+  for (const r of [{}, { frame: 3 }, { ready: 'yes' }, { accepted: true }]) {
+    const text = renderReport('get_game_state', r);
+    assert.match(text, /^Not ready: /, JSON.stringify(r));
+    assert.doesNotMatch(text, /undefined|cash|Since last look/, JSON.stringify(r));
+  }
+});
+
+test('wait: a refused observation renders REFUSED; a state that is not a ready snapshot renders not ready', () => {
+  assert.equal(renderReport('wait', { accepted: false, completed: false, refused: true, reason: 'exception in bridge op', wall_seconds: 0 }),
+    'REFUSED: exception in bridge op');
+  const r = renderReport('wait', { accepted: true, completed: true, waited_game_seconds: 1, state: { accepted: false, reason: 'boom' } });
+  assert.doesNotMatch(r, /undefined|cash/);
+  assert.match(r, /REFUSED: boom/);
+  const r2 = renderReport('wait', { accepted: true, completed: true, waited_game_seconds: 1, state: undefined });
+  assert.doesNotMatch(r2, /undefined|cash/);
+  assert.match(r2, /Not ready/);
+});

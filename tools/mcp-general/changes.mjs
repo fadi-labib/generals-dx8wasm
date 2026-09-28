@@ -62,14 +62,64 @@ function completed(prevPlan, nextPlan) {
   return out;
 }
 
+// `structures` counts alone net a building destroyed and a new one of the
+// same type started in the same interval to zero. The build plan keeps both:
+// per template, count entries that are finished (built, not a scaffold),
+// scaffolds (built, under construction) and unbuilt. Order-independent, like
+// completed(). Between two snapshots, for one template:
+//   finished only drops by a loss      -> losses >= finished decrease
+//   unbuilt only rises by a loss       -> losses >= unbuilt increase
+//   scaffolds only rise by a start     -> starts >= scaffold increase
+//   unbuilt only drops by a start      -> starts >= unbuilt decrease
+// Each is a lower bound, so the max of them is safe to report. Only templates
+// with the same number of entries on both sides are read: a list rewritten by
+// set_build_priorities adds or drops entries, which is neither. (A GLA rebuild
+// hole reports built:true, under_construction:true, so a destroyed GLA
+// building shows as lost + started: the hole rebuilds itself.)
+function planStates(plan) {
+  const out = {};
+  if (!Array.isArray(plan)) return out;
+  for (const e of plan) {
+    if (!e || typeof e.template !== 'string') continue;
+    const c = (out[e.template] ??= { n: 0, finished: 0, scaffold: 0, unbuilt: 0 });
+    c.n += 1;
+    if (e.built !== true) c.unbuilt += 1;
+    else if (e.under_construction === true) c.scaffold += 1;
+    else c.finished += 1;
+  }
+  return out;
+}
+
+function planLostStarted(prevPlan, nextPlan) {
+  const lost = {}, started = {};
+  if (!Array.isArray(prevPlan) || !Array.isArray(nextPlan)) return { lost, started };
+  const p = planStates(prevPlan), n = planStates(nextPlan);
+  for (const [t, a] of Object.entries(p)) {
+    const b = n[t];
+    if (!b || b.n !== a.n) continue;
+    const l = Math.max(0, a.finished - b.finished, b.unbuilt - a.unbuilt);
+    const st = Math.max(0, b.scaffold - a.scaffold, a.unbuilt - b.unbuilt);
+    if (l > 0) lost[t] = l;
+    if (st > 0) started[t] = st;
+  }
+  return { lost, started };
+}
+
+const maxMerge = (a, b) => {
+  const out = { ...a };
+  for (const [k, v] of Object.entries(b)) out[k] = Math.max(out[k] ?? 0, v);
+  return out;
+};
+
 export function computeChanges(prev, next) {
   if (!prev || prev.match_id !== next.match_id) return { first_look: true };
   const out = {};
   const put = (k, o) => { if (Object.keys(o).length) out[k] = o; };
   const s = diffCounts(prev.structures, next.structures);
-  put('structures_started', s.up);
+  const bp = planLostStarted(prev.build_plan, next.build_plan);
+  put('structures_started', maxMerge(s.up, bp.started));
   put('structures_completed', completed(prev.build_plan, next.build_plan));
-  put('structures_lost', s.down);
+  put('structures_lost', maxMerge(s.down, bp.lost));
   const u = diffCounts(prev.army?.by_type, next.army?.by_type);
   put('units_new', u.up);
   put('units_gone', u.down);

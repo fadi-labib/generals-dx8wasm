@@ -87,6 +87,54 @@ test('a pure reorder with nothing finished reports no structures_completed', () 
   assert.deepEqual(computeChanges(prev, next), {});
 });
 
+// Finding 4: `structures` counts alone net a destroyed building and a newly
+// started one of the same type to zero. The build plan still shows both: a
+// finished entry that is no longer finished (lost) and an unbuilt entry that
+// became a scaffold (started), matched per template, order-independent.
+const PP = (built, uc) => ({ template: 'ChinaPowerPlant', built, under_construction: uc, queued: false });
+
+test('same-type swap across two plan entries: a Power Plant destroyed and a new one started are both reported', () => {
+  const prev = base({
+    structures: { ChinaCommandCenter: 1, ChinaPowerPlant: 1 },
+    build_plan: [PP(true, false), PP(false, false)],
+  });
+  const next = base({
+    structures: { ChinaCommandCenter: 1, ChinaPowerPlant: 1 },      // net zero
+    build_plan: [PP(false, false), PP(true, true)],                  // first entry lost, second started (and reordered)
+  });
+  assert.deepEqual(computeChanges(prev, next), {
+    structures_started: { ChinaPowerPlant: 1 },
+    structures_lost: { ChinaPowerPlant: 1 },
+  });
+});
+
+test('same entry destroyed and its rebuild started in one interval: lost and started', () => {
+  const prev = base({ structures: { ChinaPowerPlant: 1 }, build_plan: [PP(true, false)] });
+  const next = base({ structures: { ChinaPowerPlant: 1 }, build_plan: [PP(true, true)] });
+  assert.deepEqual(computeChanges(prev, next), {
+    structures_started: { ChinaPowerPlant: 1 },
+    structures_lost: { ChinaPowerPlant: 1 },
+  });
+});
+
+test('build-plan evidence and count diffs combine by max, never double-count', () => {
+  // Two Power Plants lost (count 2 -> 0), the plan shows both entries unbuilt.
+  const prev = base({ structures: { ChinaPowerPlant: 2 }, build_plan: [PP(true, false), PP(true, false)] });
+  const next = base({ structures: {}, build_plan: [PP(false, false), PP(false, false)] });
+  assert.deepEqual(computeChanges(prev, next), { structures_lost: { ChinaPowerPlant: 2 } });
+  // A plain start (unbuilt -> scaffold, count 0 -> 1) is one start, not two.
+  const p2 = base({ structures: {}, build_plan: [PP(false, false)] });
+  const n2 = base({ structures: { ChinaPowerPlant: 1 }, build_plan: [PP(true, true)] });
+  assert.deepEqual(computeChanges(p2, n2), { structures_started: { ChinaPowerPlant: 1 } });
+});
+
+test('a build list whose entry count for a template changed is not read as losses or starts', () => {
+  // set_build_priorities can rewrite the list: an extra unbuilt entry is not a loss.
+  const prev = base({ structures: { ChinaPowerPlant: 1 }, build_plan: [PP(true, false)] });
+  const next = base({ structures: { ChinaPowerPlant: 1 }, build_plan: [PP(true, false), PP(false, false)] });
+  assert.deepEqual(computeChanges(prev, next), {});
+});
+
 test('missing sections do not throw', () => {
   assert.deepEqual(computeChanges({ ready: true, match_id: 1 }, { ready: true, match_id: 1 }), {});
 });

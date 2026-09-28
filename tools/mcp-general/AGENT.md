@@ -43,7 +43,7 @@ Command & Conquer: Generals Zero Hour skirmish against the built-in AI.
 | `scout` | `scout` | Reveal a region with a cheap unit (`effect:"units_ordered"`). |
 | `build_now` | `build_now` | Ask for one specific structure right now, ahead of the build plan (`effect:"requested_now"`). |
 | `train_now` | `train_now` | Train one squad of a unit role right now, ahead of team priorities (`effect:"requested_now"`). |
-| `wait` | — | Advance the GAME clock by N seconds (polls `observe`, game time not wall time under slow-mo) and return the final snapshot, losses summed over the whole wait. |
+| `wait` | — | Advance the GAME clock by N seconds (polls `observe`, game time not wall time under slow-mo) and return the final snapshot; its `losses_since_last_observe` covers everything since your last delivered look. |
 
 Region names for `attack`/`scout` come from `get_game_state`'s `map.regions`, which carries only
 `my_base` and `enemy_start_1..N` (once your command center is found); raw waypoint/trigger names

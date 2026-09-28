@@ -7,8 +7,9 @@
 // Task 1 follow-up (d-f) — `wait` must also tolerate observe replies that DO
 // carry a finite frame while `ready:false` (the real bridge shape:
 // ControlBridge.cpp:757/764 send a frame on every reply, ready or not), must
-// treat the first ready snapshot as a baseline (its losses happened before
-// the wait started, so they must not be summed in), and must say via
+// treat the first ready snapshot as the clock baseline only (the losses
+// reported cover everything since the caller's last delivered snapshot,
+// derived from the cumulative `losses` counters), and must say via
 // `completed` whether the requested game seconds actually elapsed, instead of
 // the old optional `capped` flag.
 //
@@ -36,8 +37,8 @@ async function callWait(control, seconds, extra = {}) {
 // exactly the engine's "bound player not found" shape); real frames follow.
 // wait must: skip those two while looking for a ready snapshot, start
 // counting from the first ready snapshot it sees (the clock baseline; its
-// delta IS summed in, see (f)), and not let the frameless replies pollute the
-// loss sum (they carry no losses_since_last_observe to sum).
+// losses ARE included, see (f)), and not let the frameless replies pollute the
+// loss total (they carry no counters).
 {
   let frame = 1000;
   let observeCalls = 0;
@@ -46,11 +47,12 @@ async function callWait(control, seconds, extra = {}) {
       if (msg.op !== 'observe') return { accepted: true, echoOp: msg.op };
       observeCalls += 1;
       if (observeCalls <= 2) return { ready: false, reason: 'bound player not found' };
+      // One loss per ready observe, as cumulative counters (the engine's shape).
       return {
         ready: true,
         frame: (frame += 30),
-        losses_since_last_observe: {
-          units_lost: 1, buildings_lost: 0, units_destroyed: 0,
+        losses: {
+          units_lost: observeCalls - 2, buildings_lost: 0, units_destroyed: 0,
           buildings_destroyed: 0, units_built: 0, buildings_built: 0,
         },
       };
@@ -166,12 +168,10 @@ async function callWait(control, seconds, extra = {}) {
   console.log('PASS: wait-not-ready (e) — a finite frame on every ready:false reply never starts the clock');
 }
 
-// (f) Baseline: the first ready snapshot's losses_since_last_observe covers the
-// interval since the PREVIOUS observe the caller saw (the bridge resets its
-// delta on every observe, including this internal one). Dropping it would make
-// those losses vanish from every reply, breaking "the deltas sum to the
-// cumulative counters" at the MCP layer. So the baseline delta IS included;
-// every later internal observe's delta is added on top.
+// (f) Baseline: the first ready snapshot is the clock baseline only. The
+// returned losses_since_last_observe covers everything since the caller's
+// last delivered snapshot (none here: the match's cumulative counters), so
+// the 5 losses before/at the baseline are included, plus every later one.
 {
   let frame = 3000;
   let readyObserveCalls = 0;
@@ -179,11 +179,11 @@ async function callWait(control, seconds, extra = {}) {
     send: async (msg) => {
       if (msg.op !== 'observe') return { accepted: true, echoOp: msg.op };
       readyObserveCalls += 1;
-      const units_lost = readyObserveCalls === 1 ? 5 : 1; // baseline carries the pre-wait delta
+      const units_lost = 4 + readyObserveCalls; // 5 before/at the baseline, then +1 per observe
       return {
         ready: true,
         frame: (frame += 30),
-        losses_since_last_observe: {
+        losses: {
           units_lost, buildings_lost: 0, units_destroyed: 0,
           buildings_destroyed: 0, units_built: 0, buildings_built: 0,
         },
@@ -197,7 +197,7 @@ async function callWait(control, seconds, extra = {}) {
   assert.equal(
     result.state.losses_since_last_observe.units_lost,
     5 + laterObserves,
-    'the baseline snapshot\'s delta (5) must be included, plus every later observe\'s delta (1 each)',
+    'the losses up to the baseline (5) must be included, plus every later one (1 per observe)',
   );
   console.log('PASS: wait-not-ready (f) — the baseline snapshot\'s delta is included in the total');
 }

@@ -258,7 +258,7 @@ carries an `annotations` object per tool (MCP `ToolAnnotations`): `readOnlyHint`
 
 | Tool | Args | Op | Reply (`result`) |
 |---|---|---|---|
-| `get_game_state` | — | `observe` | The snapshot below, or `{"ready":false,"reason":"...","frame":N,"match_id":M}` before the bridge binds. |
+| `get_game_state` | — | `observe` | The snapshot below, or `{"ready":false,"reason":"...","frame":N,"match_id":M}` before the bridge binds. A failed op comes back as the engine's `{accepted:false, reason:"..."}` (no `ready`, e.g. "exception in bridge op"), unchanged; the report renders it as `REFUSED: <reason>`, and any reply that is not `ready:true` as not ready — never as a snapshot headline. Neither gets `changes`/`alerts` or moves a baseline. |
 | `list_regions` | — | `observe` (server-side) | `{ready:true, regions:[...all names...], aliases:[...alias names...]}`, or the engine's `ready:false` reply unchanged. `regions` is the full raw waypoint/trigger list `get_game_state`'s `map.regions` no longer carries; the list does not change during a match. The engine can also answer a failed op with `{accepted:false, reason:"..."}` (no `ready` field, e.g. "exception in bridge op"); the report renders that as `REFUSED: <reason>`, and any other reply lacking `regions` as not ready. |
 | `set_build_priorities` | `order: string[1..12]` of `power_plant` `supply_center` `barracks` `war_factory` `airfield` `defense_turret` `superweapon` | `set_build_list` | `{accepted, effect:"priority_changed", applied_order:[...]}` — read back from the mutated list, so items the faction cannot build are simply absent. |
 | `set_team_priorities` | `teams: [{unit, priority 1..10, count?}]` with `unit` ∈ `ranger` `missile_defender` `crusader_tank` `humvee` `tomahawk` `raptor_jet` | `set_team_priorities` | `{accepted, effect:"priority_changed", active_teams:[{name, priority}]}` — the prototypes actually touched. |
@@ -266,7 +266,7 @@ carries an `annotations` object per tool (MCP `ToolAnnotations`): `readOnlyHint`
 | `scout` | `region: string` | `scout` | `{accepted, effect:"units_ordered", scout_dispatched:"<template>", region}` — one INFANTRY/VEHICLE on a plain move. |
 | `build_now` | `structure: string` (one of the `set_build_priorities` structures) | `build_now` | `{accepted, effect:"requested_now", template:"<TemplateName>"}` — one structure requested ahead of the build plan. Confirm it in `build_plan` in the next snapshot (`wait`'s `state` or `get_game_state`); requested is not built. |
 | `train_now` | `unit: string` (one of the `set_team_priorities` roles) | `train_now` | `{accepted, effect:"requested_now", team:"<TeamPrototypeName>"}` — one squad requested ahead of team priorities. Confirm in `team_queue` (an entry `{team:<that name>, priority:true}` appears at once), then `production`. |
-| `wait` | `seconds: 1..30` (default 5) | — | `{accepted, completed, waited_game_seconds, wall_seconds, frame, state}` — counts **game** seconds (polls `observe` every 500 ms, **50 s wall cap** — finding C: 120 s was longer than several generic MCP clients' own default request timeout, so the client would time out before the bridge ever gave up). The clock only starts at the first snapshot that is both `ready:true` and reports a finite `frame` (the bridge sends a frame on `ready:false` replies too, e.g. before the player is bound, so a finite frame alone does not mean the match is ready); snapshots before that are polled through and contribute nothing. That first ready snapshot is the clock baseline; its `losses_since_last_observe` (the delta since the caller's previous observe — the bridge resets it on every observe, internal ones included) **is** added to the total, as is every later internal observe's delta, so the deltas the caller sees still sum to the cumulative `losses`. `completed:true` means the requested game seconds fully elapsed before the wall cap; `completed:false` means the cap cut the wait short. `frame` mirrors `state.frame` at the top level (backward compat for callers that read it there directly). `state` is the final snapshot, with `losses_since_last_observe` summed over every internal observe of the wait. If no ready snapshot arrives by the wall cap: `{accepted:false, completed:false, reason:'game not ready (bridge player not bound)', wall_seconds}`. The cap is injectable in-process (`createMcpServer({..., waitWallCapMs})`) for tests. **After the baseline, if a polled snapshot is no longer ready, or its `match_id` differs from the baseline's (a match reset/restart mid-wait), the wait stops immediately and returns `{accepted:false, completed:false, interrupted:true, reason:'match reset: match_id changed'` or `'game stopped being ready'`, `waited_game_seconds` (up to the last good snapshot), `wall_seconds}` — no `state` is built by mixing two matches. The losses accumulated so far go to the server's carry-over under the old `match_id`: on a reset, the new snapshot's own delta (the new match's first) is carried under the new id and supersedes them; after a not-ready snapshot they stay pending, delivered if the same match resumes and dropped once a newer match replies (see §5).** If the MCP client cancels a `wait` (`notifications/cancelled`) while it is polling — including a cancel that lands during the very last internal `observe` — the wait stops promptly (checks before and after each internal `observe` and between polls) instead of continuing to consume observes whose result would reach no reply; any losses it already consumed go to the same `match_id`-keyed carry-over, by the same rules whether or not a cancel landed; its reply is `{accepted:false, completed:false, cancelled:true, wall_seconds}` (which the SDK discards anyway). A failed poll (control-channel error) puts back everything the wait had taken or accumulated before returning the error. |
+| `wait` | `seconds: 1..30` (default 5) | — | `{accepted, completed, waited_game_seconds, wall_seconds, frame, state}` — counts **game** seconds (polls `observe` every 500 ms, **50 s wall cap** — finding C: 120 s was longer than several generic MCP clients' own default request timeout, so the client would time out before the bridge ever gave up). The clock only starts at the first snapshot that is both `ready:true` and reports a finite `frame` (the bridge sends a frame on `ready:false` replies too, e.g. before the player is bound, so a finite frame alone does not mean the match is ready); snapshots before that are polled through and contribute nothing. That first ready snapshot is the clock baseline only. `state` is delivered exactly like a `get_game_state` result, so its `losses_since_last_observe` covers everything since the caller's last delivered snapshot — every internal observe of the wait, the baseline included, and anything a cancelled or failed call observed before it (derived from the cumulative `losses`, see the snapshot notes below). `completed:true` means the requested game seconds fully elapsed before the wall cap; `completed:false` means the cap cut the wait short. `frame` mirrors `state.frame` at the top level (backward compat for callers that read it there directly). `state` is the final snapshot. If an observe comes back as the engine's error reply (`{accepted:false, reason}`) before the baseline, the wait stops at once with `{accepted:false, completed:false, refused:true, reason, wall_seconds}` (report: `REFUSED: <reason>`) instead of polling it until the cap. If no ready snapshot arrives by the wall cap: `{accepted:false, completed:false, reason:'game not ready (bridge player not bound)', wall_seconds}`. The cap is injectable in-process (`createMcpServer({..., waitWallCapMs})`) for tests. **After the baseline, if a polled snapshot is no longer ready, or its `match_id` differs from the baseline's (a match reset/restart mid-wait), the wait stops immediately and returns `{accepted:false, completed:false, interrupted:true, reason:'match reset: match_id changed'`, `'game stopped being ready'` or `'bridge refused observe: <reason>'`, `waited_game_seconds` (up to the last good snapshot), `wall_seconds}` — no `state` is built by mixing two matches. Nothing is delivered, so no loss is lost: the next delivered snapshot of the same match covers them, and a new match starts from its own counters (see the snapshot notes).** If the MCP client cancels a `wait` (`notifications/cancelled`) while it is polling — including a cancel that lands during the very last internal `observe` — the wait stops promptly (checks before and after each internal `observe` and between polls) instead of continuing to consume observes whose result would reach no reply; it delivers nothing, so the next delivered snapshot still covers the losses its observes saw; its reply is `{accepted:false, completed:false, cancelled:true, wall_seconds}` (which the SDK discards anyway). A failed poll (control-channel error) returns the error and likewise loses nothing. |
 
 Every write-op can answer `{accepted:false, reason:"..."}`. The reasons are fixed strings:
 `missing or empty args.order[]`, `no build list to reorder`, `no requested items matched the build
@@ -350,11 +350,11 @@ Threats near base: AmericaVehicleHumvee x2
 Building: ChinaTankBattleMaster (42%)
 ```
 
-`Since last look` also renders our own losses straight from `losses_since_last_observe`
+`Since last look` also renders our own losses from `losses_since_last_observe`
 (`lost: N units, M buildings`, singular when the count is 1), next to `destroyed:` (the enemy's
-losses). This is what surfaces a same-turn replacement the `changes` diff nets to zero — e.g. a
-Power Plant destroyed and a new one started in the same interval leaves `structures_lost` and
-`structures_started` both absent from `changes`, but `lost: 1 building` still shows on the line.
+losses). A Power Plant destroyed and a new one started in the same interval nets to zero in
+`structures`, but `changes` still reports both (`structures_lost` and `structures_started`, from
+the build plan; see below), and `lost: 1 building` shows on the line too.
 
 `enemy.*` counts **only objects currently visible to the bound player** — the same
 `getShroudedStatus` gate the human UI uses. An unscouted base is absent, not zero.
@@ -391,27 +391,27 @@ name). The flag never clears on a queued entry; the entry leaves the queue when 
 built (it then fights under that name), its build time runs out, or it is destroyed. The engine reads the queue through `Player::getAIPlayer()`, a read-only getter added
 for the bridge. `structures` counts every owned structure of that kind regardless of build
 status, so a building still under construction is already counted there too. `losses`/`losses_since_last_observe`
-are cumulative / delta-since-last-`observe` counters, each carrying all **six** keys
+are cumulative / since-your-last-look counters, each carrying all **six** keys
 (`units_lost`, `buildings_lost`, `units_destroyed`, `buildings_destroyed`, `units_built`,
-`buildings_built`); the delta resets to zero after each `observe` unless read through `wait`,
-which sums it over the whole wait. `match_id` is set by the bridge on every map load (shell map
-included) to max(previous + 1, wall-clock seconds) and sent on **every** observe reply, the
-`ready:false` ones too. It keeps increasing across a page reload as well (the reload restarts the
-engine while the MCP server lives on), assuming the wall clock does not step backwards between
-reloads, so a change means a new match started. Deltas that
-were consumed but never delivered — by a `wait` or `get_game_state` the client cancelled (the SDK
-discards a cancelled request's result), a `wait` interrupted by a reset or a not-ready snapshot,
-or a call whose control-channel send failed (e.g. a reply timeout) after it had already taken or
-consumed some — are held server-side as a carry-over tagged with their `match_id`. Rules: a carry
-of the same `match_id` merges (sums) in any order; between two ids the higher one wins and the
-lower is dropped; the carry is folded into the next **ready** reply with the same `match_id` (the
-next `wait`'s totals, or the next `get_game_state`'s `losses_since_last_observe`) and then cleared;
-a reply with a higher `match_id` drops it (it belonged to a match that ended); a `ready:false`
-reply of the same match leaves it pending. A reset detected *during* a `wait` (see `wait`'s
-`interrupted` case above) carries the resetting snapshot's own `losses_since_last_observe` under
-the new id — the bridge clears its loss baseline on map load, so that delta *is* the new match's
-first one — which supersedes the old match's totals. A snapshot without `match_id` (an older
-engine) is never carried and never receives a carry. `match`
+`buildings_built`). The engine sends its own `losses_since_last_observe`, reset whenever it
+*processes* an observe — including one whose reply arrives after the 10 s control timeout or never
+arrives, which would take its losses with it. So the MCP server replaces that field: it keeps, per
+`match_id`, the cumulative `losses` of the last snapshot it actually **delivered** to the caller
+(a `get_game_state` result or `wait`'s `state`), and delivers `losses_since_last_observe` =
+current `losses` − that baseline, per key. The first delivery of a match has no baseline and
+reports the match's cumulative `losses` (the engine's counters start at 0 on map load). A call
+that delivers no snapshot — cancelled by the client (the SDK discards the result), failed or timed
+out on the control channel, answered `ready:false` or with an error reply, an interrupted `wait`,
+or `list_regions` — moves nothing, so the next delivered snapshot covers its losses: the deltas the
+caller sees always sum to the cumulative `losses`. A stale reply delivered after a newer one of the
+same match (two concurrent calls finishing out of order) is clamped at 0 per key and never lowers
+the baseline, so nothing is negative or reported twice. `match_id` is set by the bridge on every
+map load (shell map included) to max(previous + 1, wall-clock seconds) and sent on **every**
+observe reply, the `ready:false` ones too. It keeps increasing across a page reload as well (the
+reload restarts the engine while the MCP server lives on), assuming the wall clock does not step
+backwards between reloads, so a change means a new match started, with its own counters: losses
+of the old match that were never delivered are not carried into it. A snapshot without an integer
+`match_id` (an older engine) is treated as one match, restarted when a counter goes down. `match`
 is derived from the engine's `VictoryConditions`:
 `ongoing`/`won`/`lost`. `lost` is reliable in a 1v1 match; with 3+ sides the engine only declares a
 result once one alliance remains. `speed` (finding D) is `1.00` unless `-slowmo`/`-bridge` is
@@ -430,16 +430,23 @@ previous one belongs to a different `match_id` (a new match started); otherwise 
 holding only the non-empty keys among `structures_started`, `structures_completed`,
 `structures_lost`, `units_new`, `units_gone`, `enemy_seen` (each `{<template>: <count>}`), and
 `{}` when nothing changed. `structures_started`/`structures_lost` are the increase/decrease of
-`structures[t]`; `structures_completed` counts, per `build_plan` template, how many more entries
+`structures[t]`, or the build plan's evidence when that is higher: per template (only when both
+snapshots list the same number of entries for it, so a list rewritten by `set_build_priorities` is
+not misread), entries are counted as finished, scaffold (`built`, `under_construction`) or
+unbuilt, order-independently; a drop in finished or a rise in unbuilt entries is a loss, a rise in
+scaffolds or a drop in unbuilt entries is a start, and each takes the larger of the two bounds. So a
+Power Plant destroyed and another started in the same interval — `structures[t]` unchanged — shows
+as both lost and started (a GLA rebuild hole reports as a scaffold, so a destroyed GLA building
+shows as lost and started: the hole rebuilds itself); `structures_completed` counts, per `build_plan` template, how many more entries
 are finished (`built && under_construction !== true`) in the new snapshot than in the old one —
 order-independent, so a `set_build_priorities` reorder between the two snapshots never misses or
 misattributes a completion, and only templates present in both snapshots' build lists are
 considered; `units_new`/`units_gone` are the increase/decrease of `army.by_type[t]`;
 `enemy_seen[t]` is the increase, summed over every enemy player's `last_seen.army_seen` and
 `.structures_seen`, of the count for `t` (a newly-seen type counts fully). The baseline is the
-last snapshot actually **delivered** to the caller — a call the MCP client cancelled, an error
-reply, an interrupted or not-ready `wait`, and `list_regions` never move it, since the caller never
-saw a snapshot from them.
+last snapshot actually **delivered** to the caller — a call the MCP client cancelled, a failed
+call, an error or not-ready reply, an interrupted or not-ready `wait`, and `list_regions` never move
+it, since the caller never saw a snapshot from them. The loss baseline above follows the same rule.
 
 `alerts` is a list of factual conditions on the current snapshot alone, in this fixed order when
 they apply: `under_attack` (`self.under_attack === true`), `power_negative`
@@ -481,10 +488,12 @@ Rules the code depends on:
 - **Failure modes are explicit.** No tab connected → `send()` rejects immediately (`no browser
   connected`). Tab gone mid-flight → every pending request rejects (`browser disconnected`). No
   reply in 10 s → `reply timeout`. An op that throws inside the engine → `{accepted:false,
-  reason:"exception in bridge op"}` plus a `[BRIDGE] exception in op` line on stderr. The MCP
+  reason:"exception in bridge op"}` plus a `[BRIDGE] exception in op` line on stderr; for
+  `observe` the MCP server renders it `REFUSED: <reason>` and never as a snapshot. The MCP
   server turns a `reply timeout` and `no browser connected` into a plain-language `isError`
   explanation (what it can mean, when to retry or stop), keeping the raw message in parentheses
-  ([§12](#12-troubleshooting)).
+  ([§12](#12-troubleshooting)). A timed-out observe the engine did process still loses no
+  casualties: the server derives every delivered loss delta from the cumulative counters (§5).
 - **Binding.** The engine binds the bridge to a player lazily, in `tick()`, once a player owns
   both a build list and production teams. Under `-bridge` it also requires the recorded faction
   (China) so it cannot pick the opponent. Until bound, `observe` answers `{"ready":false,
@@ -583,9 +592,9 @@ EXTRA=-bridge node tools/mcp-general/test/e2e.scripted.test.mjs
 | `tools-list` | `tools/list` returns the nine tools with valid schemas and `annotations`; `attack` has no `commit` |
 | `tools-forward` | each tool forwards the right `op`/`args`; `wait` polls `observe` until the game clock advances; a result is a plain-text report block plus a JSON block, with no `structuredContent` |
 | `view` | the slimmed snapshot: `map.regions` keeps only the aliases, `build_plan` keeps unfinished entries plus finished-but-`queued` ones (+ `build_plan_done`), `army.teams` dropped, input not mutated |
-| `render-safe` | a bridge error reply (`accepted:false`, no `ready`) through `list_regions` still returns a normal two-block result, not a crash |
-| `changes` | `changes` (first look, started/completed/lost, units, enemy seen) and the six `alerts`, in order |
-| `report` | the report block for every tool: snapshot lines, our own `lost:`/`destroyed:` counts, not-ready, `list_regions` error replies, every `wait` outcome, refusals with `REFUSED` and a retry hint |
+| `render-safe` | a bridge error reply (`accepted:false`, no `ready`) through `list_regions` still returns a normal two-block result, not a crash; through `get_game_state` and `wait` it renders `REFUSED`, gets no `changes` and moves no baseline |
+| `changes` | `changes` (first look, started/completed/lost, units, enemy seen; a same-type loss and start in one interval both reported from the build plan) and the six `alerts`, in order |
+| `report` | the report block for every tool: snapshot lines, our own `lost:`/`destroyed:` counts, not-ready, error replies (`REFUSED`) for `list_regions`, `get_game_state` and `wait`, never a made-up snapshot headline, every `wait` outcome, refusals with `REFUSED` and a retry hint |
 | `control-error` | a reply timeout and "no browser connected" come back as an explained `isError` text; other channel errors keep the plain shape |
 | `control-channel` | the Node WS handshake, framing and id matching against a mock tab |
 | `coexist` | `/mqtt` and `/control` on one server: neither handler kills the other's socket |
@@ -596,7 +605,7 @@ EXTRA=-bridge node tools/mcp-general/test/e2e.scripted.test.mjs
 | `validate` | every schema rule in `tools.mjs` is enforced; an invalid call is `isError` and never reaches the channel; an invalid `wait` does not sleep |
 | `ws-frame` | a frame header over 1 MiB is refused before buffering; both `/control` and `/mqtt` drop such a client |
 | `wait-not-ready` | `wait` polls through a frameless `ready:false` observe instead of crashing on it |
-| `wait-interrupt` | a `match_id` change or `ready:false` mid-wait interrupts it; the loss carry-over merges per `match_id` in any order, drops across a newer match (a page reload included), and survives cancels and failed sends |
+| `wait-interrupt` | a `match_id` change or `ready:false` mid-wait interrupts it; delivered loss deltas come from the cumulative counters, so cancelled, failed and timed-out calls (the engine counted the observe, the reply was lost) lose nothing, not-ready replies move no baseline, a new match (a page reload included) starts from its own counters, and an out-of-order stale reply never goes negative |
 
 The wire tests set `EXTRA` through `test/lib/bridge-extra.mjs`, which **adds** `-control` to
 whatever you export rather than replacing it: `EXTRA='-aidifficulty hard' node …/attack.wire.test.mjs`

@@ -88,7 +88,17 @@ function renderSnapshot(snap) {
 
 function notReady(toolName, result) {
   const retry = toolName === 'list_regions' ? 'list_regions' : 'get_game_state';
-  return `Not ready: ${result.reason ?? 'no reason given'}. Wait a few seconds and call ${retry} again.`;
+  return `Not ready: ${result?.reason ?? 'no reason given'}. Wait a few seconds and call ${retry} again.`;
+}
+
+// Anything that should be a snapshot (get_game_state's result, wait's
+// `state`): only a `ready:true` reply renders as one. A bridge error reply
+// (`{accepted:false, reason}`, no `ready`) is a refusal, and anything else is
+// not ready -- never a made-up "undefined | cash undefined" headline.
+function renderObservation(toolName, snap) {
+  if (snap && snap.accepted === false && snap.ready !== true) return `REFUSED: ${snap.reason ?? 'no reason given'}`;
+  if (!snap || snap.ready !== true) return notReady(toolName, snap);
+  return renderSnapshot(snap);
 }
 
 // Report-only rounding; the JSON block still carries the raw float.
@@ -98,10 +108,11 @@ function roundGameSeconds(x) {
 
 function renderWait(result) {
   if (result.cancelled) return 'Wait cancelled.';
+  if (result.refused) return `REFUSED: ${result.reason ?? 'no reason given'}`;
   if (result.interrupted) return `Wait interrupted: ${result.reason}. Call get_game_state before acting.`;
   if (!result.accepted) return `Wait did not start: ${result.reason}.`;
   const headline = `Waited ${roundGameSeconds(result.waited_game_seconds)} game s (${result.completed ? 'completed' : 'cut short by the wall cap'})`;
-  return `${headline}\n${renderSnapshot(result.state)}`;
+  return `${headline}\n${renderObservation('wait', result.state)}`;
 }
 
 function refusalHint(reason) {
@@ -142,7 +153,7 @@ export function renderReport(toolName, result) {
   result = result ?? {};
   if (result.ready === false) return notReady(toolName, result);
   if (toolName === 'wait') return renderWait(result);
-  if (toolName === 'get_game_state') return renderSnapshot(result);
+  if (toolName === 'get_game_state') return renderObservation(toolName, result);
   if (toolName === 'list_regions') {
     if (result.accepted === false) return `REFUSED: ${result.reason}`;
     if (!Array.isArray(result.regions)) return notReady(toolName, result);

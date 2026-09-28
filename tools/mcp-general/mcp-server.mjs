@@ -75,26 +75,47 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
     return trace.setSpan(context.active(), matchSpan);
   };
 
-  // Server-level carry-over: losses_since_last_observe deltas that were
-  // consumed by an internal observe (inside `wait`, or by an observe-based
-  // tool whose own reply got cancelled or errored) but never delivered in any
-  // reply. The bridge resets its delta on every observe, so those losses
-  // exist nowhere else; keep them here and fold them into the next READY
-  // reply of the same match.
-  //
-  // "Same match" is the engine's match_id, sent on every observe reply (ready
-  // or not). The bridge sets it on every map load to max(previous + 1,
-  // wall-clock seconds), so it keeps increasing across a page reload too
-  // (which restarts the engine while this server lives on) -- assuming the
-  // wall clock does not step backwards between reloads. Hence:
-  //   - addCarry with the carry's own id merges (sums), in any order;
-  //   - a different id: the higher id wins, the lower one is dropped;
-  //   - a ready reply with the same id receives the carry; a reply with a
-  //     higher id (ready or not) drops it; a not-ready reply with the same id,
-  //     or a reply with a lower id, leaves it pending.
-  // A snapshot without an integer match_id (an older engine) cannot be tied
-  // to a match: its deltas are never carried and it never receives a carry.
-  let carryLosses = null; // { delta: {...}, matchId: N } | null
+  // Casualty reports are derived HERE, from the engine's cumulative `losses`
+  // counters, never from its `losses_since_last_observe`: the engine resets
+  // that delta whenever it PROCESSES an observe, whether or not the reply
+  // reaches us (a reply that lands after the 10 s control timeout, or never,
+  // takes its delta with it). So, per match_id, keep the cumulative `losses`
+  // of the last snapshot actually delivered to the caller, and deliver
+  //   losses_since_last_observe = current cumulative - last delivered cumulative.
+  // The first delivery of a match has no baseline and reports the match's
+  // cumulative counters (the engine's counters start at 0 on map load, so
+  // that is everything since the match began -- the same rule as the
+  // engine's own first-observe-after-bind delta). A cancelled, failed,
+  // timed-out, refused or not-ready call delivers nothing and moves nothing,
+  // so the next delivered reply covers its losses. Cumulative counters never
+  // decrease within a match, so a stale reply delivered after a newer one
+  // (two concurrent calls finishing out of order) is clamped at 0 per key
+  // and the baseline keeps the higher value: nothing negative, nothing twice.
+  // `match_id` is set by the bridge on every map load to max(previous + 1,
+  // wall-clock seconds), so it keeps increasing across a page reload too; a
+  // new id is a new match with its own counters. A snapshot without an
+  // integer match_id (an older engine) is keyed as one match, reset when a
+  // counter goes down.
+  const LOSS_KEYS = ['units_lost', 'buildings_lost', 'units_destroyed',
+    'buildings_destroyed', 'units_built', 'buildings_built'];
+  const lossBase = new Map(); // match key -> cumulative losses last delivered
+  const deliveredLosses = (raw) => {
+    const cur = raw.losses && typeof raw.losses === 'object' ? raw.losses : {};
+    const num = (v) => (Number.isFinite(v) ? v : 0);
+    const key = Number.isInteger(raw.match_id) ? raw.match_id : 'no-match-id';
+    let base = lossBase.get(key);
+    if (key === 'no-match-id' && base && LOSS_KEYS.some((k) => num(cur[k]) < base[k])) base = undefined;
+    const delta = {}, next = {};
+    for (const k of LOSS_KEYS) {
+      const c = num(cur[k]), b = base ? base[k] : 0;
+      delta[k] = Math.max(0, c - b);
+      next[k] = Math.max(c, b);
+    }
+    lossBase.delete(key);           // re-insert: the Map's order is most-recent-last
+    lossBase.set(key, next);
+    while (lossBase.size > 8) lossBase.delete(lossBase.keys().next().value); // old matches
+    return delta;
+  };
 
   // Last raw snapshot actually DELIVERED to the caller (get_game_state's
   // result, or wait's returned `state`). Used as the baseline for `changes`;
@@ -102,32 +123,17 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
   // what the caller last saw.
   let lastLook = null;
 
-  // Decorate a raw ready snapshot for delivery: diff against the last snapshot
-  // the caller actually received, compute alerts, then slim it. Call this only
-  // on the path that returns the reply; a cancelled or failed call never gets
-  // here, so the baseline keeps pointing at what the caller last saw.
+  // Decorate a raw READY snapshot for delivery: diff against the last snapshot
+  // the caller actually received, derive the loss delta from the cumulative
+  // counters, compute alerts, then slim it. Call this only on the path that
+  // returns the reply; a cancelled, failed, refused or not-ready call never
+  // gets here, so both baselines keep pointing at what the caller last saw.
   const deliver = (raw) => {
     const changes = computeChanges(lastLook, raw);
     const alerts = computeAlerts(raw);
+    const losses_since_last_observe = deliveredLosses(raw);
     lastLook = raw;
-    return shapeSnapshot({ ...raw, changes, alerts }).view;
-  };
-  const hasId = (id) => Number.isInteger(id);
-  const addCarry = (delta, matchId) => {
-    if (!delta || !hasId(matchId)) return;
-    if (carryLosses && carryLosses.matchId > matchId) return;           // older match: drop the incoming
-    if (!carryLosses || carryLosses.matchId < matchId) carryLosses = { delta: {}, matchId }; // newer match wins
-    for (const [k, v] of Object.entries(delta)) carryLosses.delta[k] = (carryLosses.delta[k] ?? 0) + v;
-  };
-  // Return the carry if `reply` should receive it (and clear it), per the
-  // rules above; otherwise null (the carry is dropped or kept as they say).
-  const takeCarryFor = (reply) => {
-    if (!carryLosses || !reply || !hasId(reply.match_id)) return null;
-    if (reply.match_id > carryLosses.matchId) { carryLosses = null; return null; } // stale: drop
-    if (reply.match_id < carryLosses.matchId || !isReady(reply)) return null;       // keep pending
-    const { delta } = carryLosses;
-    carryLosses = null;
-    return delta;
+    return shapeSnapshot({ ...raw, losses_since_last_observe, changes, alerts }).view;
   };
 
   // tools/list — the discovery mechanism (spec Appendix B): return every tool's
@@ -157,9 +163,12 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
   // The engine can reply `ready:false` (e.g. "bound player not found") WITH a
   // finite frame (ControlBridge.cpp:757/764 send a frame on every reply,
   // ready or not) -- a finite frame alone does not mean the match is ready.
-  // Shared by `wait`'s polling loop and the carry-over delivery check above
-  // (only deliver the carry into a reply that is actually ready).
+  // Shared by `wait`'s polling loop and get_game_state's delivery check.
   const isReady = (o) => !!(o && o.ready === true && Number.isFinite(o.frame));
+  // The engine answers a failed op with `{accepted:false, reason}` and no
+  // `ready` field (e.g. "exception in bridge op"): not a snapshot, never
+  // delivered, and a wait stops on it instead of polling it until the cap.
+  const isRefusal = (o) => !!(o && o.accepted === false && o.ready !== true);
 
   // The bare forwarding logic: validate the name, run one op, return the
   // reply. `signal` (from tools/call's `extra.signal`) fires when the client
@@ -177,30 +186,18 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
       return { isError: true, content: [{ type: 'text', text: `invalid arguments for ${name}: ${problems.join('; ')}` }] };
     }
     let result;
-    // Losses this call has taken out of the carry or consumed from the bridge
-    // but not yet handed to a reply or back to the carry. Every exit path
-    // must settle it; the catch below puts it back if a send throws.
-    let owed = null; // { delta, matchId } | null
     try {
       if (tool.name === 'wait') {
         // Game time, not wall time: under slow-mo, wall seconds are a fraction
         // of game seconds, so poll observe until the GAME clock has advanced.
-        // Return the final snapshot, with losses_since_last_observe replaced by
-        // the sum of every internal observe's delta (the bridge resets it on
-        // each one). The wall cap fits generic MCP client timeouts (50s by
-        // default, injectable as waitWallCapMs for tests).
+        // Return the final snapshot, delivered like get_game_state's: its
+        // losses_since_last_observe covers everything since the caller's last
+        // delivered snapshot (derived from the cumulative counters, so every
+        // internal observe is included without summing). The wall cap fits
+        // generic MCP client timeouts (50s by default, injectable as
+        // waitWallCapMs for tests).
         const seconds = args.seconds ?? 5;   // validated: a number in 1..30
         const FPS = 30, t0 = Date.now();
-        // All six keys start at 0 so a capped/zero-iteration wait still
-        // returns every key §5 promises.
-        const totalLosses = {
-          units_lost: 0, buildings_lost: 0, units_destroyed: 0,
-          buildings_destroyed: 0, units_built: 0, buildings_built: 0,
-        };
-        const accumulate = (delta) => {
-          if (!delta) return;
-          for (const [k, v] of Object.entries(delta)) totalLosses[k] = (totalLosses[k] ?? 0) + v;
-        };
         const cancelledReply = () => {
           const cancelled = { accepted: false, completed: false, cancelled: true, wall_seconds: (Date.now() - t0) / 1000 };
           return {
@@ -210,32 +207,26 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
             ],
           };
         };
-        // Hand the accumulated totals back to the carry (cancel, interruption).
-        const carryTotals = () => { addCarry(totalLosses, owed?.matchId); owed = null; };
-        // Nothing to deliver to: don't consume a delta into the void.
         if (signal?.aborted) return cancelledReply();
-        // Poll until a ready snapshot, or give up at the wall cap. A
-        // not-ready reply carries no losses, but its match_id still counts:
-        // if it is already a newer match, the pending carry is stale and is
-        // dropped (takeCarryFor), whether or not a cancel follows.
-        const pollReady = async () => {
-          const o = await control.send({ op: 'observe', args: {} });
-          if (!isReady(o)) takeCarryFor(o);
-          return o;
-        };
-        let obs = await pollReady();
-        while (!isReady(obs) && Date.now() - t0 < waitWallCapMs) {
+        // Poll until a ready snapshot (or a refusal), or give up at the wall cap.
+        const observe = () => control.send({ op: 'observe', args: {} });
+        let obs = await observe();
+        while (!isReady(obs) && !isRefusal(obs) && Date.now() - t0 < waitWallCapMs) {
           if (signal?.aborted) return cancelledReply();
           await sleepAbortable(500, signal);
           if (signal?.aborted) return cancelledReply();
-          obs = await pollReady();
+          obs = await observe();
         }
-        // A cancel can land during that last observe: carry its delta.
-        if (signal?.aborted) {
-          if (isReady(obs)) addCarry(obs.losses_since_last_observe, obs.match_id);
-          return cancelledReply();
-        }
-        if (!isReady(obs)) {
+        if (signal?.aborted) return cancelledReply();
+        if (isRefusal(obs)) {
+          result = {
+            accepted: false,
+            completed: false,
+            refused: true,
+            reason: obs.reason ?? 'observe refused',
+            wall_seconds: (Date.now() - t0) / 1000,
+          };
+        } else if (!isReady(obs)) {
           result = {
             accepted: false,
             completed: false,
@@ -243,47 +234,31 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
             wall_seconds: (Date.now() - t0) / 1000,
           };
         } else {
-          // The first ready snapshot is the baseline for the CLOCK only: its
-          // delta covers the interval since the previous observe and IS summed
-          // in, as is any pending carry of this same match.
+          // The first ready snapshot is the baseline for the CLOCK only.
           const matchId = obs.match_id;
           const start = obs.frame;
-          owed = { delta: totalLosses, matchId };
-          accumulate(obs.losses_since_last_observe);
-          accumulate(takeCarryFor(obs));
           let lastGood = obs; // last snapshot of THIS match
           let interrupted = null;
           while (obs.frame - start < seconds * FPS && Date.now() - t0 < waitWallCapMs) {
-            // Stop promptly on cancellation; the consumed totals go to the carry.
-            if (signal?.aborted) { carryTotals(); return cancelledReply(); }
+            if (signal?.aborted) return cancelledReply();
             await sleepAbortable(500, signal);
-            if (signal?.aborted) { carryTotals(); return cancelledReply(); }
-            obs = await control.send({ op: 'observe', args: {} });
+            if (signal?.aborted) return cancelledReply();
+            obs = await observe();
             // A match_id change or a not-ready snapshot means the match was
             // reset (or stopped) mid-wait: never build a `state` mixing two
-            // matches. Same handling whether or not a cancel landed meanwhile:
-            // the old totals go to the carry under the old id, and on a reset
-            // the new snapshot's own delta (the new match's first, the bridge
-            // cleared its baseline on map load) goes in under the new id --
-            // the higher id wins, so the old totals are dropped. After a
-            // not-ready snapshot they stay pending: delivered if this match
-            // resumes, dropped once a newer match replies.
+            // matches. Nothing is delivered, so the next delivered snapshot's
+            // losses cover this interval (same match) or start from the new
+            // match's own counters (new match_id).
             if (!isReady(obs) || obs.match_id !== matchId) {
-              carryTotals();
-              if (isReady(obs)) {
-                addCarry(obs.losses_since_last_observe, obs.match_id);
-                interrupted = 'match reset: match_id changed';
-              } else {
-                interrupted = 'game stopped being ready';
-              }
+              if (isRefusal(obs)) interrupted = `bridge refused observe: ${obs.reason ?? 'no reason given'}`;
+              else if (isReady(obs)) interrupted = 'match reset: match_id changed';
+              else interrupted = 'game stopped being ready';
               break;
             }
-            accumulate(obs.losses_since_last_observe);
             lastGood = obs;
-            if (signal?.aborted) { carryTotals(); return cancelledReply(); }
           }
+          if (signal?.aborted) return cancelledReply();
           if (interrupted) {
-            if (signal?.aborted) return cancelledReply();
             result = {
               accepted: false,
               completed: false,
@@ -294,24 +269,21 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
             };
           } else {
             const completed = (obs.frame - start) >= seconds * FPS;
-            owed = null; // delivered in this reply
             result = {
               accepted: true,
               completed,
               waited_game_seconds: (obs.frame - start) / FPS,
               wall_seconds: (Date.now() - t0) / 1000,
               frame: obs.frame,   // backward compat: top-level frame, mirrors state.frame
-              state: deliver({ ...obs, losses_since_last_observe: totalLosses }),
+              state: deliver(obs),
             };
           }
         }
       } else if (tool.name === 'list_regions') {
-        // One observe, discarded in shape: this reply never shows losses, so
-        // its delta always goes to the carry (same match_id bookkeeping as
-        // get_game_state) whether or not the client already cancelled --
-        // there is no "merge into this reply" path to take instead.
+        // One observe, discarded in shape: this reply never shows losses, and
+        // since deltas are derived from cumulative counters at delivery, the
+        // delta the engine reset on this observe is not lost.
         const obs = await control.send({ op: 'observe', args: {} });
-        if (isReady(obs)) addCarry(obs.losses_since_last_observe, obs.match_id);
         result = obs.ready !== true
           ? obs
           : { ready: true, regions: obs.map?.regions ?? [], aliases: (obs.map?.regions ?? []).filter(isRegionAlias) };
@@ -319,34 +291,17 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
         // Forward the validated args as the envelope's `args`; the C++ bridge
         // reads args.order / args.teams / args.target_region / args.region.
         result = await control.send({ op: tool.op, args });
-        // get_game_state (the only other tool whose op is 'observe'): deliver
-        // any carry into this reply per the match_id rules. If the client
-        // already cancelled this call, the SDK discards the reply, so leave
-        // the carry alone and add this call's own delta to it instead.
+        // get_game_state (the only other tool whose op is 'observe'): only a
+        // ready, non-cancelled reply is delivered (gets `changes`/`alerts`/the
+        // derived loss delta and moves both baselines). A refusal or a
+        // not-ready reply passes through unchanged.
         if (tool.op === 'observe' && result) {
-          if (signal?.aborted) {
-            if (isReady(result)) addCarry(result.losses_since_last_observe, result.match_id);
-          } else {
-            // Taken only after the send succeeded, and merged synchronously:
-            // a failed send leaves the carry untouched.
-            const carry = takeCarryFor(result);
-            if (carry) {
-              const merged = { ...(result.losses_since_last_observe ?? {}) };
-              for (const [k, v] of Object.entries(carry)) merged[k] = (merged[k] ?? 0) + v;
-              result = { ...result, losses_since_last_observe: merged };
-            }
-          }
-          // Slim the snapshot for the caller only after carry/loss merging
-          // above (which reads losses_since_last_observe on the raw shape).
-          // Only a ready, non-cancelled reply gets `changes`/`alerts` and
-          // moves the `changes` baseline.
           result = (!signal?.aborted && isReady(result)) ? deliver(result) : shapeSnapshot(result).view;
         }
       }
     } catch (e) {
-      // A failed send (e.g. reply timeout): put back whatever this call had
-      // taken from the carry or consumed, so the next reply still sees it.
-      if (owed) addCarry(owed.delta, owed.matchId);
+      // A failed send (e.g. reply timeout) delivers nothing, so neither
+      // baseline moves: the next delivered reply still covers its losses.
       return {
         isError: true,
         content: [{ type: 'text', text: explainControlError(e && e.message ? e.message : String(e)) }],

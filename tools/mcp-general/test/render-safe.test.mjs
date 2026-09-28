@@ -78,3 +78,66 @@ test('get_game_state: a renderReport-only throw (bad-shaped enemy.threats_near_m
 
   await client.close();
 });
+
+// Finding 2 at the MCP level: the same bridge error reply on get_game_state
+// and on wait's internal observe. It must render as REFUSED (never a made-up
+// "undefined | cash undefined" snapshot), carry no `changes`/`alerts`, and
+// not move the `changes` baseline: the next ready snapshot is still a first look.
+async function connectWith(send, extra = {}) {
+  const server = createMcpServer({ control: { send }, ...extra });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  const client = new Client({ name: 'render-safe-refused', version: '0.0.0' }, { capabilities: {} });
+  await client.connect(clientTransport);
+  return client;
+}
+const REFUSED_REPLY = { accepted: false, reason: 'exception in bridge op' };
+const READY = { ready: true, frame: 100, match_id: 3, match: 'ongoing', self: { faction: 'China', cash: 1, power: { surplus: 0 } },
+  structures: {}, army: { total: 0, by_type: {} }, production: [], build_plan: [], enemy: { players: [] },
+  losses: { units_lost: 0, buildings_lost: 0, units_destroyed: 0, buildings_destroyed: 0, units_built: 0, buildings_built: 0 } };
+
+test('get_game_state: a refused observe renders REFUSED, gets no changes, and does not move the baseline', async () => {
+  let reply = REFUSED_REPLY;
+  const client = await connectWith(async () => structuredClone(reply));
+  const res = await client.callTool({ name: 'get_game_state', arguments: {} });
+  assert.ok(!res.isError, JSON.stringify(res));
+  assert.equal(res.content[0].text, 'REFUSED: exception in bridge op');
+  const data = JSON.parse(res.content.at(-1).text);
+  assert.deepEqual(data, REFUSED_REPLY, 'the JSON block is the bridge reply, untouched');
+  reply = READY;
+  const next = JSON.parse((await client.callTool({ name: 'get_game_state', arguments: {} })).content.at(-1).text);
+  assert.deepEqual(next.changes, { first_look: true }, 'a refused reply never became the baseline');
+  await client.close();
+});
+
+test('wait: a refused observe stops the wait with REFUSED, not a fabricated snapshot or a 50 s poll', async () => {
+  let observes = 0;
+  const client = await connectWith(async () => { observes += 1; return structuredClone(REFUSED_REPLY); });
+  const t0 = Date.now();
+  const res = await client.callTool({ name: 'wait', arguments: { seconds: 5 } });
+  assert.ok(!res.isError, JSON.stringify(res));
+  assert.equal(res.content[0].text, 'REFUSED: exception in bridge op');
+  const data = JSON.parse(res.content.at(-1).text);
+  assert.equal(data.accepted, false);
+  assert.equal(data.completed, false);
+  assert.equal(data.refused, true);
+  assert.equal(data.state, undefined, 'no snapshot built from a refusal');
+  assert.equal(observes, 1, 'the wait stops at the first refusal');
+  assert.ok(Date.now() - t0 < 2000, 'returns at once');
+  await client.close();
+});
+
+test('wait: a refused observe after the baseline interrupts the wait without a state', async () => {
+  let n = 0;
+  const client = await connectWith(async () => {
+    n += 1;
+    return n === 1 ? structuredClone(READY) : structuredClone(REFUSED_REPLY);
+  });
+  const res = await client.callTool({ name: 'wait', arguments: { seconds: 5 } });
+  const data = JSON.parse(res.content.at(-1).text);
+  assert.equal(data.interrupted, true, JSON.stringify(data));
+  assert.equal(data.state, undefined);
+  assert.match(data.reason, /exception in bridge op/);
+  assert.doesNotMatch(res.content[0].text, /undefined|cash/);
+  await client.close();
+});

@@ -17,14 +17,14 @@ const control = {
   send: async (msg) => {
     sent.push(msg);
     // wait's observe needs a frame back (advancing 30/call = 1 game second at
-    // 30 FPS) plus a per-observe loss delta, so wait's accumulation can be
-    // asserted; everything else just echoes.
+    // 30 FPS) plus cumulative loss counters growing by one per observe, so
+    // wait's delivered delta can be asserted; everything else just echoes.
     return msg.op === 'observe'
       ? {
           ready: true,
           frame: (frame += 30),
-          losses_since_last_observe: {
-            units_lost: 1,
+          losses: {
+            units_lost: sent.filter((m) => m.op === 'observe').length, // one more per observe
             buildings_lost: 0,
             units_destroyed: 0,
             buildings_destroyed: 0,
@@ -85,7 +85,7 @@ assert.deepEqual(sent.at(-1), { op: 'train_now', args: { unit: 'crusader_tank' }
 
 // 6) wait -> no bridge op; polls observe until the GAME clock (not wall
 // clock) has advanced by `seconds`, and returns the final snapshot with
-// losses_since_last_observe summed over every internal observe.
+// losses_since_last_observe covering every internal observe.
 const beforeWait = sent.length;
 const waitRes = await call('wait', { seconds: 2 });
 const internalObserves = sent.slice(beforeWait).filter((m) => m.op === 'observe').length;
@@ -93,12 +93,12 @@ assert.equal(waitRes.accepted, true);
 assert.equal(waitRes.completed, true);
 assert.ok(waitRes.waited_game_seconds >= 2, `waited ${waitRes.waited_game_seconds} game s`);
 assert.equal(waitRes.state.ready, true, 'wait must return the snapshot it ended on');
-// Every internal observe contributes its delta, the clock baseline included: the
-// bridge resets the delta on that observe too, so dropping it would lose those losses.
+// The delta covers everything since the caller's last delivered snapshot
+// (get_game_state above): every internal observe, the clock baseline included.
 assert.equal(
   waitRes.state.losses_since_last_observe.units_lost,
   internalObserves,
-  'wait must sum losses_since_last_observe over every internal observe, baseline included',
+  'wait\'s delta must cover every internal observe since the last delivered snapshot, baseline included',
 );
 
 // Full forwarded op sequence up to wait, then every op wait sent is an observe.
