@@ -159,7 +159,15 @@ echo "== MCP server unit suite (tools/mcp-general, no browser, no engine) =="
 if [ ! -d tools/mcp-general/node_modules ]; then
   npm ci --prefix tools/mcp-general --no-audit --no-fund
 fi
-mcp_tests=$(cd tools/mcp-general && ls test/*.test.mjs | grep -v -e wire -e e2e)
+mcp_tests=$(cd tools/mcp-general && ls test/*.test.mjs 2>/dev/null | grep -v -e wire -e e2e || true)
+if [ -z "$mcp_tests" ]; then
+  # Under `set -euo pipefail`, `ls | grep` with no matching line failing silently
+  # (grep exits 1 when nothing matches) would otherwise make this assignment kill
+  # the script with no explanation. Make the empty case explicit instead.
+  echo "  FAIL: MCP unit suite -- no MCP unit tests found (test/*.test.mjs matched none after"
+  echo "  excluding -e wire -e e2e); check tools/mcp-general/test/"
+  exit 1
+fi
 if (cd tools/mcp-general && node --test $mcp_tests); then
   echo "  PASS: MCP unit suite ($(echo "$mcp_tests" | wc -l) files)"
 else

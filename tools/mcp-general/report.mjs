@@ -12,31 +12,42 @@ const WRITE_TOOLS = new Set([
 const join = (obj) => Object.keys(obj).join(', ');
 const joinCounts = (obj) => Object.entries(obj).map(([t, c]) => `${t} x${c}`).join(', ');
 
-function destroyedClause(losses) {
-  const units = losses?.units_destroyed ?? 0;
-  const buildings = losses?.buildings_destroyed ?? 0;
-  if (!units && !buildings) return null;
-  const bits = [];
-  if (units) bits.push(`${units} units`);
-  if (buildings) bits.push(`${buildings} buildings`);
-  return `destroyed: ${bits.join(', ')}`;
-}
-
-function lostClause(losses) {
-  const units = losses?.units_lost ?? 0;
-  const buildings = losses?.buildings_lost ?? 0;
-  if (!units && !buildings) return null;
+// The per-template parts of "Since last look" (from `changes`) already use
+// "lost <template>" for a structure named by the build plan/structures diff
+// (e.g. "lost AmericaPowerPlant"). The engine's own cumulative loss COUNTERS
+// (`losses_since_last_observe`) used to render as a second, differently
+// shaped "lost: N building(s)" clause right after it -- on a single loss
+// that read as "lost AmericaPowerPlant; lost: 1 building", which looks like
+// two separate losses. Render the counters as one unambiguous `totals:`
+// clause instead (never starting with the bare word "lost"), always after
+// the per-template parts, carrying both the "lost" and "destroyed" counters
+// together so there is exactly one totals clause per report line.
+function countBits(units, buildings) {
   const bits = [];
   if (units) bits.push(`${units} unit${units === 1 ? '' : 's'}`);
   if (buildings) bits.push(`${buildings} building${buildings === 1 ? '' : 's'}`);
-  return `lost: ${bits.join(', ')}`;
+  return bits;
+}
+
+function totalsClause(losses) {
+  const bits = [];
+  const lost = countBits(losses?.units_lost ?? 0, losses?.buildings_lost ?? 0);
+  if (lost.length) bits.push(`lost ${lost.join(', ')}`);
+  const destroyed = countBits(losses?.units_destroyed ?? 0, losses?.buildings_destroyed ?? 0);
+  if (destroyed.length) bits.push(`destroyed ${destroyed.join(', ')}`);
+  return bits.length ? `totals: ${bits.join(', ')}` : null;
 }
 
 function sinceLastLook(changes, losses) {
   const parts = [];
   if (changes) {
     if (changes.first_look) parts.push('first look of this match');
-    else {
+    else if (changes.stale) {
+      // An older reply that arrived after a newer one already delivered
+      // (two overlapping calls resolving out of order): never diffed
+      // against the newer baseline (see mcp-server.mjs `isStaleLook`).
+      parts.push('stale reply (an older look arrived after a newer one); not compared to your last look');
+    } else {
       if (changes.structures_started) parts.push(`started ${join(changes.structures_started)}`);
       if (changes.structures_completed) parts.push(`finished ${join(changes.structures_completed)}`);
       if (changes.structures_lost) parts.push(`lost ${join(changes.structures_lost)}`);
@@ -46,10 +57,8 @@ function sinceLastLook(changes, losses) {
       if (changes.enemy_seen) parts.push(`enemy seen: ${joinCounts(changes.enemy_seen)}`);
     }
   }
-  const lost = lostClause(losses);
-  if (lost) parts.push(lost);
-  const destroyed = destroyedClause(losses);
-  if (destroyed) parts.push(destroyed);
+  const totals = totalsClause(losses);
+  if (totals) parts.push(totals);
   return parts.length ? parts.join('; ') : 'nothing new';
 }
 

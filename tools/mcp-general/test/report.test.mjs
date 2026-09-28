@@ -49,14 +49,14 @@ test('snapshot: destroyed units/buildings from losses_since_last_observe append 
     changes: { units_gone: { ChinaTankBattleMaster: 1 } },
     losses_since_last_observe: { units_destroyed: 5, buildings_destroyed: 2 },
   }));
-  assert.match(r, /^Since last look: units gone: ChinaTankBattleMaster x1; destroyed: 5 units, 2 buildings$/m);
+  assert.match(r, /^Since last look: units gone: ChinaTankBattleMaster x1; totals: destroyed 5 units, 2 buildings$/m);
 });
 
 test('snapshot: destroyed appears alone when there is otherwise nothing new', () => {
   const r = renderReport('get_game_state', snap({
     losses_since_last_observe: { units_destroyed: 3, buildings_destroyed: 0 },
   }));
-  assert.match(r, /^Since last look: destroyed: 3 units$/m);
+  assert.match(r, /^Since last look: totals: destroyed 3 units$/m);
 });
 
 test('snapshot: no destroyed clause when both counts are zero or missing', () => {
@@ -71,16 +71,16 @@ test('snapshot: a same-turn replacement (build+destroy net to zero in changes) s
     changes: {},
     losses_since_last_observe: { buildings_lost: 1 },
   }));
-  assert.match(r, /^Since last look: lost: 1 building$/m);
+  assert.match(r, /^Since last look: totals: lost 1 building$/m);
   assert.ok(r.split('\n').length <= 6);
 });
 
-test('snapshot: lost units and buildings both render, alongside destroyed', () => {
+test('snapshot: lost units and buildings both render, alongside destroyed, in one totals clause', () => {
   const r = renderReport('get_game_state', snap({
     changes: {},
     losses_since_last_observe: { units_lost: 2, buildings_lost: 1, units_destroyed: 3 },
   }));
-  assert.match(r, /^Since last look: lost: 2 units, 1 building; destroyed: 3 units$/m);
+  assert.match(r, /^Since last look: totals: lost 2 units, 1 building, destroyed 3 units$/m);
 });
 
 test('snapshot: first look', () => {

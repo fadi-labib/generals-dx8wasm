@@ -35,7 +35,7 @@ Command & Conquer: Generals Zero Hour skirmish against the built-in AI.
 
 | Tool | Bridge op | Purpose |
 |------|-----------|---------|
-| `get_game_state` | `observe` | Fog-limited, decision-oriented snapshot (economy, structures, army, combat state, production, build_plan (unfinished only) + build_plan_done, team_queue, scouted enemy, `changes`, `alerts`). `{"ready":false,...}` until the bridge binds. `map.regions` carries only the semantic aliases (`my_base`/`enemy_start_N`). |
+| `get_game_state` | `observe` | Fog-limited, decision-oriented snapshot (economy, structures, army, combat state, production, `build_plan` (unfinished entries, plus any finished entry still `queued:true`) + `build_plan_done`, team_queue, scouted enemy, `changes`, `alerts`). `{"ready":false,...}` until the bridge binds. `map.regions` carries only the semantic aliases (`my_base`, `enemy_start_N`, `start_N`), plus `map.alias_owners` (the player index behind `my_base` and each `enemy_start_N`). |
 | `list_regions` | — (one `observe` server-side) | The full raw waypoint/trigger name list, for when a semantic alias is not enough. |
 | `set_build_priorities` | `set_build_list` | Ordered list of structures to build (`effect:"priority_changed"`). |
 | `set_team_priorities` | `set_team_priorities` | Unit squads to train + priority (`effect:"priority_changed"`). |
@@ -45,9 +45,9 @@ Command & Conquer: Generals Zero Hour skirmish against the built-in AI.
 | `train_now` | `train_now` | Train one squad of a unit role right now, ahead of team priorities (`effect:"requested_now"`). |
 | `wait` | — | Advance the GAME clock by N seconds (polls `observe`, game time not wall time under slow-mo) and return the final snapshot; its `losses_since_last_observe` covers everything since your last delivered look. |
 
-Region names for `attack`/`scout` come from `get_game_state`'s `map.regions`, which carries only
-`my_base` and `enemy_start_1..N` (once your command center is found); raw waypoint/trigger names
-come from `list_regions`.
+Region names for `attack`/`scout` come from `get_game_state`'s `map.regions`, which carries
+`my_base` and `enemy_start_1..N` (once your command center is found) plus `start_N` (a start
+position with no enemy found at it); raw waypoint/trigger names come from `list_regions`.
 
 Every successful tool result carries a short plain-text report (block 1) plus the same data as
 compact JSON (block 2); no `structuredContent` (Claude Code 2.1.283 shows only structuredContent
@@ -127,20 +127,22 @@ unfold in the browser.
 ## Tests
 
 ```bash
-(cd tools/mcp-general && node --test $(ls test/*.test.mjs | grep -v -e wire -e e2e))   # 16 unit files (49 tests), no game
+(cd tools/mcp-general && node --test $(ls test/*.test.mjs | grep -v -e wire -e e2e))   # the engine-free unit suite, no game
 node tools/mcp-general/test/tools-list.test.mjs      # tools/list discovery (no game)
 node tools/mcp-general/test/tools-forward.test.mjs   # each tool forwards the right op (no game)
 node tools/mcp-general/test/e2e.scripted.test.mjs    # full MCP -> game round-trip (boots the game, ~2-4 min)
 ```
 
+The engine-free unit suite is also run by `scripts/ci.sh` (fast path, no browser, no engine).
+
 ## Notes / known limitations
 
-- `attack`/`scout` take a plain-string region — `map.regions` lists only `my_base` and
-  `enemy_start_1..N` (once your command center is found); `list_regions` returns every raw
-  waypoint/trigger name on the map.
+- `attack`/`scout` take a plain-string region — `map.regions` lists `my_base`, `enemy_start_1..N`
+  (once your command center is found) and `start_N` (a start position with no enemy found at it),
+  plus `map.alias_owners`; `list_regions` returns every raw waypoint/trigger name on the map.
 - The MCP server and the game run in the same process (the server imports
   `serve-game.mjs`). This is intentional: the control channel holds one browser
   socket (the game tab), and the server is the Node side of it.
 - `match` (`ongoing`/`won`/`lost`) comes from the engine's `VictoryConditions`. `lost` is
   reliable in 1v1; with 3+ sides the engine only declares a result once one alliance remains.
-  `lost` has been seen in a live model-driven match (2026-09-28); `won` not yet.
+  Both `lost` and `won` have been seen in live model-driven matches (2026-09-28).

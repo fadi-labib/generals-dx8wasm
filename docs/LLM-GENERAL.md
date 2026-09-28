@@ -310,6 +310,13 @@ the full raw waypoint/trigger list (~250 names on Alpine Assault, mostly noise) 
 is needed for a specific attack or scout target. Both `attack`/`scout` echo back whichever name was
 requested, alias or raw.
 
+`regionByName` (`ControlBridge.cpp`) tries the semantic aliases first, but an alias that fails to
+*resolve* (before `my_base` binds, a malformed suffix, or an out-of-range number) falls through to
+the raw waypoint/trigger lookup instead of refusing outright -- a map with a raw waypoint/trigger
+literally named `my_base`, `enemy_start_N` or `start_N` can still be targeted by that raw name. A
+*resolved* alias still wins outright (it never reaches the raw lookup); an unresolved alias with no
+raw name to match still refuses, exactly as before.
+
 **Logical names → templates.** The bridge matches logical names against `ThingTemplate` names by
 keyword (`ControlBridge.cpp`, `kLogicalMap` / `kUnitLogicalMap`). The unit names are USA-flavoured
 but they are **roles**, resolved per faction — the bridge player is normally the China AI:
@@ -366,17 +373,22 @@ The report block for the same result reads:
 
 ```
 China | cash 8250 | power +3 | 9 units | match ongoing
-Since last look: units new: ChinaTankBattleMaster x1; enemy seen: AmericaVehicleHumvee x2; destroyed: 1 units
+Since last look: units new: ChinaTankBattleMaster x1; enemy seen: AmericaVehicleHumvee x2; totals: destroyed 1 unit
 Alerts: under_attack
 Threats near base: AmericaVehicleHumvee x2
 Building: ChinaTankBattleMaster (42%)
 ```
 
-`Since last look` also renders our own losses from `losses_since_last_observe`
-(`lost: N units, M buildings`, singular when the count is 1), next to `destroyed:` (the enemy's
-losses). A Power Plant destroyed and a new one started in the same interval nets to zero in
-`structures`, but `changes` still reports both (`structures_lost` and `structures_started`, from
-the build plan; see below), and `lost: 1 building` shows on the line too.
+`Since last look` also renders `losses_since_last_observe` (the engine's own cumulative loss
+COUNTERS) as one `totals:` clause at the end of the line, after any per-template parts from
+`changes` -- e.g. `totals: lost 1 building, destroyed 2 units` (singular/plural per count). This
+is deliberately never worded as a bare `lost ...`/`destroyed ...` clause on its own: a per-template
+part from `changes` can also read `lost <Template>` (one building named by the build plan/
+structures diff), and pairing that with an identically-worded counter clause for the SAME loss
+used to read as two losses ("lost AmericaPowerPlant; lost: 1 building") when it was one. A Power
+Plant destroyed and a new one started in the same interval nets to zero in `structures`, but
+`changes` still reports both (`structures_lost` and `structures_started`, from the build plan; see
+below), and the `totals:` clause's `lost 1 building` shows on the line too.
 
 `enemy.*` counts **only objects currently visible to the bound player** — the same
 `getShroudedStatus` gate the human UI uses. An unscouted base is absent, not zero.
@@ -599,7 +611,7 @@ git submodule update --init engine/GeneralsX   # not --recursive: the engine's n
 (cd web-runtime && npm ci && npx playwright install chromium)
 (cd tools/mcp-general && npm ci)
 
-# fast, no game or browser needed (not yet part of scripts/ci.sh; run directly): 16 files, 49 tests
+# fast, no game or browser needed (also run by scripts/ci.sh's fast path): the engine-free unit suite
 (cd tools/mcp-general && node --test $(ls test/*.test.mjs | grep -v -e wire -e e2e))
 
 # live: boots the real game headless on the real GPU, most 1-3 min, some longer (see below)
@@ -631,7 +643,7 @@ EXTRA=-bridge node tools/mcp-general/test/e2e.scripted.test.mjs
 | `view` | the slimmed snapshot: `map.regions` keeps only the aliases, `build_plan` keeps unfinished entries plus finished-but-`queued` ones (+ `build_plan_done`), `army.teams` dropped, input not mutated |
 | `render-safe` | a bridge error reply (`accepted:false`, no `ready`) through `list_regions` still returns a normal two-block result, not a crash; through `get_game_state` and `wait` it renders `REFUSED`, gets no `changes` and moves no baseline |
 | `changes` | `changes` (first look, started/completed/lost, units, enemy seen; a same-type loss and start in one interval both reported from the build plan) and the six `alerts`, in order |
-| `report` | the report block for every tool: snapshot lines, our own `lost:`/`destroyed:` counts, not-ready, error replies (`REFUSED`) for `list_regions`, `get_game_state` and `wait`, never a made-up snapshot headline, every `wait` outcome, refusals with `REFUSED` and a retry hint |
+| `report` | the report block for every tool: snapshot lines, the one `totals:` clause for our own lost/destroyed counts, not-ready, error replies (`REFUSED`) for `list_regions`, `get_game_state` and `wait`, never a made-up snapshot headline, every `wait` outcome, refusals with `REFUSED` and a retry hint |
 | `control-error` | a reply timeout and "no browser connected" come back as an explained `isError` text; other channel errors keep the plain shape |
 | `control-channel` | the Node WS handshake, framing and id matching against a mock tab |
 | `coexist` | `/mqtt` and `/control` on one server: neither handler kills the other's socket |
@@ -765,7 +777,8 @@ tools/mcp-general/
   otel-collector.yaml       optional OTLP collector config
   prompts/general-system.md the playing model's system prompt
   AGENT.md                  the server's own README (MCP client setup)
-  test/                     16 unit files, 16 wire tests, 1 E2E; lib/ (bridge-extra, game-harness, result)
+  test/                     the engine-free unit suite, plus *.wire.test.mjs (need a built engine) and
+                             the scripted E2E; lib/ (bridge-extra, game-harness, result)
 web-mp/control.js           browser side: window.gxControl, the WS, the inbox, size guard
 web-mp/ws-frame.mjs         RFC 6455 server framing shared by /mqtt and /control; 1 MiB frame cap
 web/game-html.mjs           logTags / controlChannel page options (dev server only)

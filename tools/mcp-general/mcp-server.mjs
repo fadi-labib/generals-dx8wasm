@@ -121,7 +121,26 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
   // result, or wait's returned `state`). Used as the baseline for `changes`;
   // a cancelled or failed call never updates it, so it keeps pointing at
   // what the caller last saw.
+  //
+  // Two overlapping calls (e.g. a `wait` and a `get_game_state` in flight at
+  // once) can have their `control.send` replies land out of order: the
+  // reply to the OLDER observe can resolve after a NEWER one already
+  // delivered. Setting `lastLook = raw` unconditionally for whichever reply
+  // arrives last would rewind the baseline to the older snapshot, and the
+  // next delivered reply would then re-diff against it and re-report a
+  // building lost between the older and newer snapshot as lost again (it
+  // was already reported once, when the newer reply delivered first).
+  // So: only ADVANCE `lastLook` when the incoming snapshot is not older than
+  // it (a new match, or the same/greater frame, or no baseline yet); a
+  // stale reply (older frame, same match) is never diffed against the
+  // current (newer) baseline -- that comparison runs backwards in time and
+  // is not meaningful -- it is flagged `{stale: true}` instead, and the
+  // baseline is left exactly where it was.
   let lastLook = null;
+  const isStaleLook = (raw) => !!(lastLook && raw.match_id === lastLook.match_id &&
+    Number.isFinite(raw.frame) && Number.isFinite(lastLook.frame) && raw.frame < lastLook.frame);
+  const isNewerLook = (raw) => !lastLook || raw.match_id !== lastLook.match_id ||
+    !Number.isFinite(raw.frame) || !Number.isFinite(lastLook.frame) || raw.frame >= lastLook.frame;
 
   // Decorate a raw READY snapshot for delivery: diff against the last snapshot
   // the caller actually received, derive the loss delta from the cumulative
@@ -129,10 +148,11 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
   // returns the reply; a cancelled, failed, refused or not-ready call never
   // gets here, so both baselines keep pointing at what the caller last saw.
   const deliver = (raw) => {
-    const changes = computeChanges(lastLook, raw);
+    const stale = isStaleLook(raw);
+    const changes = stale ? { stale: true } : computeChanges(lastLook, raw);
     const alerts = computeAlerts(raw);
     const losses_since_last_observe = deliveredLosses(raw);
-    lastLook = raw;
+    if (isNewerLook(raw)) lastLook = raw;
     return shapeSnapshot({ ...raw, losses_since_last_observe, changes, alerts }).view;
   };
 

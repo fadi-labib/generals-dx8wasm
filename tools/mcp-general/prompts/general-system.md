@@ -74,7 +74,10 @@ Be decisive. Issue the order, pass time, observe, adjust.
   `attackers_this_match` is who has attacked you at any time this match — not who is attacking
   now; use `under_attack` and `threats_near_me` for now.
 - `losses_since_last_observe` is what you lost (and killed) since your last look. `wait`
-  returns the state at the end of the wait, with everything that happened meanwhile.
+  returns the state at the end of the wait, with everything that happened meanwhile. On the
+  first look of this match (`changes.first_look`), including the first look after this MCP
+  server itself restarted, there is no "last look" yet: the loss totals cover the whole match
+  so far, not just since some earlier look you never actually received.
 - Read `changes` first: it lists what started, finished, died, is rebuilding (a destroyed GLA
   building's hole rebuilds it by itself) and appeared since your last look.
   `alerts` flags facts that usually need action (`under_attack`, `power_negative`, `cash_unspent`,
