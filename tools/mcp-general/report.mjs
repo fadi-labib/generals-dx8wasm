@@ -88,7 +88,7 @@ function renderSnapshot(snap) {
 
 function notReady(toolName, result) {
   const retry = toolName === 'list_regions' ? 'list_regions' : 'get_game_state';
-  return `Not ready: ${result.reason}. Wait a few seconds and call ${retry} again.`;
+  return `Not ready: ${result.reason ?? 'no reason given'}. Wait a few seconds and call ${retry} again.`;
 }
 
 // Report-only rounding; the JSON block still carries the raw float.

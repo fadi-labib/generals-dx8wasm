@@ -153,3 +153,10 @@ test('list_regions: any other reply lacking `regions` renders as not ready, inst
   assert.doesNotThrow(() => renderReport('list_regions', { ready: true }));
   assert.match(renderReport('list_regions', { ready: true }), /Not ready/);
 });
+
+test('not ready with no reason given falls back to a plain phrase, not "undefined"', () => {
+  assert.equal(renderReport('get_game_state', { ready: false, frame: 3 }),
+    'Not ready: no reason given. Wait a few seconds and call get_game_state again.');
+  assert.equal(renderReport('list_regions', {}),
+    'Not ready: no reason given. Wait a few seconds and call list_regions again.');
+});
