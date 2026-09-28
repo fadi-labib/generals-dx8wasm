@@ -285,8 +285,8 @@ the Step 4 prompt again.
 | **`build_plan` `built` means started, not finished** | `built:true` appears as soon as the scaffold exists; `under_construction:true` says it is still building. `queued` never clears once set. | Do not count a scaffold as usable. A refusal "already built or queued" for a destroyed building means it is still a priority; wait. |
 | **Raw waypoint names are not in the snapshot** | `map.regions` only lists `my_base`, `enemy_start_N` and `start_N`. | The model calls `list_regions` if it needs a raw name. |
 | **Model's AI defaults to Easy** | Without `-aidifficulty`, China's own AI is Easy, which also sets its economy handicap. | Keep `-aidifficulty medium` (as registered above) or use `hard`. |
-| **`won` has never been seen live** | `lost` has: in a headless model-driven match (2026-09-28) `match` flipped to `lost` and the model stopped by itself. No match has yet ended in a model win while the tools were still answering. | If the model wins, record whether `match` flipped to `won` ([section 10](#10-the-pre-merge-validation-match)). |
-| **The game once stopped answering mid-match** | In one headless match every call timed out from about 9 minutes in, while China was clearly winning; the tab was alive and showed no error. Cause unknown. The timeout error tells the model the match may have ended or stalled, and to stop and tell you if it lasts a minute. | Look at the tab: game-over screen, or frozen? Note the time and what you saw. |
+| ~~**`won` has never been seen live**~~ **Fixed** | Both terminal states are now seen live: in headless model-driven matches (2026-09-28) `match` flipped to `lost` in one run and to `won` in another (run 4), and the model stopped by itself both times. | Nothing to do; if you want to watch it happen, [section 10](#10-the-pre-merge-validation-match) still asks for one human-watched match. |
+| **The game once stopped answering mid-match** | In one headless match (run 1) every call timed out from about 9 minutes in, while China was clearly winning; the tab was alive and showed no error. A later run (run 4) reached a real `won` and kept answering, so reaching the win state is not the cause. Cause still unknown; the page's JS heap was ~2.1 GB at the time, the remaining suspect but unconfirmed. The timeout error tells the model the match may have ended or stalled, and to stop and tell you if it lasts a minute. | Look at the tab: game-over screen, or frozen? Note the time and what you saw. |
 | **Units can appear with no explanation** | In one match 24 artillery units appeared with no order and nothing in the snapshot saying why. | Note it if it happens. |
 | **Does `attack my_base` recall units already on the way?** | Not known: an earlier attack's units may keep going. | Watch the screen when the model pulls back. |
 | **`-bridge` has no spectator view** | You watch the USA AI's raw view. | Use `-control` to see a real match. |
@@ -360,26 +360,26 @@ claude -p --model sonnet --mcp-config /path/to/mcp.json --strict-mcp-config \
 Step 4-style instruction that also says to play to the end without asking
 anyone; the exact text is in the evidence folder below. `--allowedTools` only pre-approves the `generals` tools; it does not take other tools away. In one
 of those runs the session also used Bash (`sleep`) to wait between retries, because the user's own
-Claude Code settings allowed Bash. Add `--disallowedTools Bash` (untested: the flag exists in
-`claude --help` 2.1.283, but these runs did not use it) if an unattended session must not run
-shell commands. Details and logs:
+Claude Code settings allowed Bash. Add `--disallowedTools Bash` if an unattended session must not
+run shell commands — tested in run 4: with the flag set, the session made zero Bash calls over 48
+tool uses and no reply timeouts. Details and logs:
 [`superpowers/evidence/2026-09-28-headless-matches/`](superpowers/evidence/2026-09-28-headless-matches/README.md).
 
 ## 10. The pre-merge validation match
 
 Every review of this branch asked for one full match played by a live model before merging, with a
-human watching. Two unattended model-driven matches have been played (headless, 2026-09-28, see
-`superpowers/RESULTS-llm-general.md`); they proved `lost` but not `won`, and nobody compared the
-signals with the screen. This match is the check that the signals match what is on screen, and
-possibly the first `won`.
+human watching. Three unattended model-driven matches have been played (headless, 2026-09-28, see
+`superpowers/RESULTS-llm-general.md`); they proved both `lost` and `won` flip and stop the model on
+their own, but nobody compared the signals with the screen. This match is the check that the
+signals match what is on screen.
 
 **Play it:** follow sections 4 and 5 with the `-control` registration. Play normally; attack China
 at least once so the combat signals fire, and let the match run to the end.
 
 **Watch for these, and note what you saw:**
 
-1. Did `match` change to `won` or `lost` when the game ended, and did the model stop? (`won` has
-   never been seen yet.)
+1. Did `match` change to `won` or `lost` when the game ended, and did the model stop? (Both have
+   been seen headless; this is the first check with a human watching the screen.)
 2. When you attacked, did the model report `under_attack` and name the right threats
    (`threats_near_me`) within a turn or two?
 3. After a `build_now`, did the structure appear on screen, and did the model's report of
@@ -470,7 +470,7 @@ claude mcp add generals -s user -e PORT=8100 -e 'MAP=Maps\Alpine Assault.map' \
 ---
 
 *Automated verification (see `superpowers/RESULTS-llm-general.md`) covers every tool and signal
-under both modes with a scripted client. Two full matches played by a live model without a human
-watching are recorded there (2026-09-28: one lost, one cut short by the game stopping); a match
-watched by a human has not been recorded yet. [Section 10](#10-the-pre-merge-validation-match) is
-how to do it.*
+under both modes with a scripted client. Three full matches played by a live model without a human
+watching are recorded there (2026-09-28: one lost, one cut short by the game stopping, one won); a
+match watched by a human has not been recorded yet. [Section 10](#10-the-pre-merge-validation-match)
+is how to do it.*

@@ -932,20 +932,35 @@ Task 4). ~~`enemy_start_N` aliases are not validated against an empty or allied 
 center and cached; other starts are `start_N`; `map.alias_owners` is the oracle
 (`regions.wire.test.mjs`, `regions-4start.wire.test.mjs`). Also still open: `match` going
 `won`/`lost` (rather than `ongoing`) is proven only by a live, played-to-completion match — no
-automated test has observed either terminal state. **Update (2026-09-28, two headless
+automated test has observed either terminal state. **Update (2026-09-28, three headless
 model-driven matches, `superpowers/RESULTS-llm-general.md` "Model-driven matches, headless
-(2026-09-28)"):** `won`/`lost` proven live — **partly closed**: `lost` is now observed and
-proven to make the model stop on its own (run 2); `won` is still not observed (run 1's game
-stopped answering while apparently winning, before `match` ever flipped). Still open: **run 1's
-mid-match stop** — every `get_game_state`/`wait` came back `control channel: reply timeout` from
-~9 wall-minutes in (12 timeouts in a row), consistently, with the tab still alive (heap ~2.1 GB, no console error); likely a
-China win in progress (66 enemy units / 9 buildings destroyed, 0 buildings lost) but `won` was
-never observed, so the cause (possibly the win path ending the engine loop) and whether the match
-actually finished are unknown. Evidence (screenshot, numbers, the models' own summaries):
-`superpowers/evidence/2026-09-28-headless-matches/`. Also open from run 2: **an unexplained
-windfall** of 24 `ChinaArtilleryCannon` with no order and nothing in the snapshot saying why, and
-**`attack`'s recall semantics** — whether `attack my_base` redirects units still moving toward an
-earlier `attack` target. Closed by the same day's fix commit (`f0e84d3`): ~~the tool report never
+(2026-09-28)"):** ~~`won`/`lost` proven live~~ **Closed** — run 2 proved `lost` makes the model
+stop on its own; run 4 (repo `bd978b5`, engine `c859036d0`, `--disallowedTools Bash`, no Bash
+calls, no reply timeouts) proved the same for `won`: `match` flipped to `won`, the model's own
+`wait` report read `match won` with `Alerts: match_over`, and the model stopped by itself. Both
+terminal states are now observed live. Run 4 also shows a win does not stop the bridge by itself —
+the model's own decision to stop is what ended the session — which rules out "the win path itself
+kills the control channel" as run 1's cause. **Run 1's mid-match stop** — every
+`get_game_state`/`wait` came back `control channel: reply timeout` from ~9 wall-minutes in (12
+timeouts in a row), consistently, with the tab still alive (no console error) — is **still open,
+cause unknown**: the win path is now ruled out (run 4 kept answering past a win); the page's JS
+heap was measured at ~2.1 GB at the time, which is the remaining suspect but unconfirmed — nothing
+on record ties the stop to memory pressure, only that no other cause has been found. Evidence
+(screenshots, numbers, the models' own summaries):
+`superpowers/evidence/2026-09-28-headless-matches/`. Also open from run 2, confirmed again by run
+4's report: **an unexplained windfall/vanishing** of 24 `ChinaArtilleryCannon` with no order and
+nothing in `changes` saying why, and **`attack`'s recall semantics** — whether `attack my_base`
+redirects units still moving toward an earlier `attack` target. New from run 4's final summary,
+open: `set_team_priorities`'s `active_teams` echoes dozens of unrelated internal skirmish-script
+team names (Garrison P1-P8, Hard Base Expanders, wave-tank teams, etc.) alongside the requested
+roles, making it hard to verify the requested composition actually took effect without cross-
+checking `army.by_type`; army composition drifts from the roles requested via
+`set_team_priorities`/`set_build_priorities` (e.g. asking for crusader_tank/tomahawk but getting
+mostly ChinaTankBattleMaster/ChinaTankGattling/InfantryRedguard) — expected, since these are nudges
+not commands, but worth documenting as a known gap; `under_attack` fires from a unit dying far from
+the base (e.g. a scouting unit deep in enemy territory) with `threats_near_me` empty, conflating
+"a unit died somewhere" with "the base is under threat" — needs a way to distinguish base threat
+from a remote unit loss. Closed by the same day's fix commit (`f0e84d3`): ~~the tool report never
 reached the model~~ (Claude Code 2.1.283 passed only `structuredContent` when present; results no
 longer carry it, and a live check, run 3, showed the model receiving the report);
 ~~a reply timeout did not say whether the game was loading, over or stalled~~ (the error now

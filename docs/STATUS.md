@@ -205,11 +205,13 @@ backend and runs a real, playable build.
   raw names) and a one-call loop (`wait` returns the state). Machine-verified: 16 wire tests and a
   scripted end-to-end match (both `-control` and `-bridge`) on the real GPU
   (`docs/superpowers/RESULTS-llm-general.md` "v2 verification", repo `e82c3cf`, engine
-  `684a873a3`; E2E again at `b80bfad`), plus 16 unit-test files (49 tests). Two unattended
+  `684a873a3`; E2E again at `b80bfad`), plus 16 unit-test files (49 tests). Three unattended
   model-driven matches (headless Claude Code, 2026-09-28): one **lost**, with `match` flipping and
   the model stopping by itself; one cut short when the game stopped answering while China was
-  winning, so `won` is still unseen. **No human has watched a model play a full match yet** — that
-  is the next step before merge — and the remaining findings are in
+  winning (cause unknown, the win path itself since ruled out); one **won** (run 4, repo
+  `bd978b5`, engine `c859036d0`), `match` flipping to `won` and the model stopping by itself —
+  both terminal states are now proven live. **No human has watched a model play a full match yet**
+  — that is the next step before merge — and the remaining findings are in
   [`OPEN-ITEMS.md` §LG](OPEN-ITEMS.md).
   Reference: [`LLM-GENERAL.md`](LLM-GENERAL.md).
 

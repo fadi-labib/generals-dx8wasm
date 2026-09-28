@@ -3,15 +3,16 @@
 
 Kept from a temporary scratch folder that will not survive. The write-up is in
 [`../../RESULTS-llm-general.md`](../../RESULTS-llm-general.md) ("Model-driven matches, headless
-(2026-09-28)"). The full `stream-json` logs (390 KB, 816 KB, 58 KB) are not copied; the numbers
-below were read out of them: turns, cost and duration from the `"type":"result"` line, tool counts
-by counting `tool_use` blocks by name, game time from the last `"frame"` the model received
-(`-slowmofps 30` is real time, so game seconds = frame / 30).
+(2026-09-28)"). The full `stream-json` logs are not copied; the numbers below were read out of
+them: turns, cost and duration from the `"type":"result"` line, tool counts by counting `tool_use`
+blocks by name, game time from the last `"frame"` the model received (`-slowmofps 30` is real
+time, so game seconds = frame / 30).
 
 | File | What it is |
 |---|---|
 | `run2-game-over.jpg` | Headless Chrome screenshot of run 2's GAME OVER screen (23:33:50 UTC, one-minute capture interval) |
 | `run3-report-check.txt` | Run 3's final output, verbatim: the model printing the tool result it received |
+| `run4-won-game-over.jpg` | Headless Chrome screenshot of run 4's GAME OVER screen (17:59:41 UTC, from the USA seat's view), the first live `won` |
 
 ## How the runs were launched
 
@@ -142,3 +143,58 @@ Building: ChinaVehicleDozer (71%), ChinaPowerPlant (under construction)
 
 Runs 1 and 2 never saw a line like these: with `structuredContent` present, Claude Code 2.1.283
 passed the model only the `structuredContent` JSON.
+
+## Run 4 — won; `match` flipped and the model stopped
+
+Same setup as runs 1 and 2: `-bridge -aidifficulty medium -slowmofps 30`, map Alpine Assault,
+`claude -p --model sonnet`, the same `prompt.txt` as runs 1 and 2, and
+`--append-system-prompt-file tools/mcp-general/prompts/general-system.md`. New this run:
+`--disallowedTools Bash` — the manual's suggestion (run 1 used Bash `sleep` loops between retries
+because nothing blocked it) tested for the first time. Repo `bd978b5`, engine `c859036d0` (both
+later than runs 1–3's `69e0bc7`/`f0e84d3`/`684a873a3`).
+
+| | |
+|---|---|
+| Wall time | `duration_ms` 874,518 (14.6 min) |
+| Turns / cost | 48 / $1.20 (`total_cost_usd` 1.19575) |
+| Game time | last frame received 25,609 = **853.6 game-seconds ≈ 14.2 game-minutes** at `-slowmofps 30` (frame/30) — not the "~427 game seconds" the model's own final summary claimed, which was its own unbacked estimate, not a frame count |
+| Tool uses (48 total) | `wait` 29, `set_team_priorities` 5, `set_build_priorities` 3, `scout` 2, `attack` 2, `build_now` 2, `train_now` 2, `ToolSearch` 1, `get_game_state` 1 |
+| Bash calls | 0 — `--disallowedTools Bash` held for the whole session |
+| Errors | none; no reply timeouts |
+| `[BRIDGE]` lines | bound at 17:45:18.979Z; scout to `enemy_start_1`; attacks of 33 units each at 17:50:05.618Z and 17:58:23.865Z, both to `enemy_start_1` |
+| Result | `match` flipped to `won`; the model's last `wait` report read `match won`, with `Alerts: match_over`; the model stopped by itself on seeing it |
+
+The first 33-unit assault (17:50) was thrown away for no kills against a Patriot Battery plus
+Crusader tanks; the model rebuilt a larger combined-arms force and the second 33-unit assault
+(17:58) broke through and ended the match. The GAME OVER screen, captured from the USA seat's view
+(`-bridge` has no spectator view of the bridge player), is
+[`run4-won-game-over.jpg`](run4-won-game-over.jpg) (028-17:59:41.jpg in the run's `shots/`
+directory).
+
+The model's final summary, verbatim (its "~427 game seconds" is wrong; the frame count says
+853.6):
+
+> Match is won — the second assault destroyed the last of the enemy's command structures.
+>
+> ## Final Summary
+>
+> **Result: Victory (China vs America AI)**
+>
+> **Duration:** ~427 game seconds ≈ 7 minutes of match time.
+>
+> **Main events:**
+> - Opened with standard eco build (power plant → barracks → war factory → supply center), reached self-sufficient economy fast (income scaled from 1,600/min to 10,000+/min at peak).
+> - Survived a series of enemy harassment waves (humvees, Comanche helicopters, Chinook air-drops, Crusader/Paladin tanks) that repeatedly picked off units, but base defenses (5 Gattling Cannons) and rebuilt tank squads held the line each time — final kill/death ratio ended roughly 64 kills vs 55 losses in our favor, plus 6 enemy buildings destroyed to our 1.
+> - First massed attack (33 units) on the enemy base was premature and got wiped out by a Patriot Battery + Crusader tanks with zero kills — a costly lesson to scout/soften defenses before committing.
+> - Rebuilt a much larger combined-arms force (tanks, artillery, jets, infantry) while banking a large cash surplus, then launched a second assault that broke through and ended the match in a win.
+>
+> **Tool/report oddities worth flagging:**
+> 1. `set_team_priorities` responses are very noisy — instead of confirming just the roles I asked for (ranger/crusader_tank/etc.), it echoes back dozens of unrelated internal skirmish-script team names (Garrison P1-P8, Hard Base Expanders, H/N/E Wave Tanks, etc.) that I never requested and can't individually control. This makes it hard to verify my actual composition took effect — I had to infer success from `army.by_type` in later snapshots instead.
+> 2. Army composition frequently drifted from what I set (e.g., asking for crusader_tank/tomahawk but receiving mostly ChinaTankBattleMaster/ChinaTankGattling/InfantryRedguard) — the role-to-unit mapping for China doesn't seem to reliably reflect the requested emphasis.
+> 3. A sudden appearance of 24 `ChinaArtilleryCannon` units in one snapshot, then their complete disappearance in the very next snapshot, was unexplained — likely a captured/garrisoned structure or a scripted reinforcement wave, but nothing in `changes` clarified the source.
+> 4. Early `under_attack` alerts sometimes fired from a scout unit dying deep in enemy territory rather than an actual base threat, with `threats_near_me` empty — worth distinguishing "your unit died somewhere" from "your base is under attack" more clearly.
+
+A win does not stop the bridge by itself here either — the model's own tool call (seeing `match
+won`) is what ended the session. Run 1's mid-match stop (game stopped answering while apparently
+winning) had a different cause, still unknown: this run shows a clean win does not, on its own,
+stall the `/control` channel.

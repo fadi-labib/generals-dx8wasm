@@ -470,3 +470,29 @@ its `wait` result is
 **Not addressed by this commit** (tracked in `docs/OPEN-ITEMS.md` §LG): run 1's mid-match stop
 itself (why the game stops answering after an apparent win), the unexplained artillery windfall,
 and `attack`'s recall semantics on units already in transit.
+
+**Run 4 (same day, repo `bd978b5`, engine `c859036d0`) — the model won, live.** Same setup as
+runs 1–2 (`-bridge -aidifficulty medium -slowmofps 30`, Alpine Assault, `claude -p --model
+sonnet`, the same `prompt.txt`, the shipped system prompt), plus `--disallowedTools Bash` — the
+manual's untested suggestion, now tested: the session made 48 tool calls (`wait` 29,
+`set_team_priorities` 5, `set_build_priorities` 3, `scout` 2, `attack` 2, `build_now` 2,
+`train_now` 2, `get_game_state` 1) and zero Bash calls. 14.6 wall-minutes, $1.20. Game time: last
+frame received 25,609 is **853.6 game-seconds ≈ 14.2 game-minutes** at `-slowmofps 30` — not the
+"~427 game seconds" the model's own final summary claimed, which was its own unbacked estimate,
+not a frame count. Two 33-unit assaults on `enemy_start_1` (17:50:05Z, 17:58:23Z); the first was
+thrown away for no kills against base defenses, the second broke through. The model's last `wait`
+report read `match won`, with `Alerts: match_over`, and the model stopped by itself on seeing it —
+**`won` proven live**, alongside `lost` (run 2). No reply timeouts. A GAME OVER screenshot, taken
+from the USA seat's view, is
+[`evidence/2026-09-28-headless-matches/run4-won-game-over.jpg`](evidence/2026-09-28-headless-matches/run4-won-game-over.jpg).
+Full setup, numbers and the model's verbatim summary (including its four tool/report oddities):
+[`evidence/2026-09-28-headless-matches/README.md`](evidence/2026-09-28-headless-matches/README.md)
+"Run 4".
+
+**A win does not stop the bridge by itself.** Run 4's session kept answering after `match` flipped
+to `won` — the model's own decision to stop, on seeing the result, is what ended it, the same as
+run 2's `lost`. That rules out "reaching the win state kills the control channel" as the cause of
+run 1's silent mid-match stop (still unknown). The one concrete difference on record for run 1 at
+the time it stopped answering: the page's JS heap was measured at ~2.1 GB. That is the remaining
+suspect, not a conclusion — nothing here confirms memory pressure caused it, only that the win
+path itself has now been ruled out.
