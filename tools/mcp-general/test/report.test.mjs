@@ -87,6 +87,12 @@ test('snapshot: first look', () => {
   assert.match(renderReport('get_game_state', snap({ changes: { first_look: true } })), /first look of this match/);
 });
 
+test('snapshot: a stale reply (out-of-order, older than the current baseline) renders distinctly, never a diff', () => {
+  const r = renderReport('get_game_state', snap({ changes: { stale: true } }));
+  assert.match(r, /^Since last look: stale reply \(an older look arrived after a newer one\); not compared to your last look$/m);
+  assert.doesNotMatch(r, /first look of this match|lost |started |finished /);
+});
+
 test('not ready', () => {
   assert.equal(renderReport('get_game_state', { ready: false, reason: 'bridge player not bound yet', frame: 3 }),
     'Not ready: bridge player not bound yet. Wait a few seconds and call get_game_state again.');

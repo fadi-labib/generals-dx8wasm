@@ -202,10 +202,11 @@ backend and runs a real, playable build.
   consumed loss deltas carried match_id-safe to the next reply). Nine tools; every result is a
   short plain-text report plus compact JSON (no `structuredContent`), with `changes` since the last
   look and six factual `alerts`, a slim snapshot (alias-only `map.regions`, `list_regions` for the
-  raw names) and a one-call loop (`wait` returns the state). Machine-verified: 16 wire tests and a
+  raw names) and a one-call loop (`wait` returns the state). Machine-verified: every wire test and a
   scripted end-to-end match (both `-control` and `-bridge`) on the real GPU
   (`docs/superpowers/RESULTS-llm-general.md` "v2 verification", repo `e82c3cf`, engine
-  `684a873a3`; E2E again at `b80bfad`), plus 16 unit-test files (49 tests). Three unattended
+  `684a873a3`; E2E again at `b80bfad`), plus the engine-free unit suite (`tools/mcp-general`,
+  no browser or engine needed). Three unattended
   model-driven matches (headless Claude Code, 2026-09-28): one **lost**, with `match` flipping and
   the model stopping by itself; one cut short when the game stopped answering while China was
   winning (cause unknown, the win path itself since ruled out); one **won** (run 4, repo
