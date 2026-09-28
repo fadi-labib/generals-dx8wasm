@@ -356,11 +356,13 @@ claude -p --model sonnet --mcp-config /path/to/mcp.json --strict-mcp-config \
   --output-format stream-json --verbose "$(cat prompt.txt)" > claude.jsonl
 ```
 
-`prompt.txt` is a Step 4-style instruction that also says to play to the end without asking
+`--verbose` is required by `claude -p` with `--output-format stream-json`. `prompt.txt` is a
+Step 4-style instruction that also says to play to the end without asking
 anyone; the exact text is in the evidence folder below. `--allowedTools` only pre-approves the `generals` tools; it does not take other tools away. In one
 of those runs the session also used Bash (`sleep`) to wait between retries, because the user's own
-Claude Code settings allowed Bash. Add `--disallowedTools Bash` if an unattended session must not
-run shell commands. Details and logs:
+Claude Code settings allowed Bash. Add `--disallowedTools Bash` (untested: the flag exists in
+`claude --help` 2.1.283, but these runs did not use it) if an unattended session must not run
+shell commands. Details and logs:
 [`superpowers/evidence/2026-09-28-headless-matches/`](superpowers/evidence/2026-09-28-headless-matches/README.md).
 
 ## 10. The pre-merge validation match

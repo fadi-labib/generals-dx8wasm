@@ -441,11 +441,11 @@ flipped to `"lost"` and the model stopped by itself on seeing it — the first l
 was captured ([`evidence/2026-09-28-headless-matches/run2-game-over.jpg`](evidence/2026-09-28-headless-matches/run2-game-over.jpg)).
 Tool use: 49 `wait`, one `get_game_state` — the one-call loop held for the whole match.
 
-**The report never reached the model in either run.** Both ran the server before `f0e84d3`, which
+**The report never reached the model in either run.** Both ran on repo `69e0bc7`, whose server
 still set `structuredContent`; Claude Code 2.1.283 then passes the model only that (as a JSON
 string) and drops the text blocks, so none of run 2's 70 `generals` results (71 tool results with
-one `ToolSearch`) showed a report line. **Run 3** (a 27 s check after `f0e84d3`, same command line:
-`get_game_state`, then `wait 5`) received both blocks, report first; the model's verbatim print of
+one `ToolSearch`) showed a report line. **Run 3** (a 27 s check on `f0e84d3`, same command line without the system
+prompt: `get_game_state`, then `wait 5`, then print the result verbatim) received both blocks, report first; the model's verbatim print of
 its `wait` result is
 [`evidence/2026-09-28-headless-matches/run3-report-check.txt`](evidence/2026-09-28-headless-matches/run3-report-check.txt).
 

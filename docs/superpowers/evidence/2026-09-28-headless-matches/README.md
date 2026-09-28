@@ -22,20 +22,20 @@ once the port answered and logged the `[BRIDGE]` console lines; Claude Code ran 
 claude -p --model sonnet --mcp-config mcp.json --strict-mcp-config \
   --allowedTools mcp__generals \
   --append-system-prompt-file tools/mcp-general/prompts/general-system.md \
-  --output-format stream-json "$(cat prompt.txt)" > claude.jsonl
+  --output-format stream-json --verbose "$(cat prompt.txt)" > claude.jsonl
 ```
 
-(`stream-json` in print mode also needs `--verbose`.)
+(`claude -p` requires `--verbose` with `--output-format stream-json`; the runs used it.)
 
 `mcp.json` held one server, `generals`: `node tools/mcp-general/mcp-server.mjs` with
 `PORT=8196`, `MAP=Maps\Alpine Assault.map`, `EXTRA=-bridge -aidifficulty medium -slowmofps 30`,
 `GX_BUILD_DIR=build/wasm-engine-release`, `OTEL_FILE` pointing into the run folder. China (the
 bridge AI, player 3) against America (skirmish AI, Medium) on Alpine Assault. Model reported by the
-session: `claude-sonnet-5`; Claude Code 2.1.283. Engine `684a873a3`. Runs 1 and 2 used the MCP
-server as it was before `f0e84d3` (last commit then `69e0bc7`), which still sent
-`structuredContent`; run 3 ran right after `f0e84d3` removed it.
+session: `claude-sonnet-5`; Claude Code 2.1.283. Engine `684a873a3` for all three runs. Runs 1 and 2
+ran on repo commit `69e0bc7` (pushed right before they started), whose MCP server still sent
+`structuredContent`; run 3 ran on `f0e84d3`, which removed it.
 
-The prompt (`prompt.txt`, run 1; run 2's folder kept no copy of its own):
+The prompt of runs 1 and 2 (the same `prompt.txt` for both), verbatim:
 
 > You are commanding the China army in a live Command & Conquer: Generals Zero Hour skirmish (AI vs AI: a USA AI opponent) through the "generals" MCP tools. Follow the system prompt's instructions. Play the match to the end without stopping to ask anyone anything. The game page may still be loading when you start: if a call fails with "no browser connected" or "reply timeout", or get_game_state says not ready, call wait with 5 seconds and try again. Every ~10 cycles, print one short line on the situation. Stop when the match field is no longer "ongoing". Then print a final summary: the result, roughly how many game minutes it took, the main events, and any tool, report or signal that seemed wrong, confusing or missing.
 
@@ -112,9 +112,13 @@ summary, verbatim (its "~32-33 game minutes" is a miscalculation; the frame coun
 
 ## Run 3 — live check that the model now receives the report
 
-After `f0e84d3` (no `structuredContent`), a short session with the same command line and the
-same MCP settings was told to call `get_game_state`, then `wait` 5 s, and print what it got (the
-prompt text itself was not kept). 4 turns, $0.14 (`total_cost_usd` 0.1416316), `duration_ms`
+On repo `f0e84d3` (no `structuredContent`), a short session with the same MCP settings and the
+same command line **except `--append-system-prompt-file`** (no system prompt) ran this prompt,
+verbatim:
+
+> Use the generals tools. The game may still be loading: if a call fails or says not ready, call wait with 5 seconds and retry. Once get_game_state succeeds, call wait with 5 seconds once. Then stop and print, verbatim and complete, the full text you received as the result of that last wait call, inside a fenced code block. Do nothing else.
+
+4 turns, $0.14 (`total_cost_usd` 0.1416316), `duration_ms`
 27,018; tool uses `ToolSearch` 1, `get_game_state` 1, `wait` 1. Both `generals` results reached the
 model as two text blocks, the report first:
 
