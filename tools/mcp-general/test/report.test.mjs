@@ -37,6 +37,13 @@ test('snapshot: changes, alerts, threats and building are rendered', () => {
   assert.ok(r.split('\n').length <= 6);
 });
 
+test('snapshot: structures_rebuilding renders as "rebuilding X"', () => {
+  const r = renderReport('get_game_state', snap({
+    changes: { structures_lost: { GLABarracks: 1 }, structures_rebuilding: { GLABarracks: 1 } },
+  }));
+  assert.match(r, /^Since last look: lost GLABarracks; rebuilding GLABarracks$/m);
+});
+
 test('snapshot: destroyed units/buildings from losses_since_last_observe append to "Since last look"', () => {
   const r = renderReport('get_game_state', snap({
     changes: { units_gone: { ChinaTankBattleMaster: 1 } },
@@ -138,6 +145,12 @@ test('accepted write replies say what happened and how to confirm', () => {
 test('list_regions', () => {
   assert.equal(renderReport('list_regions', { ready: true, regions: ['my_base', 'enemy_start_1', 'Waypoint 3'], aliases: ['my_base', 'enemy_start_1'] }),
     '3 regions. Named: my_base, enemy_start_1.');
+});
+
+test('list_regions names the owning player of my_base and enemy_start_N; start_N has none', () => {
+  assert.equal(renderReport('list_regions', { ready: true, regions: ['my_base', 'enemy_start_1', 'start_3', 'Waypoint 3'],
+    aliases: ['my_base', 'enemy_start_1', 'start_3'], alias_owners: { my_base: 1, enemy_start_1: 0 } }),
+    '4 regions. Named: my_base (player 1), enemy_start_1 (player 0), start_3.');
 });
 
 test('list_regions: a bridge error reply (accepted:false, no ready field) renders REFUSED, not a crash', () => {

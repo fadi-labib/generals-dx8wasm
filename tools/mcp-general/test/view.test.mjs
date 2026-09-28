@@ -17,11 +17,15 @@ const RAW = {
   map: { regions: ['my_base', 'enemy_start_1', 'Player_1_Start', 'Player_2_Start', 'Waypoint 3'] },
 };
 
-test('aliases are my_base and enemy_start_N only', () => {
+test('aliases are my_base, enemy_start_N and start_N only', () => {
   assert.equal(isRegionAlias('my_base'), true);
   assert.equal(isRegionAlias('enemy_start_1'), true);
   assert.equal(isRegionAlias('enemy_start_12'), true);
   assert.equal(isRegionAlias('enemy_start_'), false);
+  // Round B: starts that are neither ours nor a resolved enemy's are start_<waypoint number>.
+  assert.equal(isRegionAlias('start_3'), true);
+  assert.equal(isRegionAlias('start_'), false);
+  assert.equal(isRegionAlias('start_3x'), false);
   assert.equal(isRegionAlias('Player_1_Start'), false);
   assert.equal(isRegionAlias('Waypoint 3'), false);
 });
@@ -78,4 +82,13 @@ test('a ready snapshot without map or build_plan does not throw', () => {
   const { view, regions } = shapeSnapshot({ ready: true, frame: 1, match_id: 1 });
   assert.equal(regions, null);
   assert.equal(view.ready, true);
+});
+
+test('map.alias_owners survives the view, and start_N stays in map.regions', () => {
+  const raw = { ready: true, frame: 1, match_id: 1,
+    map: { regions: ['my_base', 'enemy_start_1', 'start_3', 'Player_1_Start', 'Waypoint 3'],
+      alias_owners: { my_base: 3, enemy_start_1: 2 } } };
+  const { view } = shapeSnapshot(raw);
+  assert.deepEqual(view.map.regions, ['my_base', 'enemy_start_1', 'start_3']);
+  assert.deepEqual(view.map.alias_owners, { my_base: 3, enemy_start_1: 2 });
 });

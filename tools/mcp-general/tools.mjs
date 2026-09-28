@@ -57,10 +57,10 @@ export const TOOLS = [
     name: 'list_regions',
     op: null, // server-side: one observe, returns the full raw region list
     description:
-      'Lists every region name on the map: the named ones (my_base, enemy_start_N) plus all raw ' +
-      'waypoint/trigger names that get_game_state omits. Call this when attack or scout need a ' +
-      'raw location. The list does not change during a match. Example reply: "3 regions. Named: ' +
-      'my_base, enemy_start_1."',
+      'Lists every region name: the named ones (my_base; enemy_start_N, an enemy player\'s start; ' +
+      'start_N, a start with no enemy found: empty or allied) plus all raw waypoint/trigger names ' +
+      'get_game_state omits. Call this when attack or scout need a raw location. Example reply: ' +
+      '"4 regions. Named: my_base (player 3), enemy_start_1 (player 2), start_3."',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   },

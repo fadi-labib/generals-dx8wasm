@@ -286,7 +286,8 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
         const obs = await control.send({ op: 'observe', args: {} });
         result = obs.ready !== true
           ? obs
-          : { ready: true, regions: obs.map?.regions ?? [], aliases: (obs.map?.regions ?? []).filter(isRegionAlias) };
+          : { ready: true, regions: obs.map?.regions ?? [], aliases: (obs.map?.regions ?? []).filter(isRegionAlias),
+              alias_owners: obs.map?.alias_owners ?? {} };
       } else {
         // Forward the validated args as the envelope's `args`; the C++ bridge
         // reads args.order / args.teams / args.target_region / args.region.

@@ -927,9 +927,10 @@ first mobile unit.
 (`ActiveBody.cpp:607`), which allied or self damage can also set, with no relationship filter —
 unlike `attackers_this_match`, which is bridge-side filtered to enemies. Filtering the recency
 fields the same way needs engine timestamps per attacker and is out of scope (followup plan
-Task 4). Also still open, out of scope for the followup plan: `enemy_start_N` aliases are not
-validated against an empty or allied start position (a start with no enemy command center, or one
-allied with the bridge player, still gets an `enemy_start_N` alias); and `match` going
+Task 4). ~~`enemy_start_N` aliases are not validated against an empty or allied start position~~
+**Closed (2026-09-28, round B):** `enemy_start_N` is resolved per enemy player from its command
+center and cached; other starts are `start_N`; `map.alias_owners` is the oracle
+(`regions.wire.test.mjs`, `regions-4start.wire.test.mjs`). Also still open: `match` going
 `won`/`lost` (rather than `ongoing`) is proven only by a live, played-to-completion match — no
 automated test has observed either terminal state. **Update (2026-09-28, two headless
 model-driven matches, `superpowers/RESULTS-llm-general.md` "Model-driven matches, headless

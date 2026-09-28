@@ -283,10 +283,29 @@ already built or already flagged for a priority build) and `cannot train <team> 
 factories/tech missing").
 
 **Regions.** `attack`/`scout` take a name from `get_game_state`'s `map.regions`, which now carries
-only the semantic aliases: `my_base` and `enemy_start_1..N` once our command center is found (empty
-before that). Call `list_regions` for the full raw waypoint/trigger list (~250 names on Alpine
-Assault, mostly noise) when a raw location is needed for a specific attack or scout target. Both
-`attack`/`scout` echo back whichever name was requested, alias or raw.
+only the semantic aliases, all of them `Player_N_Start` waypoints (empty until our command center
+is found):
+- `my_base` — the start nearest our command center.
+- `enemy_start_1..K` — one per **enemy player** (`getRelationship(...) == ENEMIES`, the same test
+  as `enemy.players`): the start nearest that player's command center that is not already ours or
+  another enemy's. Resolved lazily like `my_base` (a player without a command center yet is
+  retried on the next observe/attack/scout) and cached for the match, so a destroyed enemy command
+  center keeps its alias. Numbers are append-only in resolution order (player-index order among
+  players resolved together) and never renumber.
+- `start_N` — every other start, named by its waypoint number (`Player_3_Start` → `start_3`):
+  empty slots, allies, or an enemy whose command center was never found. Addressable, but not
+  called an enemy. When such a start is later claimed by an enemy it becomes `enemy_start_K` and
+  `start_N` stops resolving (the bridge answers exactly the names the snapshot lists).
+
+`map.alias_owners` gives the player index behind `my_base` and each `enemy_start_N`
+(`{"my_base": 3, "enemy_start_1": 2}`; `start_N` has no owner), so a client or test can check a
+destination against `enemy.players[*].player`; the MCP view keeps it and `list_regions` returns
+and renders it. Under the bare `-file`/`-bridge` launch only slots 0 (USA, `Player_1_Start`) and 1
+(China, `Player_2_Start`) are filled, so a 4-start map reads `my_base`, `enemy_start_1`,
+`start_3`, `start_4` (`regions-4start.wire.test.mjs`, Tournament Island). Call `list_regions` for
+the full raw waypoint/trigger list (~250 names on Alpine Assault, mostly noise) when a raw location
+is needed for a specific attack or scout target. Both `attack`/`scout` echo back whichever name was
+requested, alias or raw.
 
 **Logical names → templates.** The bridge matches logical names against `ThingTemplate` names by
 keyword (`ControlBridge.cpp`, `kLogicalMap` / `kUnitLogicalMap`). The unit names are USA-flavoured
@@ -333,7 +352,7 @@ returns it: the engine's reply, slimmed by `view.mjs` and extended with `changes
     "units_built": 14, "buildings_built": 6 },
   "losses_since_last_observe": { "units_lost": 0, "buildings_lost": 0, "units_destroyed": 1,
     "buildings_destroyed": 0, "units_built": 1, "buildings_built": 0 },
-  "map": { "regions": ["my_base", "enemy_start_1"] },
+  "map": { "regions": ["my_base", "enemy_start_1"], "alias_owners": { "my_base": 3, "enemy_start_1": 2 } },
   "changes": { "units_new": { "ChinaTankBattleMaster": 1 }, "enemy_seen": { "AmericaVehicleHumvee": 2 } },
   "alerts": ["under_attack"],
   "build_plan_done": 3
@@ -369,11 +388,11 @@ structures, `[{type,count}]` sorted by count, per enemy player. `production[].re
 time — use `percent` for progress on the item currently building. `build_plan` is the bound
 player's own build list, in order, **trimmed to unfinished entries, plus any finished entry that
 is still `queued:true`** (so a `build_now` refusal like "already built or queued" always names an
-entry the model can still see); each entry is `{template, built, under_construction, queued}`
+entry the model can still see); each entry is `{template, built, under_construction, rebuilding, queued}`
 where `built` means a live structure exists for that entry (construction has started),
 `under_construction` tells a scaffold (`true`) from a finished structure (`false`; a GLA rebuild
 hole reports `built:true, under_construction:true`, matching `build_now`, which treats it as
-already built), and `queued` is the priority-build flag `build_now` sets — the direct read-back of
+already built; `rebuilding:true` marks that hole), and `queued` is the priority-build flag `build_now` sets — the direct read-back of
 a `build_now` order: after `build_now` accepts, the matching entry's `queued` turns `true`.
 `queued` is never cleared once set — a finished entry keeps `queued:true`, and a later `build_now`
 for the same structure is refused as "already built or queued" even after it was destroyed; the AI
@@ -417,7 +436,7 @@ is derived from the engine's `VictoryConditions`:
 result once one alliance remains. `speed` (finding D) is `1.00` unless `-slowmo`/`-bridge` is
 active AND `-slowmofps` is below real time, in which case it is `m_wasmSlowmoFps/30`. The engine's
 `army.teams` is a fixed placeholder (`[]`) and is dropped from the snapshot the MCP server returns.
-`map.regions` is likewise trimmed to only the semantic aliases (`my_base`, `enemy_start_N`); the
+`map.regions` is likewise trimmed to only the semantic aliases (`my_base`, `enemy_start_N`, `start_N`; `map.alias_owners` is kept); the
 full raw waypoint/trigger list is served by the `list_regions` tool instead (§5). This slimming
 happens in the MCP server (`tools/mcp-general/view.mjs`), not the engine; the wire reply above is
 unchanged.
@@ -428,16 +447,18 @@ two raw snapshots of the same match — this is the answer to "what happened sin
 `changes` is `{"first_look": true}` when there is no previous snapshot to diff against, or the
 previous one belongs to a different `match_id` (a new match started); otherwise it is an object
 holding only the non-empty keys among `structures_started`, `structures_completed`,
-`structures_lost`, `units_new`, `units_gone`, `enemy_seen` (each `{<template>: <count>}`), and
+`structures_lost`, `structures_rebuilding`, `units_new`, `units_gone`, `enemy_seen` (each `{<template>: <count>}`), and
 `{}` when nothing changed. `structures_started`/`structures_lost` are the increase/decrease of
 `structures[t]`, or the build plan's evidence when that is higher: per template (only when both
-snapshots list the same number of entries for it, so a list rewritten by `set_build_priorities` is
-not misread), entries are counted as finished, scaffold (`built`, `under_construction`) or
+snapshots list the same number of entries for it; `set_build_priorities` only reorders, so this
+is a defensive guard), entries are counted as finished, scaffold (`built`, `under_construction`) or
 unbuilt, order-independently; a drop in finished or a rise in unbuilt entries is a loss, a rise in
 scaffolds or a drop in unbuilt entries is a start, and each takes the larger of the two bounds. So a
 Power Plant destroyed and another started in the same interval — `structures[t]` unchanged — shows
-as both lost and started (a GLA rebuild hole reports as a scaffold, so a destroyed GLA building
-shows as lost and started: the hole rebuilds itself); `structures_completed` counts, per `build_plan` template, how many more entries
+as both lost and started. A GLA rebuild hole (`rebuilding:true`) is counted apart from scaffolds:
+a destroyed GLA building shows as `structures_lost` plus `structures_rebuilding[t]` (rendered
+"rebuilding X"), not as started, and the hole structure itself (`GLAHole`, `Chem_`/`Demo_`/`Slth_`
+variants) never counts as started or lost; the finished rebuild shows as `structures_completed`; `structures_completed` counts, per `build_plan` template, how many more entries
 are finished (`built && under_construction !== true`) in the new snapshot than in the old one —
 order-independent, so a `set_build_priorities` reorder between the two snapshots never misses or
 misattributes a completion, and only templates present in both snapshots' build lists are
@@ -579,7 +600,8 @@ node tools/mcp-general/test/build-now.wire.test.mjs           # build_now accept
 node tools/mcp-general/test/build-plan.wire.test.mjs          # build_plan entry shape; an accepted build_now flips exactly its entry to queued (-bridge -aidifficulty hard -slowmofps 30)
 node tools/mcp-general/test/train-now.wire.test.mjs           # train_now refused names why; accepted -> team_queue gains {team, priority:true} (causal), army+production rise (-bridge -aidifficulty hard)
 node tools/mcp-general/test/production.wire.test.mjs          # production reflects the factory queue (-bridge)
-node tools/mcp-general/test/regions.wire.test.mjs             # my_base / enemy_start_N resolve and echo (-bridge)
+node tools/mcp-general/test/regions.wire.test.mjs             # my_base / enemy_start_N resolve and echo; alias_owners are ours/enemies (-bridge)
+node tools/mcp-general/test/regions-4start.wire.test.mjs      # 4-start map, 2 players: my_base, enemy_start_1, start_3, start_4 (-bridge)
 node tools/mcp-general/test/combat-awareness.wire.test.mjs    # under_attack/threats_near_me/losses are real (-bridge, up to ~12 min)
 node tools/mcp-general/test/match-state.wire.test.mjs         # match: ongoing/won/lost against real structures (-bridge, up to ~20 min; may SKIP)
 node tools/mcp-general/test/lifecycle.wire.test.mjs           # the MCP server exits when its client goes away (needs the Debug build; spawns with -control)
@@ -704,7 +726,8 @@ snapshot entirely — `active_teams` (from `set_team_priorities`) and `team_queu
 - **Unexplained units and in-transit orders** (headless run 2): 24 `ChinaArtilleryCannon` appeared
   with nothing in the snapshot to say why, and it is not known whether `attack my_base` recalls
   units still moving toward an earlier `attack` target.
-- **`enemy_start_N` is not checked** against an empty or allied start position.
+- ~~**`enemy_start_N` is not checked** against an empty or allied start position.~~ Fixed:
+  `enemy_start_N` exists only for enemy players' starts; others are `start_N` (§5 Regions).
 - **`attack` commits every idle attack-role team.** It took a `commit: "all"|"ready_only"`
   argument, but the engine ignored it, so it was removed from the schema (a caller that still
   passes it is now rejected as an unknown property) until the engine can actually differentiate

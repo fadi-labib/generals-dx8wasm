@@ -131,7 +131,8 @@ const RAW = {
     { template: 'ChinaWarFactory', built: false, under_construction: false, queued: false },
     { template: 'ChinaBarracks', built: true, under_construction: false, queued: true },
   ],
-  map: { regions: ['my_base', 'enemy_start_1', 'Player_1_Start', 'Player_2_Start', 'Waypoint 3'] },
+  map: { regions: ['my_base', 'enemy_start_1', 'start_3', 'Player_1_Start', 'Player_2_Start', 'Player_3_Start', 'Waypoint 3'],
+    alias_owners: { my_base: 1, enemy_start_1: 0 } },
 };
 const rawControl = { send: async () => structuredClone(RAW) };
 const rawServer = createMcpServer({ control: rawControl });
@@ -142,13 +143,15 @@ await rawClient.connect(rawClientTransport);
 
 const gs = await rawClient.callTool({ name: 'get_game_state', arguments: {} });
 const gsParsed = parseResult(gs);
-assert.deepEqual(gsParsed.map.regions, ['my_base', 'enemy_start_1']);
+assert.deepEqual(gsParsed.map.regions, ['my_base', 'enemy_start_1', 'start_3']);
+assert.deepEqual(gsParsed.map.alias_owners, { my_base: 1, enemy_start_1: 0 });
 
 const lr = await rawClient.callTool({ name: 'list_regions', arguments: {} });
 const lrParsed = parseResult(lr);
 assert.equal(lrParsed.ready, true);
 assert.deepEqual(lrParsed.regions, RAW.map.regions);
-assert.deepEqual(lrParsed.aliases, ['my_base', 'enemy_start_1']);
+assert.deepEqual(lrParsed.aliases, ['my_base', 'enemy_start_1', 'start_3']);
+assert.deepEqual(lrParsed.alias_owners, { my_base: 1, enemy_start_1: 0 });
 
 await rawClient.close();
 

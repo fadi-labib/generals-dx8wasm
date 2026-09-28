@@ -48,8 +48,30 @@ try {
   }
 
   assert.equal(o.map.regions[0], 'my_base');
+  // Round B: enemy_start_N is resolved per ENEMY player (nearest start to that player's
+  // command center), lazily like my_base, so it can appear an observe or two later.
+  // Poll until enemy_start_1 exists, then check the destination oracle: every
+  // enemy_start_N alias must be owned (map.alias_owners) by a player that the same
+  // snapshot lists under enemy.players, and my_base by the bound bridge player.
+  {
+    const end = Date.now() + 60000;
+    while (!o.map.regions.includes('enemy_start_1')) {
+      if (Date.now() > end) throw new Error(`enemy_start_1 never resolved within 60s; regions: ${JSON.stringify(o.map.regions.slice(0, 6))}`);
+      await new Promise((r) => setTimeout(r, 2000));
+      o = await g.send({ op: 'observe', args: {} });
+    }
+  }
+  const owners = o.map.alias_owners;
+  assert.ok(owners && typeof owners === 'object', `map.alias_owners missing: ${JSON.stringify(o.map).slice(0, 300)}`);
+  assert.equal(owners.my_base, g.bind.index, `alias_owners.my_base ${owners.my_base} is not the bound player ${g.bind.index}`);
+  const enemyIdx = new Set(o.enemy.players.map((p) => p.player));
+  assert.ok(enemyIdx.has(owners.enemy_start_1),
+    `alias_owners.enemy_start_1 = ${owners.enemy_start_1} is not an enemy player (${[...enemyIdx]})`);
   const enemyStarts = o.map.regions.filter((r) => /^enemy_start_\d+$/.test(r));
-  assert.ok(enemyStarts.length >= 1, `no enemy_start_N aliases: ${o.map.regions.slice(0, 5)}`);
+  for (const e of enemyStarts) {
+    assert.ok(enemyIdx.has(owners[e]), `${e} is owned by ${owners[e]}, not by an enemy player (${[...enemyIdx]})`);
+  }
+  console.log(`ok — alias_owners ${JSON.stringify(owners)}; enemy players ${JSON.stringify([...enemyIdx])}`);
   const s = await g.send({ op: 'scout', args: { region: enemyStarts[0] } }, 180000);
   assert.ok(s.accepted === true || s.reason === 'no scoutable unit available', `scout rejected the alias: ${JSON.stringify(s)}`);
   if (s.accepted) assert.equal(s.region, enemyStarts[0]);

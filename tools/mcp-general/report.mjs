@@ -40,6 +40,7 @@ function sinceLastLook(changes, losses) {
       if (changes.structures_started) parts.push(`started ${join(changes.structures_started)}`);
       if (changes.structures_completed) parts.push(`finished ${join(changes.structures_completed)}`);
       if (changes.structures_lost) parts.push(`lost ${join(changes.structures_lost)}`);
+      if (changes.structures_rebuilding) parts.push(`rebuilding ${join(changes.structures_rebuilding)}`);
       if (changes.units_new) parts.push(`units new: ${joinCounts(changes.units_new)}`);
       if (changes.units_gone) parts.push(`units gone: ${joinCounts(changes.units_gone)}`);
       if (changes.enemy_seen) parts.push(`enemy seen: ${joinCounts(changes.enemy_seen)}`);
@@ -157,7 +158,9 @@ export function renderReport(toolName, result) {
   if (toolName === 'list_regions') {
     if (result.accepted === false) return `REFUSED: ${result.reason}`;
     if (!Array.isArray(result.regions)) return notReady(toolName, result);
-    return `${result.regions.length} regions. Named: ${result.aliases.join(', ')}.`;
+    const owners = result.alias_owners ?? {};
+    const named = (result.aliases ?? []).map((a) => (Number.isInteger(owners[a]) ? `${a} (player ${owners[a]})` : a));
+    return `${result.regions.length} regions. Named: ${named.join(', ')}.`;
   }
   if (WRITE_TOOLS.has(toolName)) return renderWrite(toolName, result);
   return 'OK.';

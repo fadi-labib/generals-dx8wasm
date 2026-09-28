@@ -279,11 +279,11 @@ the Step 4 prompt again.
 | **No authentication on `/control`** | Any program on your machine could send orders to the game. The server listens on `127.0.0.1` only. | Do not set `HOST=0.0.0.0`. |
 | **`attack` commits every idle combat team** | No "send half". The `commit` argument was removed; a call that still passes it is rejected with `invalid arguments`. | Expect all-in waves. Judge the model on timing and target, not group size. |
 | **`scout` picks the first mobile unit**, not the cheapest | It may send a tank or a dozer to scout. | Note it if it happens; it is a known gap. |
-| **`enemy_start_N` may point at an empty or allied start** | On maps with more start positions than players, some names lead nowhere useful. | Alpine Assault with two players is fine. On other maps, watch where attacks go. |
+| ~~**`enemy_start_N` may point at an empty or allied start**~~ **Fixed** | `enemy_start_N` now names only enemy players' starts (found from each enemy's command center; `map.alias_owners` says which player). Other starts are `start_N` (the waypoint number: `start_3` = `Player_3_Start`): empty, allied, or an enemy never found. | On a 4-start map with two players the model sees `my_base`, `enemy_start_1`, `start_3`, `start_4`. |
 | **`under_attack` also reacts to allied or self damage** | Friendly fire or a unit hurting itself can light it up for a moment. | Trust `threats_near_me` for what is really at the base. |
 | **`attackers_this_match` is history, not now** | It lists everyone who ever attacked China this match. | For what is happening now, use `under_attack` and `threats_near_me`. |
 | **`build_plan` `built` means started, not finished** | `built:true` appears as soon as the scaffold exists; `under_construction:true` says it is still building. `queued` never clears once set. | Do not count a scaffold as usable. A refusal "already built or queued" for a destroyed building means it is still a priority; wait. |
-| **Raw waypoint names are not in the snapshot** | `map.regions` only lists `my_base` and `enemy_start_N`. | The model calls `list_regions` if it needs a raw name. |
+| **Raw waypoint names are not in the snapshot** | `map.regions` only lists `my_base`, `enemy_start_N` and `start_N`. | The model calls `list_regions` if it needs a raw name. |
 | **Model's AI defaults to Easy** | Without `-aidifficulty`, China's own AI is Easy, which also sets its economy handicap. | Keep `-aidifficulty medium` (as registered above) or use `hard`. |
 | **`won` has never been seen live** | `lost` has: in a headless model-driven match (2026-09-28) `match` flipped to `lost` and the model stopped by itself. No match has yet ended in a model win while the tools were still answering. | If the model wins, record whether `match` flipped to `won` ([section 10](#10-the-pre-merge-validation-match)). |
 | **The game once stopped answering mid-match** | In one headless match every call timed out from about 9 minutes in, while China was clearly winning; the tab was alive and showed no error. Cause unknown. The timeout error tells the model the match may have ended or stalled, and to stop and tell you if it lasts a minute. | Look at the tab: game-over screen, or frozen? Note the time and what you saw. |
@@ -454,7 +454,7 @@ claude mcp add generals -s user -e PORT=8100 -e 'MAP=Maps\Alpine Assault.map' \
 | Field | Meaning |
 |---|---|
 | `ready` | `false` until the bridge has found China's player. |
-| `changes` | What started, finished, died and appeared since your last look — read this first. |
+| `changes` | What started, finished, died, is rebuilding (a destroyed GLA building's hole) and appeared since your last look — read this first. |
 | `alerts` | Facts that usually need action: `under_attack`, `power_negative`, `cash_unspent`, `match_over`, `economy_stalled`, `no_builders`. |
 | `match_id` | Changes when a new match starts (a restart or a tab reload). |
 | `match` | `ongoing`, `won` or `lost`. |
@@ -465,7 +465,7 @@ claude mcp add generals -s user -e PORT=8100 -e 'MAP=Maps\Alpine Assault.map' \
 | `production` | What China's factories are building right now. |
 | `build_plan[]` | Unfinished entries, plus any finished entry still `queued:true` (so a refusal can still name it): `built` (construction started), `under_construction`, `queued` (requested as a priority). `build_plan_done` counts only the finished, unqueued entries dropped from the list. |
 | `team_queue[]` | China's AI team build queue; `priority:true` means requested by `train_now` or a map script. |
-| `map.regions` | Only the semantic aliases: `my_base` and `enemy_start_N`. Raw waypoint names are not in the snapshot — call `list_regions` if you need one. |
+| `map.regions` | Only the semantic aliases: `my_base`, `enemy_start_N` (enemy players' starts) and `start_N` (other starts: empty or allied). `map.alias_owners` names the player behind `my_base` and each `enemy_start_N`. Raw waypoint names are not in the snapshot — call `list_regions` if you need one. |
 
 ---
 

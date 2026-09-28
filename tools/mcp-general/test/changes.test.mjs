@@ -135,6 +135,38 @@ test('a build list whose entry count for a template changed is not read as losse
   assert.deepEqual(computeChanges(prev, next), {});
 });
 
+// Round B: a destroyed GLA building leaves a rebuild hole that its build-plan entry points at
+// (built:true, under_construction:true, rebuilding:true); the hole itself is a structure
+// named GLAHole (Chem_/Demo_/Slth_ variants). That is a loss plus a rebuild, not a new start.
+const GB = (built, uc, rebuilding = false) => ({ template: 'GLABarracks', built, under_construction: uc, rebuilding, queued: false });
+
+test('a destroyed GLA building whose rebuild hole appears is lost + rebuilding, not started', () => {
+  const prev = base({ structures: { GLACommandCenter: 1, GLABarracks: 1 }, build_plan: [GB(true, false)] });
+  const next = base({ structures: { GLACommandCenter: 1, GLAHole: 1 }, build_plan: [GB(true, true, true)] });
+  assert.deepEqual(computeChanges(prev, next), {
+    structures_lost: { GLABarracks: 1 },
+    structures_rebuilding: { GLABarracks: 1 },
+  });
+});
+
+test('faction-variant holes (Demo_GLAHole) are not reported as started or lost structures', () => {
+  const prev = base({ structures: { Demo_GLABarracks: 1 }, build_plan: [{ ...GB(true, false), template: 'Demo_GLABarracks' }] });
+  const next = base({ structures: { Demo_GLAHole: 1 }, build_plan: [{ ...GB(true, true, true), template: 'Demo_GLABarracks' }] });
+  assert.deepEqual(computeChanges(prev, next), {
+    structures_lost: { Demo_GLABarracks: 1 },
+    structures_rebuilding: { Demo_GLABarracks: 1 },
+  });
+  // The hole going away again (rebuild done) is not a lost structure; the finished entry is a completion.
+  const done = base({ structures: { Demo_GLABarracks: 1 }, build_plan: [{ ...GB(true, false), template: 'Demo_GLABarracks' }] });
+  assert.deepEqual(computeChanges(next, done), { structures_completed: { Demo_GLABarracks: 1 } });
+});
+
+test('an ordinary scaffold (rebuilding:false) is still a start', () => {
+  const prev = base({ structures: {}, build_plan: [GB(false, false)] });
+  const next = base({ structures: { GLABarracks: 1 }, build_plan: [GB(true, true)] });
+  assert.deepEqual(computeChanges(prev, next), { structures_started: { GLABarracks: 1 } });
+});
+
 test('missing sections do not throw', () => {
   assert.deepEqual(computeChanges({ ready: true, match_id: 1 }, { ready: true, match_id: 1 }), {});
 });

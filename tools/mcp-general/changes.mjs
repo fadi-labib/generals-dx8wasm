@@ -72,18 +72,26 @@ function completed(prevPlan, nextPlan) {
 //   scaffolds only rise by a start     -> starts >= scaffold increase
 //   unbuilt only drops by a start      -> starts >= unbuilt decrease
 // Each is a lower bound, so the max of them is safe to report. Only templates
-// with the same number of entries on both sides are read: a list rewritten by
-// set_build_priorities adds or drops entries, which is neither. (A GLA rebuild
-// hole reports built:true, under_construction:true, so a destroyed GLA
-// building shows as lost + started: the hole rebuilds itself.)
+// with the same number of entries on both sides are read. The engine's
+// set_build_list (set_build_priorities) only reorders the list and never adds or
+// drops entries, so this guard is defensive: a changed entry count (a different
+// list, e.g. after the AI rewrote it) is read as neither.
+//
+// GLA rebuild holes: a destroyed GLA building leaves a hole that its entry points
+// at (built:true, under_construction:true, rebuilding:true) and that rebuilds the
+// building by itself. A hole is counted apart from scaffolds, so
+//   holes only rise by a GLA loss      -> rebuilding = hole increase
+// and the loss shows as lost + rebuilding, not lost + started. An engine without
+// the `rebuilding` flag reads holes as scaffolds, as before.
 function planStates(plan) {
   const out = {};
   if (!Array.isArray(plan)) return out;
   for (const e of plan) {
     if (!e || typeof e.template !== 'string') continue;
-    const c = (out[e.template] ??= { n: 0, finished: 0, scaffold: 0, unbuilt: 0 });
+    const c = (out[e.template] ??= { n: 0, finished: 0, scaffold: 0, hole: 0, unbuilt: 0 });
     c.n += 1;
     if (e.built !== true) c.unbuilt += 1;
+    else if (e.rebuilding === true) c.hole += 1;
     else if (e.under_construction === true) c.scaffold += 1;
     else c.finished += 1;
   }
@@ -91,19 +99,29 @@ function planStates(plan) {
 }
 
 function planLostStarted(prevPlan, nextPlan) {
-  const lost = {}, started = {};
-  if (!Array.isArray(prevPlan) || !Array.isArray(nextPlan)) return { lost, started };
+  const lost = {}, started = {}, rebuilding = {}, holeMoved = new Set();
+  if (!Array.isArray(prevPlan) || !Array.isArray(nextPlan)) return { lost, started, rebuilding, holeMoved };
   const p = planStates(prevPlan), n = planStates(nextPlan);
   for (const [t, a] of Object.entries(p)) {
     const b = n[t];
     if (!b || b.n !== a.n) continue;
-    const l = Math.max(0, a.finished - b.finished, b.unbuilt - a.unbuilt);
+    // A hole destroyed before it finished leaves the entry unbuilt; that building was
+    // already reported lost when the hole appeared, so it is not a second loss.
+    const l = Math.max(0, a.finished - b.finished, (b.unbuilt - a.unbuilt) - Math.max(0, a.hole - b.hole));
     const st = Math.max(0, b.scaffold - a.scaffold, a.unbuilt - b.unbuilt);
+    const rb = Math.max(0, b.hole - a.hole);
     if (l > 0) lost[t] = l;
     if (st > 0) started[t] = st;
+    if (rb > 0) rebuilding[t] = rb;
+    if (a.hole !== b.hole) holeMoved.add(t);
   }
-  return { lost, started };
+  return { lost, started, rebuilding, holeMoved };
 }
+
+// The hole is itself a structure (GLAHole, Chem_GLAHole, Demo_GLAHole,
+// Slth_GLAHole). Its appearing is not a start, its going away not a loss.
+const HOLE_RE = /(^|_)GLAHole$/;
+const withoutHoles = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => !HOLE_RE.test(k)));
 
 const maxMerge = (a, b) => {
   const out = { ...a };
@@ -117,9 +135,15 @@ export function computeChanges(prev, next) {
   const put = (k, o) => { if (Object.keys(o).length) out[k] = o; };
   const s = diffCounts(prev.structures, next.structures);
   const bp = planLostStarted(prev.build_plan, next.build_plan);
-  put('structures_started', maxMerge(s.up, bp.started));
+  // A structure-count rise of a template whose hole count moved is the hole's
+  // rebuild (its building appearing), not a new start; the plan's own start
+  // evidence still counts.
+  const up = withoutHoles(s.up);
+  for (const t of bp.holeMoved) if (!bp.started[t]) delete up[t];
+  put('structures_started', maxMerge(up, bp.started));
   put('structures_completed', completed(prev.build_plan, next.build_plan));
-  put('structures_lost', maxMerge(s.down, bp.lost));
+  put('structures_lost', maxMerge(withoutHoles(s.down), bp.lost));
+  put('structures_rebuilding', bp.rebuilding);
   const u = diffCounts(prev.army?.by_type, next.army?.by_type);
   put('units_new', u.up);
   put('units_gone', u.down);

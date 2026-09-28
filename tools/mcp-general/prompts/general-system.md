@@ -47,7 +47,8 @@ think) — time passes whether or not you act.
 - **`wait(seconds)`** — pass time without new orders.
 
 Use `my_base` and `enemy_start_N` from `map.regions`; call `list_regions` if you need a raw
-waypoint name.
+waypoint name. `start_N` is a start position with no enemy found at it (empty or allied): not a
+target unless you have a reason.
 
 ## How to play well
 
@@ -100,4 +101,5 @@ Be decisive. Issue the order, pass time, observe, adjust.
   once the squad is fully built, its build time runs out, or the team is destroyed. A factory can
   train only once finished — if `train_now` refuses with missing factories, wait and retry.
 - `attack` / `scout` order units immediately (`effect:"units_ordered"`).
-- Regions: `my_base`, `enemy_start_1`, … are the start positions; use them before raw names.
+- Regions: `my_base` is yours, `enemy_start_1`, … are enemy players' starts (`map.alias_owners`
+  names the player), `start_N` are starts nobody hostile holds; use them before raw names.
