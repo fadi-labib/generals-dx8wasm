@@ -22,8 +22,12 @@ Command & Conquer: Generals Zero Hour skirmish against the built-in AI.
 | File | Role |
 |------|------|
 | `mcp-server.mjs` | The MCP server. Run over stdio; boots the game server in-process and forwards each `tools/call` to the game. Exits with its client (stdin close, SIGTERM, SIGINT) so it never orphans the port. |
-| `tools.mjs` | The nine tool definitions (names, descriptions, JSON Schemas, bridge op). Single source of truth. |
-| `control-channel.mjs` | Node side of the `/control` WebSocket (Phase 2). `mcp-server` calls its `send()`. |
+| `tools.mjs` | The nine tool definitions (names, descriptions with example replies, JSON Schemas, annotations, bridge op). Single source of truth. |
+| `validate.mjs` | Checks every call's arguments against its schema before anything reaches the game. |
+| `view.mjs` | Slims the snapshot: alias-only `map.regions`, unfinished `build_plan` + `build_plan_done`, no `army.teams`. |
+| `changes.mjs` | `changes` since the last snapshot delivered to the caller, and the six `alerts` (`under_attack`, `power_negative`, `cash_unspent`, `match_over`, `economy_stalled`, `no_builders`). |
+| `report.mjs` | The plain-text report block of every result. |
+| `control-channel.mjs` | Node side of the `/control` WebSocket (Phase 2). `mcp-server` calls its `send()`; rejects after 10 s without a reply, or at once with no tab connected. |
 | `prompts/general-system.md` | System prompt for the playing model. |
 | `test/*.test.mjs` | Conformance + forwarding + E2E tests. |
 
@@ -41,14 +45,16 @@ Command & Conquer: Generals Zero Hour skirmish against the built-in AI.
 | `train_now` | `train_now` | Train one squad of a unit role right now, ahead of team priorities (`effect:"requested_now"`). |
 | `wait` | — | Advance the GAME clock by N seconds (polls `observe`, game time not wall time under slow-mo) and return the final snapshot, losses summed over the whole wait. |
 
-Region names for `attack`/`scout` come from `get_game_state`'s `map.regions`, which starts with
-`my_base` and `enemy_start_1..N` once your command center is found; raw waypoint/trigger names
+Region names for `attack`/`scout` come from `get_game_state`'s `map.regions`, which carries only
+`my_base` and `enemy_start_1..N` (once your command center is found); raw waypoint/trigger names
 come from `list_regions`.
 
 Every successful tool result carries a short plain-text report (block 1) plus the same data as
 compact JSON (block 2); no `structuredContent` (Claude Code 2.1.283 shows only structuredContent
 when a result has it, hiding the report — see docs/LLM-GENERAL.md "Result format"). Only an
-`isError:true` result keeps one block.
+`isError:true` result keeps one block; a reply timeout or a missing game tab comes back as a
+plain-language explanation of what it can mean and what to do, with the raw channel message in
+parentheses.
 
 ## Prerequisites
 
@@ -93,11 +99,12 @@ claude mcp add generals -s user \
 ```
 
 - `PORT` — the game's HTTP port (the browser opens `http://127.0.0.1:$PORT/`).
-- `MAP` — boots straight into that skirmish (omit for the menu).
+- `MAP` — boots straight into that skirmish. Required in practice: `-bridge` sets up its slots in
+  the `-file` bootstrap, and a menu-started game gives the bridge nothing to bind to.
 - `EXTRA=-bridge` — enables the control bridge, the bridge-controlled player slot, a fighting
   AI opponent and slow-mo (Phase 4). EXTRA is passed to the engine verbatim, so the leading `-`
-  is required. Without `-bridge` (or `-control`, the bridge alone) no bridge exists and every
-  tool call times out: the tab connects, but nothing in the engine reads the channel.
+  is required. Without `-bridge` (or `-control`, the bridge alone) the server exits at once with
+  `[mcp-general] fatal: EXTRA must contain -bridge (or -control)` (exit code 2).
 
 Starting the MCP server also starts the game's HTTP server in this process. Open
 `http://127.0.0.1:8100/` in Chrome so the game tab connects to `/control`; then
@@ -113,13 +120,14 @@ and use `wait` to mass forces, and are tunable here without an engine rebuild.
 ### 3. Watch it play
 
 With the browser tab open and the model connected, ask it to "play a match." It
-will loop `get_game_state` → orders → `wait` and you'll see the skirmish unfold
-in the browser.
+calls `get_game_state` once, then loops orders → `wait` (which returns the new state, so one call
+per cycle; `get_game_state` again only after an interrupted `wait`), and you'll see the skirmish
+unfold in the browser.
 
 ## Tests
 
 ```bash
-(cd tools/mcp-general && node --test $(ls test/*.test.mjs | grep -v -e wire -e e2e))   # 11 unit suites, no game
+(cd tools/mcp-general && node --test $(ls test/*.test.mjs | grep -v -e wire -e e2e))   # 16 unit files (49 tests), no game
 node tools/mcp-general/test/tools-list.test.mjs      # tools/list discovery (no game)
 node tools/mcp-general/test/tools-forward.test.mjs   # each tool forwards the right op (no game)
 node tools/mcp-general/test/e2e.scripted.test.mjs    # full MCP -> game round-trip (boots the game, ~2-4 min)
@@ -127,11 +135,12 @@ node tools/mcp-general/test/e2e.scripted.test.mjs    # full MCP -> game round-tr
 
 ## Notes / known limitations
 
-- `attack`/`scout` take a plain-string region — `map.regions` lists `my_base` and
-  `enemy_start_1..N` first (once your command center is found), then every raw
+- `attack`/`scout` take a plain-string region — `map.regions` lists only `my_base` and
+  `enemy_start_1..N` (once your command center is found); `list_regions` returns every raw
   waypoint/trigger name on the map.
 - The MCP server and the game run in the same process (the server imports
   `serve-game.mjs`). This is intentional: the control channel holds one browser
   socket (the game tab), and the server is the Node side of it.
 - `match` (`ongoing`/`won`/`lost`) comes from the engine's `VictoryConditions`. `lost` is
   reliable in 1v1; with 3+ sides the engine only declares a result once one alliance remains.
+  `lost` has been seen in a live model-driven match (2026-09-28); `won` not yet.

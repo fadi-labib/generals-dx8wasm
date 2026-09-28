@@ -850,7 +850,7 @@ validated against their schemas; telemetry times are integers. Reference:
   structures and fog as if they were the bridge player's. Reply `{"ready":false}` until
   `m_bridgePlayerIndex >= 0`; the wire tests that observe early will need to wait for the bind.~~
   **Closed 2026-09-25** (`2026-09-24-llm-general-v2` Task 3): `observe` now replies
-  `{"ready":false,"reason":"...","frame":N}` until bound, `{"ready":true,...}` after.
+  `{"ready":false,"reason":"...","frame":N,"match_id":M}` until bound, `{"ready":true,...}` after.
 - **`-bridge` designates China for the whole session.** `m_wasmBridgeSide` is set by the `-file`
   bootstrap and never cleared, so after that match a menu-started game without a China AI never
   binds. Harmless while `-bridge` sessions are one match long; clear it when a match ends if not.
@@ -886,8 +886,10 @@ suite (`superpowers/RESULTS-llm-general.md` "v2 verification"). Closed by that p
 - ~~`wait` sleeps wall time, not game time, and drops what happened meanwhile.~~ **Closed**:
   `wait` polls `observe` until the GAME clock advances, returns the final snapshot with
   `losses_since_last_observe` summed over the whole wait.
-- ~~Regions are raw waypoint names only.~~ **Closed**: `map.regions` now leads with `my_base` and
-  `enemy_start_1..N` once the command center is found.
+- ~~Regions are raw waypoint names only.~~ **Closed**: the engine's `map.regions` now leads with
+  `my_base` and `enemy_start_1..N` once the command center is found; since
+  `2026-09-26-llm-general-tool-results` the MCP snapshot carries only those aliases and the raw
+  waypoint/trigger names come from the `list_regions` tool.
 - `-slowmofps N` (`1..30`, `30` = real time) makes the slow-mo rate configurable, new this plan.
 
 **Follow-up fix wave, verified 2026-09-25 (repo `e82c3cf`, engine `684a873a3`,
@@ -919,7 +921,8 @@ Still open from this feature (unchanged by this plan): single-tab channel with n
 the `match` telemetry span never ending, `-bridge` designating China for the session, the
 Easy-vs-Medium default, no in-browser chat UI, no human-playable bridge seat (a spectator overlay
 is planned, `superpowers/plans/2026-09-24-llm-spectator-overlay.md`), `attack` committing every
-idle team rather than differentiating `commit`, and `scout` picking the first mobile unit.
+idle team (its ignored `commit` argument was removed from the schema), and `scout` picking the
+first mobile unit.
 `under_attack`/`last_attacked_seconds_ago` use the player's last-attacked frame
 (`ActiveBody.cpp:607`), which allied or self damage can also set, with no relationship filter —
 unlike `attackers_this_match`, which is bridge-side filtered to enemies. Filtering the recency
@@ -934,10 +937,19 @@ model-driven matches, `superpowers/RESULTS-llm-general.md` "Model-driven matches
 proven to make the model stop on its own (run 2); `won` is still not observed (run 1's game
 stopped answering while apparently winning, before `match` ever flipped). Still open: **run 1's
 mid-match stop** — every `get_game_state`/`wait` came back `control channel: reply timeout` from
-~10 minutes in, consistently, with the tab still alive (heap ~2.1 GB, no console error); likely a
+~9 wall-minutes in (12 timeouts in a row), consistently, with the tab still alive (heap ~2.1 GB, no console error); likely a
 China win in progress (66 enemy units / 9 buildings destroyed, 0 buildings lost) but `won` was
 never observed, so the cause (possibly the win path ending the engine loop) and whether the match
-actually finished are unknown.
+actually finished are unknown. Evidence (screenshot, numbers, the models' own summaries):
+`superpowers/evidence/2026-09-28-headless-matches/`. Also open from run 2: **an unexplained
+windfall** of 24 `ChinaArtilleryCannon` with no order and nothing in the snapshot saying why, and
+**`attack`'s recall semantics** — whether `attack my_base` redirects units still moving toward an
+earlier `attack` target. Closed by the same day's fix commit (`f0e84d3`): ~~the tool report never
+reached the model~~ (Claude Code 2.1.283 passed only `structuredContent` when present; results no
+longer carry it, and a live check, run 3, showed the model receiving the report);
+~~a reply timeout did not say whether the game was loading, over or stalled~~ (the error now
+explains it); ~~no alert for a collapsed economy~~ (`economy_stalled`, `no_builders`);
+~~kills were not in the report~~ ("destroyed: N units, M buildings").
 - ~~`build_plan[].built` / `structures` count scaffolds.~~ **Closed** for `build_plan`:
   `build_plan[].under_construction` (from `OBJECT_STATUS_UNDER_CONSTRUCTION` on the entry's live
   object, or a GLA rebuild hole) tells a scaffold from a finished structure. `structures` still

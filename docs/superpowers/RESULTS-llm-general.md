@@ -377,11 +377,19 @@ the commits in `git log f40fe92..HEAD` and the engine's `git log 0243f5bd9..HEAD
 No re-runs were needed: every command produced a clean verdict (PASS or the documented-acceptable
 `match-state` SKIP) on its first attempt, and no flake was observed.
 
+*Since this record (noted 2026-09-28):* the MCP-side work after `e82c3cf`
+(`2026-09-26-llm-general-tool-results`, then `f0e84d3`) added `view`, `changes`, `report` and
+`control-error` unit files: the unit suite is now **16 files, 49 tests, all passing**. It changed
+no engine code, so the wire rows above still stand; the scripted E2E was re-run under both modes
+at `b80bfad` (next subsection).
+
 **Not run — needs a human:** the model-driven match (a human-attached MCP client playing a full
 game start-to-finish) has not been run. Per the plan's own ruling, that requires a human at the
 keyboard and is left for the handoff after this task: play one match with `claude mcp add
 generals` per `docs/PLAY-WITH-AN-LLM.md` and record who won, whether `match` flipped, and
-whether `under_attack` / `threats_near_me` / `build_plan` matched what was on screen.
+whether `under_attack` / `threats_near_me` / `build_plan` matched what was on screen. (Still not
+run as of 2026-09-28; two unattended model-driven matches are recorded in "Model-driven matches,
+headless (2026-09-28)" below, with no human comparing the signals with the screen.)
 
 ### Tool result size (2026-09-27, `2026-09-26-llm-general-tool-results` Task 5, repo b80bfad)
 
@@ -402,9 +410,12 @@ itself only removes the extra `get_game_state` call per cycle and adds the measu
 
 ## Model-driven matches, headless (2026-09-28)
 
-Two full, unattended matches: a headless `claude -p --model sonnet` session with only the nine
+Two full, unattended matches: a headless `claude -p --model sonnet` session with the nine
 `generals` tools pre-allowed and the shipped system prompt (`tools/mcp-general/prompts/general-system.md`)
-as its whole brief, no human at the keyboard. Both launched the engine with `-bridge -aidifficulty
+as its brief, no human at the keyboard (command line, prompt, per-run numbers and the models' final
+summaries: [`evidence/2026-09-28-headless-matches/`](evidence/2026-09-28-headless-matches/README.md)).
+Pre-allowing did not restrict the session to those tools: in run 1 it also ran six Bash `sleep`
+loops between retries, which the user's own Claude Code settings allowed. Both launched the engine with `-bridge -aidifficulty
 medium -slowmofps 30`, map Alpine Assault, China (bridge) vs. America (skirmish AI, Medium).
 
 **Run 1** — 51 turns, $0.96, ~9 wall-minutes before the first timeout (session ran ~15 min total,
@@ -427,7 +438,16 @@ all dozers and supply trucks in one wave (economy collapsed to 0 income with no 
 the enemy then finished the base with a Daisy Cutter strike and a paratrooper assault. `match`
 flipped to `"lost"` and the model stopped by itself on seeing it — the first live proof that the
 `lost` terminal state is actually observed and acted on (`won` still is not). A GAME OVER screen
-was captured (`match/run2/shots/`).
+was captured ([`evidence/2026-09-28-headless-matches/run2-game-over.jpg`](evidence/2026-09-28-headless-matches/run2-game-over.jpg)).
+Tool use: 49 `wait`, one `get_game_state` — the one-call loop held for the whole match.
+
+**The report never reached the model in either run.** Both ran the server before `f0e84d3`, which
+still set `structuredContent`; Claude Code 2.1.283 then passes the model only that (as a JSON
+string) and drops the text blocks, so none of run 2's 70 `generals` results (71 tool results with
+one `ToolSearch`) showed a report line. **Run 3** (a 27 s check after `f0e84d3`, same command line:
+`get_game_state`, then `wait 5`) received both blocks, report first; the model's verbatim print of
+its `wait` result is
+[`evidence/2026-09-28-headless-matches/run3-report-check.txt`](evidence/2026-09-28-headless-matches/run3-report-check.txt).
 
 **The model's own feedback, verbatim from its final turn (this commit's fixes in brackets):**
 - Run 1: *"No distinct error signal differentiates 'still loading' from 'connection permanently

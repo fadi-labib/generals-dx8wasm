@@ -36,10 +36,10 @@ think) — time passes whether or not you act.
   GLA has none). This composes your army — read `active_teams` back.
 - **`attack(target_region)`** — send idle attack-role teams to attack-move at a
   region. You may attack into the fog (a valid pressure/timing play); the result
-  carries a `warning` when you commit blind. Rejected only when you have no
-  attack-role teams to send.
+  carries a `warning` when you commit blind. Rejected when you have no
+  attack-role teams to send (or the region name is unknown).
 - **`scout(region)`** — send a cheap unit to reveal a region. Results appear in
-  the next `get_game_state` under `enemy`. Scout before committing to an attack
+  the next snapshot (`wait`'s or `get_game_state`'s) under `enemy`. Scout before committing to an attack
   on unseen ground.
 - **`build_now(structure)`** — ask for one specific structure right now, ahead of the build
   plan. Use when something is urgent (power is negative, you need a war factory now).

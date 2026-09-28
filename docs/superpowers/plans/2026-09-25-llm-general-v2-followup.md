@@ -78,14 +78,14 @@
 - `completed` = the requested game seconds elapsed. `capped` is removed (replaced by `completed:false`).
 - If no ready snapshot arrives before the cap: `{ accepted:false, completed:false, reason:'game not ready (bridge player not bound)', wall_seconds }`.
 
-- [ ] **Step 1: Failing unit tests** in `tools/mcp-general/test/wait-not-ready.test.mjs` (it already has an injectable `waitWallCapMs`; reuse its mock-control pattern):
+- [x] **Step 1: Failing unit tests** in `tools/mcp-general/test/wait-not-ready.test.mjs` (it already has an injectable `waitWallCapMs`; reuse its mock-control pattern):
   - (d) mock whose first two observes are `{ready:false, reason:'bridge player not bound yet', frame:100}` then ready snapshots with advancing frames: assert `completed:true`, `waited_game_seconds >= requested`, and that the frames counted start from the first **ready** snapshot (e.g. make ready snapshots start at frame 1000 and assert `waited_game_seconds` equals `(final - 1000)/30`).
   - (e) mock where every snapshot is `ready:false` with a frame, tiny cap: assert `accepted:false`, `completed:false`, reason matches `/not bound/`.
   - (f) baseline: first ready snapshot reports `losses_since_last_observe.units_lost: 5` (pre-wait), later ones `1` each: assert the returned total equals the number of later observes (the 5 is excluded).
   - Update the existing capped case to assert `completed:false` and no `capped` key; update `tools-forward.test.mjs`'s wait assertions to `completed:true`.
-- [ ] **Step 2: Run the unit suites — expect FAIL.**
-- [ ] **Step 3: Implement** in `mcp-server.mjs`'s `wait` branch: replace the "finite frame" loop condition with a `ready(obs) = obs && obs.ready === true && Number.isFinite(obs.frame)` predicate; do not call `accumulate` before or on the baseline snapshot; set `completed`; drop `capped`; keep the top-level `frame` mirror. Update the `wait` description in `tools.mjs` ("…returns `completed:false` if it could not advance the full time before the wall cap").
-- [ ] **Step 4: PASS; all unit suites green. Step 5: Docs** — `docs/LLM-GENERAL.md` (wait reply shape, §6), `prompts/general-system.md` ("if `completed` is false, the game did not advance the full time"), and `docs/superpowers/plans/2026-09-24-llm-spectator-overlay.md` / `2026-09-25-llm-multi-agent.md` wherever they mention `capped`. **Step 6: Commit** `fix(mcp): wait counts only once ready, from a baseline, and reports completed`.
+- [x] **Step 2: Run the unit suites — expect FAIL.**
+- [x] **Step 3: Implement** in `mcp-server.mjs`'s `wait` branch: replace the "finite frame" loop condition with a `ready(obs) = obs && obs.ready === true && Number.isFinite(obs.frame)` predicate; do not call `accumulate` before or on the baseline snapshot; set `completed`; drop `capped`; keep the top-level `frame` mirror. Update the `wait` description in `tools.mjs` ("…returns `completed:false` if it could not advance the full time before the wall cap").
+- [x] **Step 4: PASS; all unit suites green. Step 5: Docs** — `docs/LLM-GENERAL.md` (wait reply shape, §6), `prompts/general-system.md` ("if `completed` is false, the game did not advance the full time"), and `docs/superpowers/plans/2026-09-24-llm-spectator-overlay.md` / `2026-09-25-llm-multi-agent.md` wherever they mention `capped`. **Step 6: Commit** `fix(mcp): wait counts only once ready, from a baseline, and reports completed`.
 
 ---
 
@@ -95,7 +95,7 @@
 
 **Interfaces (new snapshot field):** `build_plan: [{ "template": "<ThingTemplate name>", "built": bool, "queued": bool }]` — the bound player's build list in order. `built` = the entry has a live object (`TheGameLogic->findObjectByID(info->getObjectID()) != NULL`); `queued` = `info->isPriorityBuild()`. Omitted (`[]`) for a player with no build list. Accessors (all exist, `Include/GameLogic/SidesList.h`): `getNext()` :322, `getTemplateName()` :324, `getObjectID()` :349, `isPriorityBuild()` :356.
 
-- [ ] **Step 1: Failing wire test** `tools/mcp-general/test/build-plan.wire.test.mjs` (port 8152):
+- [x] **Step 1: Failing wire test** `tools/mcp-general/test/build-plan.wire.test.mjs` (port 8152):
 
 ```js
 // SPDX-License-Identifier: GPL-3.0-only
@@ -136,8 +136,8 @@ process.exit(0);
 
 (The observe right after `build_now` must run before the AI finishes that structure; a queued entry stays queued until its object exists, which takes far longer than one round trip.)
 
-- [ ] **Step 2: Run — expect FAIL** (`build_plan` missing).
-- [ ] **Step 3: Implement** in `ControlBridge::observe()` right after the `production` fragment:
+- [x] **Step 2: Run — expect FAIL** (`build_plan` missing).
+- [x] **Step 3: Implement** in `ControlBridge::observe()` right after the `production` fragment:
 
 ```cpp
   // build_plan: the AI's own build list, in order. `queued` is the priority flag build_now
@@ -155,8 +155,8 @@ process.exit(0);
   j.concat("]");
 ```
 
-- [ ] **Step 4: Rewrite `build-now.wire.test.mjs`** to accept either honest outcome after the AI's first barracks exists: if `build_now barracks` is accepted, the `build_plan` entry for its `template` must flip to queued (as above); if refused, the reason must match `/already built or queued/` **and** `build_plan` must show every barracks entry as built or queued (the refusal is proven by state, not just its text).
-- [ ] **Step 5: Rebuild both; run `build-plan.wire`, `build-now.wire`, `observe.wire` — PASS.** **Step 6: Docs** — `build_plan` in `docs/LLM-GENERAL.md` §5 (snapshot example + field list), `prompts/general-system.md` ("after `build_now`, the entry's `queued` turns true; after it is built, `built` turns true"), the `build_now` tool description in `tools.mjs` ("confirm in `build_plan`"). **Step 7: Commit** (engine, then repo).
+- [x] **Step 4: Rewrite `build-now.wire.test.mjs`** to accept either honest outcome after the AI's first barracks exists: if `build_now barracks` is accepted, the `build_plan` entry for its `template` must flip to queued (as above); if refused, the reason must match `/already built or queued/` **and** `build_plan` must show every barracks entry as built or queued (the refusal is proven by state, not just its text).
+- [x] **Step 5: Rebuild both; run `build-plan.wire`, `build-now.wire`, `observe.wire` — PASS.** **Step 6: Docs** — `build_plan` in `docs/LLM-GENERAL.md` §5 (snapshot example + field list), `prompts/general-system.md` ("after `build_now`, the entry's `queued` turns true; after it is built, `built` turns true"), the `build_now` tool description in `tools.mjs` ("confirm in `build_plan`"). **Step 7: Commit** (engine, then repo).
 
 ---
 
@@ -166,8 +166,8 @@ process.exit(0);
 
 **Interfaces:** none new. The test controls the preconditions so the positive branch is the one exercised.
 
-- [ ] **Step 1: Rewrite the test** (port 8151 kept): boot `-bridge -aidifficulty hard -slowmofps 30`; poll `observe` (every 5 s, up to 6 min) until `structures` contains a war factory (`/WarFactory/i` key) — fail with "AI never built a war factory; cannot test train_now" otherwise; then `train_now crusader_tank` **must** be accepted (`assert.equal(r.accepted, true, …)`) with `effect:'requested_now'` and a `team`; then within 90 s `production` must contain an item whose `item` matches the role for the bridge side (China → `/BattleMaster/i`). Keep a separate, second assertion for the refusal wording by calling `train_now raptor_jet` for a China AI **before** it has an airfield: must be refused, reason non-empty and naming what is missing (`/factory|airfield|cannot/i`).
-- [ ] **Step 2: Run against the current build — the positive branch must PASS** (if it fails, the bridge's precondition mirror from the previous fix wave is wrong: fix the cause in `ControlBridge.cpp` apply `train_now`, rebuild, re-run). **Step 3: Commit** `test: train_now proves a queued unit once the factory exists`.
+- [x] **Step 1: Rewrite the test** (port 8151 kept): boot `-bridge -aidifficulty hard -slowmofps 30`; poll `observe` (every 5 s, up to 6 min) until `structures` contains a war factory (`/WarFactory/i` key) — fail with "AI never built a war factory; cannot test train_now" otherwise; then `train_now crusader_tank` **must** be accepted (`assert.equal(r.accepted, true, …)`) with `effect:'requested_now'` and a `team`; then within 90 s `production` must contain an item whose `item` matches the role for the bridge side (China → `/BattleMaster/i`). Keep a separate, second assertion for the refusal wording by calling `train_now raptor_jet` for a China AI **before** it has an airfield: must be refused, reason non-empty and naming what is missing (`/factory|airfield|cannot/i`).
+- [x] **Step 2: Run against the current build — the positive branch must PASS** (if it fails, the bridge's precondition mirror from the previous fix wave is wrong: fix the cause in `ControlBridge.cpp` apply `train_now`, rebuild, re-run). **Step 3: Commit** `test: train_now proves a queued unit once the factory exists`.
 
 ---
 
@@ -180,11 +180,11 @@ process.exit(0);
 
 **Interfaces (changed):** `self.attacked_by` → `self.attackers_this_match` (same array of player indices), containing only players whose default team we are `ENEMIES` with. `under_attack` / `last_attacked_seconds_ago` unchanged. Known limitation, documented: `under_attack` uses the player's last-attacked frame, which allied or self damage can also set; filtering that needs engine timestamps and is out of scope.
 
-- [ ] **Step 1: Failing test** — in `combat-awareness.wire.test.mjs` replace every `attacked_by` with `attackers_this_match`; add: every index in `attackers_this_match` is one of the `enemy.players[*].player` indices of the same snapshot.
-- [ ] **Step 2: Run — expect FAIL** (field missing).
-- [ ] **Step 3: Implement** in `observe()` (`ControlBridge.cpp` ~:817-851): skip `pi` unless `ThePlayerList->getNthPlayer(pi)` exists and `me->getRelationship(other->getDefaultTeam()) == ENEMIES` (the same test the `enemy` section uses); emit the key `attackers_this_match`.
-- [ ] **Step 4: Also in this task — drop the flaky per-loss assert** at `combat-awareness.wire.test.mjs:47` (`last_attacked_seconds_ago <= 10` on every loss). Losses come from object death (`Object.cpp:3012`) and the attacked frame from `ActiveBody.cpp:601`; a kill whose source object is already gone can leave the frame stale, so the assert can fail on a correct build. `lossWhileAttacked` remains the oracle; assert `attackers_this_match` is non-empty once at the end.
-- [ ] **Step 5: Rebuild both; run `combat-awareness.wire` (foreground, `timeout 900`) — PASS. Step 6: Docs** — rename everywhere: `docs/LLM-GENERAL.md`, `prompts/general-system.md` (add: "`attackers_this_match` is who has attacked you at any time this match — not who is attacking now; use `under_attack` and `threats_near_me` for now"), `docs/superpowers/plans/2026-09-24-llm-spectator-overlay.md` (Task 5 reducer). `grep -rn attacked_by` over the worktree must return only dated historical docs. **Step 7: Commit** (engine, then repo).
+- [x] **Step 1: Failing test** — in `combat-awareness.wire.test.mjs` replace every `attacked_by` with `attackers_this_match`; add: every index in `attackers_this_match` is one of the `enemy.players[*].player` indices of the same snapshot.
+- [x] **Step 2: Run — expect FAIL** (field missing).
+- [x] **Step 3: Implement** in `observe()` (`ControlBridge.cpp` ~:817-851): skip `pi` unless `ThePlayerList->getNthPlayer(pi)` exists and `me->getRelationship(other->getDefaultTeam()) == ENEMIES` (the same test the `enemy` section uses); emit the key `attackers_this_match`.
+- [x] **Step 4: Also in this task — drop the flaky per-loss assert** at `combat-awareness.wire.test.mjs:47` (`last_attacked_seconds_ago <= 10` on every loss). Losses come from object death (`Object.cpp:3012`) and the attacked frame from `ActiveBody.cpp:601`; a kill whose source object is already gone can leave the frame stale, so the assert can fail on a correct build. `lossWhileAttacked` remains the oracle; assert `attackers_this_match` is non-empty once at the end.
+- [x] **Step 5: Rebuild both; run `combat-awareness.wire` (foreground, `timeout 900`) — PASS. Step 6: Docs** — rename everywhere: `docs/LLM-GENERAL.md`, `prompts/general-system.md` (add: "`attackers_this_match` is who has attacked you at any time this match — not who is attacking now; use `under_attack` and `threats_near_me` for now"), `docs/superpowers/plans/2026-09-24-llm-spectator-overlay.md` (Task 5 reducer). `grep -rn attacked_by` over the worktree must return only dated historical docs. **Step 7: Commit** (engine, then repo).
 
 ---
 
@@ -194,8 +194,8 @@ process.exit(0);
 
 **Interfaces:** `attack` and `scout` call `resolveMyStart(p)` (the bound player) before `regionByName`, so aliases resolve on the first order.
 
-- [ ] **Step 1: Failing test** — add to `regions.wire.test.mjs` a first phase that runs **before** any observe: boot with `waitForBind:true`, wait until the console shows the bind line, sleep until the command center exists (poll `waitLine` for nothing — instead retry `scout my_base` every 2 s for up to 60 s), and assert that `scout my_base` returns something other than `unknown region` within 60 s without any `observe` having been sent. (The existing phases follow unchanged.)
-- [ ] **Step 2: FAIL. Step 3: Implement** — in `apply()`'s `attack` and `scout` branches, before `regionByName`: `if (m_bridgePlayerIndex >= 0) resolveMyStart(ThePlayerList->getNthPlayer(m_bridgePlayerIndex));`. **Step 4: Rebuild both; run `regions.wire`, `scout.wire`, `attack.wire` — PASS. Step 5: Commit** (engine, then repo).
+- [x] **Step 1: Failing test** — add to `regions.wire.test.mjs` a first phase that runs **before** any observe: boot with `waitForBind:true`, wait until the console shows the bind line, sleep until the command center exists (poll `waitLine` for nothing — instead retry `scout my_base` every 2 s for up to 60 s), and assert that `scout my_base` returns something other than `unknown region` within 60 s without any `observe` having been sent. (The existing phases follow unchanged.)
+- [x] **Step 2: FAIL. Step 3: Implement** — in `apply()`'s `attack` and `scout` branches, before `regionByName`: `if (m_bridgePlayerIndex >= 0) resolveMyStart(ThePlayerList->getNthPlayer(m_bridgePlayerIndex));`. **Step 4: Rebuild both; run `regions.wire`, `scout.wire`, `attack.wire` — PASS. Step 5: Commit** (engine, then repo).
 
 ---
 
@@ -203,7 +203,7 @@ process.exit(0);
 
 **Finding:** the test needs a built engine, but its name puts it in the "no game" unit glob.
 
-- [ ] **Steps:** `git mv tools/mcp-general/test/lifecycle.test.mjs tools/mcp-general/test/lifecycle.wire.test.mjs`; update its `console.log`, every doc reference (`docs/LLM-GENERAL.md` §10 table, `tools/mcp-general/AGENT.md` unit-suite count), and any count of unit suites; run it once (`node tools/mcp-general/test/lifecycle.wire.test.mjs`, needs the Debug build) and the unit suites (one fewer); commit `test: lifecycle needs a built engine, so it is a wire test`.
+- [x] **Steps:** `git mv tools/mcp-general/test/lifecycle.test.mjs tools/mcp-general/test/lifecycle.wire.test.mjs`; update its `console.log`, every doc reference (`docs/LLM-GENERAL.md` §10 table, `tools/mcp-general/AGENT.md` unit-suite count), and any count of unit suites; run it once (`node tools/mcp-general/test/lifecycle.wire.test.mjs`, needs the Debug build) and the unit suites (one fewer); commit `test: lifecycle needs a built engine, so it is a wire test`.
 
 ---
 
@@ -211,10 +211,10 @@ process.exit(0);
 
 **Finding (verified):** `docs/superpowers/RESULTS-llm-general.md` §"v2 verification (2026-09-25)" (line ~317) was written at `792e995`, before the final fix wave (`c355c92`) changed the order tests. It no longer describes the tree.
 
-- [ ] **Step 1: Run the full set on the final tree, foreground, saving every command's full output to `.superpowers/sdd/<this plan>/verification.log`** (header line, output, exit code per command): `bash scripts/ci.sh`; unit suites; every `*.wire.test.mjs` (including `lifecycle.wire`, `build-plan.wire`, `train-now.wire`, `combat-awareness.wire`, `match-state.wire` — the last may SKIP after 20 min); `timeout 1200 node tools/mcp-general/test/e2e.scripted.test.mjs` and the same with `EXTRA=-bridge`; the flag-less boot probe (`.superpowers/sdd/2026-09-24-llm-general-v2/console-probe.mjs`, `EXTRA=''`, 90 s → `bridgeLines:0`, no aborts).
-- [ ] **Step 2: Rewrite the RESULTS section** as "v2 verification (<date>, commit <sha>)": one row per command with the result, taken from the log; replace the old section rather than appending a second one. Keep the "not run — needs a human" note for the model-driven match.
-- [ ] **Step 3: Update `docs/OPEN-ITEMS.md` §LG** (close what this plan closed) and `docs/STATUS.md` if it lists v2 state. **Step 4: Commit** `docs: v2 verification on the final tree`.
-- [ ] **Step 5: Final whole-branch review** (most capable model) over this plan's commits; one fix wave if needed.
+- [x] **Step 1: Run the full set on the final tree, foreground, saving every command's full output to `.superpowers/sdd/<this plan>/verification.log`** (header line, output, exit code per command): `bash scripts/ci.sh`; unit suites; every `*.wire.test.mjs` (including `lifecycle.wire`, `build-plan.wire`, `train-now.wire`, `combat-awareness.wire`, `match-state.wire` — the last may SKIP after 20 min); `timeout 1200 node tools/mcp-general/test/e2e.scripted.test.mjs` and the same with `EXTRA=-bridge`; the flag-less boot probe (`.superpowers/sdd/2026-09-24-llm-general-v2/console-probe.mjs`, `EXTRA=''`, 90 s → `bridgeLines:0`, no aborts).
+- [x] **Step 2: Rewrite the RESULTS section** as "v2 verification (<date>, commit <sha>)": one row per command with the result, taken from the log; replace the old section rather than appending a second one. Keep the "not run — needs a human" note for the model-driven match.
+- [x] **Step 3: Update `docs/OPEN-ITEMS.md` §LG** (close what this plan closed) and `docs/STATUS.md` if it lists v2 state. **Step 4: Commit** `docs: v2 verification on the final tree`.
+- [x] **Step 5: Final whole-branch review** (most capable model) over this plan's commits; one fix wave if needed.
 - [ ] **Step 6: Hand back to the user — do not merge on your own.** Tell them the branch is ready for **the model-driven match** (all reviews asked for one before merging), with these exact steps, then offer the merge:
 
 ```bash

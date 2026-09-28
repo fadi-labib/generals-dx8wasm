@@ -79,7 +79,7 @@
 - Produces: `export function shapeSnapshot(raw: object|null): { view: object|null, regions: string[]|null }` — `view` is the slimmed snapshot (or `raw` unchanged when `raw` is not a ready snapshot); `regions` is the full raw `map.regions` list when present, else `null`.
 - Produces: tool `list_regions` (no arguments) → `{ ready:true, regions:[...all names...], aliases:[...alias names...] }`, or the engine's `ready:false` reply unchanged.
 
-- [ ] **Step 1: Write the failing tests** in `tools/mcp-general/test/view.test.mjs`:
+- [x] **Step 1: Write the failing tests** in `tools/mcp-general/test/view.test.mjs`:
 
 ```js
 // SPDX-License-Identifier: GPL-3.0-only
@@ -150,12 +150,12 @@ test('a ready snapshot without map or build_plan does not throw', () => {
 });
 ```
 
-- [ ] **Step 2: Run to verify it fails**
+- [x] **Step 2: Run to verify it fails**
 
 Run: `(cd tools/mcp-general && node --test test/view.test.mjs)`
 Expected: FAIL — `Cannot find module '../view.mjs'`.
 
-- [ ] **Step 3: Implement `tools/mcp-general/view.mjs`**
+- [x] **Step 3: Implement `tools/mcp-general/view.mjs`**
 
 ```js
 // SPDX-License-Identifier: GPL-3.0-only
@@ -196,12 +196,12 @@ export function shapeSnapshot(raw) {
 }
 ```
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
 
 Run: `(cd tools/mcp-general && node --test test/view.test.mjs)`
 Expected: PASS (7 tests).
 
-- [ ] **Step 5: Add the `list_regions` tool and apply the view in the server.**
+- [x] **Step 5: Add the `list_regions` tool and apply the view in the server.**
 
 In `tools/mcp-general/tools.mjs`, add to `TOOLS` (after `get_game_state`):
 
@@ -222,19 +222,19 @@ In `tools/mcp-general/mcp-server.mjs`:
 - In `dispatch`, add a branch for `tool.name === 'list_regions'`: `const obs = await control.send({ op: 'observe', args: {} });` — this observe resets the bridge's loss delta, so treat its `losses_since_last_observe` exactly like `get_game_state` does (fold it into the carry with the reply's `match_id` via the existing `addCarry`, since this reply does not show losses). If `obs.ready !== true`, return `obs` unchanged. Otherwise return `{ ready: true, regions: obs.map?.regions ?? [], aliases: (obs.map?.regions ?? []).filter(isRegionAlias) }`. Read how the `get_game_state` branch handles cancellation (`signal?.aborted`) and do the same.
 - Wherever a snapshot is returned to the caller — the `get_game_state` result and `wait`'s `state` — replace it with `shapeSnapshot(snapshot).view` **after** the carry and loss merging (the merging reads `losses_since_last_observe`, which the view keeps). Do not shape snapshots used internally (the wait loop's readiness and `match_id` checks read the raw object).
 
-- [ ] **Step 6: Update the tests that depend on the old shape**
+- [x] **Step 6: Update the tests that depend on the old shape**
 - `test/tools-list.test.mjs`: the expected tool count and name list gain `list_regions` (9 tools).
 - `test/tools-forward.test.mjs`: add a case: a mock `control` whose `observe` returns the `RAW` snapshot above (copy it into the test) → `get_game_state`'s result has `map.regions` `['my_base','enemy_start_1']`; `list_regions`'s result has all five names and `aliases` `['my_base','enemy_start_1']`. Parse results the way the file already does (Task 3 changes the parsing later).
 - `test/e2e.scripted.test.mjs` line ~136 picks `Player_2_Start` from `first.map.regions`, which no longer holds raw names. Change it to call `list_regions` once and pick `'Player_2_Start'` from its `regions` if present, else `regions[0]`; keep the existing assertion that `map.regions` is a non-empty array (the aliases).
 
-- [ ] **Step 7: Run the unit suite and the scripted E2E**
+- [x] **Step 7: Run the unit suite and the scripted E2E**
 
 Run: `(cd tools/mcp-general && node --test $(ls test/*.test.mjs | grep -v -e wire -e e2e))` → all pass.
 Run (foreground): `timeout 1200 node tools/mcp-general/test/e2e.scripted.test.mjs` → `ok — scripted general drove the full MCP -> control -> game loop`.
 
-- [ ] **Step 8: Docs.** `docs/LLM-GENERAL.md` §5: in the snapshot example, `map.regions` shows only aliases, `build_plan` only unfinished entries plus `"build_plan_done": 3`, no `army.teams`; in the field list, say what was trimmed and that `list_regions` returns the full list; add a `list_regions` row to the tools table (§6). `prompts/general-system.md`: replace "Region names come from get_game_state's map.regions" with "Use `my_base` and `enemy_start_N` from `map.regions`; call `list_regions` if you need a raw waypoint name."
+- [x] **Step 8: Docs.** `docs/LLM-GENERAL.md` §5: in the snapshot example, `map.regions` shows only aliases, `build_plan` only unfinished entries plus `"build_plan_done": 3`, no `army.teams`; in the field list, say what was trimmed and that `list_regions` returns the full list; add a `list_regions` row to the tools table (§6). `prompts/general-system.md`: replace "Region names come from get_game_state's map.regions" with "Use `my_base` and `enemy_start_N` from `map.regions`; call `list_regions` if you need a raw waypoint name."
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add tools/mcp-general/view.mjs tools/mcp-general/test/view.test.mjs tools/mcp-general/mcp-server.mjs tools/mcp-general/tools.mjs tools/mcp-general/test/tools-list.test.mjs tools/mcp-general/test/tools-forward.test.mjs tools/mcp-general/test/e2e.scripted.test.mjs docs/LLM-GENERAL.md tools/mcp-general/prompts/general-system.md
@@ -266,7 +266,7 @@ Definitions (all from raw snapshots of the same match):
 - `enemy_seen[t]` = increase, summed over `enemy.players[*].last_seen.army_seen` and `.structures_seen`, of the count for `t` (new types count fully).
 - Alerts: `under_attack` when `self.under_attack === true`; `power_negative` when `self.power.surplus < 0`; `cash_unspent` when `self.cash >= 3000` and `production` is empty and no `build_plan` entry has `under_construction === true`; `match_over` when `match` is `won` or `lost`.
 
-- [ ] **Step 1: Write the failing tests** in `tools/mcp-general/test/changes.test.mjs`:
+- [x] **Step 1: Write the failing tests** in `tools/mcp-general/test/changes.test.mjs`:
 
 ```js
 // SPDX-License-Identifier: GPL-3.0-only
@@ -352,12 +352,12 @@ test('cash is not "unspent" while something is building or producing', () => {
 });
 ```
 
-- [ ] **Step 2: Run to verify it fails**
+- [x] **Step 2: Run to verify it fails**
 
 Run: `(cd tools/mcp-general && node --test test/changes.test.mjs)`
 Expected: FAIL — `Cannot find module '../changes.mjs'`.
 
-- [ ] **Step 3: Implement `tools/mcp-general/changes.mjs`**
+- [x] **Step 3: Implement `tools/mcp-general/changes.mjs`**
 
 ```js
 // SPDX-License-Identifier: GPL-3.0-only
@@ -428,12 +428,12 @@ export function computeAlerts(snap) {
 }
 ```
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
 
 Run: `(cd tools/mcp-general && node --test test/changes.test.mjs)`
 Expected: PASS (8 tests).
 
-- [ ] **Step 5: Wire it into the server with a delivered-only baseline.** In `tools/mcp-general/mcp-server.mjs`:
+- [x] **Step 5: Wire it into the server with a delivered-only baseline.** In `tools/mcp-general/mcp-server.mjs`:
 - `import { computeChanges, computeAlerts } from './changes.mjs';`
 - Add server-level state `let lastLook = null; // raw snapshot most recently DELIVERED to the caller`.
 - Add a helper used at the point a ready raw snapshot is about to be returned in a successful reply (the `get_game_state` result and `wait`'s `state`):
@@ -455,13 +455,13 @@ Expected: PASS (8 tests).
 - Add cases to `test/tools-forward.test.mjs`: (a) two `get_game_state` calls with a mock whose second snapshot has one fewer `ChinaPowerPlant` → first result `changes` is `{first_look:true}`, second is `{structures_lost:{ChinaPowerPlant:1}}`; (b) a mock snapshot with `self.under_attack:true` → `alerts` contains `'under_attack'`; (c) a `match_id` change between two calls → the second result is `{first_look:true}`.
 - Add a case to `test/wait-interrupt.test.mjs`: deliver a `get_game_state` (baseline, 1 PowerPlant), then a `wait` that is **cancelled** after observing a snapshot with 0 PowerPlants, then a `get_game_state` returning 0 PowerPlants → its `changes.structures_lost` is `{ChinaPowerPlant:1}` (the cancelled wait did not move the baseline). Reuse the file's existing cancellation pattern.
 
-- [ ] **Step 6: Run the unit suite**
+- [x] **Step 6: Run the unit suite**
 
 Run: `(cd tools/mcp-general && node --test $(ls test/*.test.mjs | grep -v -e wire -e e2e))` → all pass.
 
-- [ ] **Step 7: Docs.** `docs/LLM-GENERAL.md` §5: document `changes` (keys, `first_look`, baseline = the last snapshot delivered to the caller, a cancelled call does not move it) and `alerts` (the four values and their exact conditions, "facts, not advice"). `prompts/general-system.md`, "Reading the situation": add "Read `changes` first: it lists what started, finished, died and appeared since your last look. `alerts` flags facts that usually need action (`under_attack`, `power_negative`, `cash_unspent`, `match_over`)."
+- [x] **Step 7: Docs.** `docs/LLM-GENERAL.md` §5: document `changes` (keys, `first_look`, baseline = the last snapshot delivered to the caller, a cancelled call does not move it) and `alerts` (the four values and their exact conditions, "facts, not advice"). `prompts/general-system.md`, "Reading the situation": add "Read `changes` first: it lists what started, finished, died and appeared since your last look. `alerts` flags facts that usually need action (`under_attack`, `power_negative`, `cash_unspent`, `match_over`)."
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add tools/mcp-general/changes.mjs tools/mcp-general/test/changes.test.mjs tools/mcp-general/mcp-server.mjs tools/mcp-general/test/tools-forward.test.mjs tools/mcp-general/test/wait-interrupt.test.mjs docs/LLM-GENERAL.md tools/mcp-general/prompts/general-system.md
@@ -494,7 +494,7 @@ Report rules:
 - **`list_regions`**: `<regions.length> regions. Named: <aliases joined>.`
 - Anything else: `OK.`
 
-- [ ] **Step 1: Write the failing tests** in `tools/mcp-general/test/report.test.mjs`:
+- [x] **Step 1: Write the failing tests** in `tools/mcp-general/test/report.test.mjs`:
 
 ```js
 // SPDX-License-Identifier: GPL-3.0-only
@@ -585,18 +585,18 @@ test('list_regions', () => {
 
 Before writing Step 3, read the actual reply shapes of `attack`, `scout` and `set_team_priorities` in `docs/LLM-GENERAL.md` §6 (field names such as `target_region`, `region`, `active_teams`) and use those names; if a field the rules name does not exist in the real reply, render without it rather than inventing it, and say so in your report.
 
-- [ ] **Step 2: Run to verify it fails**
+- [x] **Step 2: Run to verify it fails**
 
 Run: `(cd tools/mcp-general && node --test test/report.test.mjs)`
 Expected: FAIL — `Cannot find module '../report.mjs'`.
 
-- [ ] **Step 3: Implement `tools/mcp-general/report.mjs`** following the rules above exactly (pure function, no I/O; `x<n>` counts; power sign `+` for `>= 0`). Keep it under ~150 lines.
+- [x] **Step 3: Implement `tools/mcp-general/report.mjs`** following the rules above exactly (pure function, no I/O; `x<n>` counts; power sign `+` for `>= 0`). Keep it under ~150 lines.
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
 
 Run: `(cd tools/mcp-general && node --test test/report.test.mjs)` → PASS.
 
-- [ ] **Step 5: Two-block results in the server.** In `mcp-server.mjs`, replace the final `return { content: [{ type: 'text', text: JSON.stringify(result) }] };` (and the `cancelledReply` builder) with:
+- [x] **Step 5: Two-block results in the server.** In `mcp-server.mjs`, replace the final `return { content: [{ type: 'text', text: JSON.stringify(result) }] };` (and the `cancelledReply` builder) with:
 
 ```js
     return {
@@ -610,7 +610,7 @@ Run: `(cd tools/mcp-general && node --test test/report.test.mjs)` → PASS.
 
   Update the span enrichment in the tools/call handler to read `res.structuredContent` (fall back to parsing the last text block) instead of `content[0].text`.
 
-- [ ] **Step 6: Migrate the tests.** Create `test/lib/result.mjs`:
+- [x] **Step 6: Migrate the tests.** Create `test/lib/result.mjs`:
 
 ```js
 // SPDX-License-Identifier: GPL-3.0-only
@@ -623,12 +623,12 @@ export function parseResult(res) {
 
   Replace every `JSON.parse(<res>.content[0].text)` on a successful result in the unit tests and `e2e.scripted.test.mjs` with `parseResult(<res>)`. Add one assertion in `tools-forward.test.mjs` that a successful result has exactly two text blocks, the first containing no `{`, and that `structuredContent` deep-equals the parsed second block.
 
-- [ ] **Step 7: Run the unit suite and both E2E runs** (foreground):
+- [x] **Step 7: Run the unit suite and both E2E runs** (foreground):
 `(cd tools/mcp-general && node --test $(ls test/*.test.mjs | grep -v -e wire -e e2e))`; `timeout 1200 node tools/mcp-general/test/e2e.scripted.test.mjs`; `EXTRA=-bridge timeout 1200 node tools/mcp-general/test/e2e.scripted.test.mjs`. All pass.
 
-- [ ] **Step 8: Docs.** `docs/LLM-GENERAL.md`: a short "Result format" paragraph before the tools table (report block, JSON block, `structuredContent`; clients show the report, the data is identical in the other two). `tools/mcp-general/AGENT.md`: the same in one line.
+- [x] **Step 8: Docs.** `docs/LLM-GENERAL.md`: a short "Result format" paragraph before the tools table (report block, JSON block, `structuredContent`; clients show the report, the data is identical in the other two). `tools/mcp-general/AGENT.md`: the same in one line.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add tools/mcp-general/report.mjs tools/mcp-general/test/report.test.mjs tools/mcp-general/test/lib/result.mjs tools/mcp-general/mcp-server.mjs tools/mcp-general/test/*.test.mjs docs/LLM-GENERAL.md tools/mcp-general/AGENT.md
@@ -649,12 +649,12 @@ git -c user.name="Fadi Labib" -c user.email="github@fadilabib.com" commit -m "fe
 - Produces: each tool object gains `annotations` (MCP `ToolAnnotations`): `get_game_state` and `list_regions` → `{ readOnlyHint: true, idempotentHint: true, openWorldHint: false }`; `wait` → `{ readOnlyHint: true, openWorldHint: false }`; the six write tools → `{ readOnlyHint: false, destructiveHint: false, openWorldHint: false }`, plus `idempotentHint: true` for `set_build_priorities` and `set_team_priorities`. `tools/list` returns `annotations` alongside `name`, `description`, `inputSchema`.
 - Produces: `attack`'s schema drops the `commit` property (the engine ignores it). A call that still passes `commit` is rejected by validation (`additionalProperties:false`) with the usual "invalid arguments" error.
 
-- [ ] **Step 1: Failing tests.** In `test/tools-list.test.mjs`: assert every tool has an `annotations` object; `get_game_state.annotations.readOnlyHint === true`; `build_now.annotations.readOnlyHint === false`; every description is at most 400 characters; `attack.inputSchema.properties` has no `commit`. In `test/validate.test.mjs`: `validateArgs(attackSchema, { target_region: 'my_base', commit: 'all' })` returns a non-empty problem list.
-- [ ] **Step 2: Run — expect FAIL.** `(cd tools/mcp-general && node --test test/tools-list.test.mjs test/validate.test.mjs)`
-- [ ] **Step 3: Implement.** Add the annotations; remove `commit`; pass `annotations` through in the `ListToolsRequestSchema` handler. Rewrite every description to at most 400 characters in this pattern: what it does (one sentence), when to use it (one sentence), how to confirm (one sentence), and one short example reply, e.g. for `build_now`: `Example reply: "Requested ChinaWarFactory now. Confirm: build_plan entry queued."`. Move the edge cases now in the descriptions (queued never clears; team_queue exit conditions; fog warning detail) into `prompts/general-system.md` if they are not already there — check first; do not duplicate.
-- [ ] **Step 4: Run the unit suite — PASS.**
-- [ ] **Step 5: Docs.** `docs/LLM-GENERAL.md` §6: drop `commit` from the `attack` row; mention annotations in one sentence; note in §13 that `commit` was removed until the engine differentiates it (keep the open item about attack committing every team).
-- [ ] **Step 6: Commit** — `git add tools/mcp-general/tools.mjs tools/mcp-general/mcp-server.mjs tools/mcp-general/test/tools-list.test.mjs tools/mcp-general/test/validate.test.mjs tools/mcp-general/prompts/general-system.md docs/LLM-GENERAL.md` then `git -c user.name="Fadi Labib" -c user.email="github@fadilabib.com" commit -m "feat(mcp): tool annotations, short descriptions with examples; drop the ignored attack commit"`
+- [x] **Step 1: Failing tests.** In `test/tools-list.test.mjs`: assert every tool has an `annotations` object; `get_game_state.annotations.readOnlyHint === true`; `build_now.annotations.readOnlyHint === false`; every description is at most 400 characters; `attack.inputSchema.properties` has no `commit`. In `test/validate.test.mjs`: `validateArgs(attackSchema, { target_region: 'my_base', commit: 'all' })` returns a non-empty problem list.
+- [x] **Step 2: Run — expect FAIL.** `(cd tools/mcp-general && node --test test/tools-list.test.mjs test/validate.test.mjs)`
+- [x] **Step 3: Implement.** Add the annotations; remove `commit`; pass `annotations` through in the `ListToolsRequestSchema` handler. Rewrite every description to at most 400 characters in this pattern: what it does (one sentence), when to use it (one sentence), how to confirm (one sentence), and one short example reply, e.g. for `build_now`: `Example reply: "Requested ChinaWarFactory now. Confirm: build_plan entry queued."`. Move the edge cases now in the descriptions (queued never clears; team_queue exit conditions; fog warning detail) into `prompts/general-system.md` if they are not already there — check first; do not duplicate.
+- [x] **Step 4: Run the unit suite — PASS.**
+- [x] **Step 5: Docs.** `docs/LLM-GENERAL.md` §6: drop `commit` from the `attack` row; mention annotations in one sentence; note in §13 that `commit` was removed until the engine differentiates it (keep the open item about attack committing every team).
+- [x] **Step 6: Commit** — `git add tools/mcp-general/tools.mjs tools/mcp-general/mcp-server.mjs tools/mcp-general/test/tools-list.test.mjs tools/mcp-general/test/validate.test.mjs tools/mcp-general/prompts/general-system.md docs/LLM-GENERAL.md` then `git -c user.name="Fadi Labib" -c user.email="github@fadilabib.com" commit -m "feat(mcp): tool annotations, short descriptions with examples; drop the ignored attack commit"`
 
 ---
 
@@ -667,7 +667,7 @@ git -c user.name="Fadi Labib" -c user.email="github@fadilabib.com" commit -m "fe
 - Modify: `docs/superpowers/RESULTS-llm-general.md` (a "Tool result size" subsection inside the current v2 verification section)
 - Modify: `docs/LLM-GENERAL.md` §13 / `docs/OPEN-ITEMS.md` §LG (close "`army.teams` placeholder"; record the new format)
 
-- [ ] **Step 1: The decision loop.** Rewrite "The decision loop" in `prompts/general-system.md`:
+- [x] **Step 1: The decision loop.** Rewrite "The decision loop" in `prompts/general-system.md`:
 
 ```markdown
 ## The decision loop
@@ -680,16 +680,16 @@ git -c user.name="Fadi Labib" -c user.email="github@fadilabib.com" commit -m "fe
 ```
 
   Update "Knowing what your orders did" so it no longer says "start every cycle here", and make sure no other line in the prompt still tells the model to call `get_game_state` every cycle.
-- [ ] **Step 2: Pre-allowed tools.** In `docs/PLAY-WITH-AN-LLM.md` section 5, replace Step 5's "choose allow for the session" advice with the permission rule, keeping the old advice as the fallback:
+- [x] **Step 2: Pre-allowed tools.** In `docs/PLAY-WITH-AN-LLM.md` section 5, replace Step 5's "choose allow for the session" advice with the permission rule, keeping the old advice as the fallback:
 
 ```json
 { "permissions": { "allow": ["mcp__generals"] } }
 ```
 
   placed in `~/.claude/settings.json` (all projects) or `.claude/settings.json` in the directory you start Claude Code from, or passed as `claude --allowedTools mcp__generals`. Verify the rule syntax against the Claude Code documentation before writing it (search the docs for "mcp__" permission rules); if the documented form differs, use the documented form and say so in the report. Also update section 11 (tool table gains `list_regions`; snapshot table gains `changes`, `alerts`, `build_plan_done`; `map.regions` = named only) and section 7 (remove the `army.teams` row; add "Raw waypoint names are not in the snapshot — the model calls `list_regions`").
-- [ ] **Step 3: Measure.** In `e2e.scripted.test.mjs`, after each tool call, log `bytes <tool> text=<first block length> data=<JSON block length>` to stderr; at the end log the largest `get_game_state` data size and report size. Run both E2E runs (foreground) and record, in `RESULTS-llm-general.md` under the current v2 verification section, a small table: largest snapshot data bytes before (6,495, from `verification-2.log`) and after; report size; calls per cycle before (2: `get_game_state` + `wait`) and after (1: `wait`).
-- [ ] **Step 4: Run the unit suite and `bash scripts/ci.sh` (after committing) — ALL GREEN.**
-- [ ] **Step 5: Commit** — `git add tools/mcp-general/prompts/general-system.md docs/PLAY-WITH-AN-LLM.md tools/mcp-general/test/e2e.scripted.test.mjs docs/superpowers/RESULTS-llm-general.md docs/LLM-GENERAL.md docs/OPEN-ITEMS.md` then `git -c user.name="Fadi Labib" -c user.email="github@fadilabib.com" commit -m "docs(mcp): one-call loop, pre-allowed tools, measured result size"`
+- [x] **Step 3: Measure.** In `e2e.scripted.test.mjs`, after each tool call, log `bytes <tool> text=<first block length> data=<JSON block length>` to stderr; at the end log the largest `get_game_state` data size and report size. Run both E2E runs (foreground) and record, in `RESULTS-llm-general.md` under the current v2 verification section, a small table: largest snapshot data bytes before (6,495, from `verification-2.log`) and after; report size; calls per cycle before (2: `get_game_state` + `wait`) and after (1: `wait`).
+- [x] **Step 4: Run the unit suite and `bash scripts/ci.sh` (after committing) — ALL GREEN.**
+- [x] **Step 5: Commit** — `git add tools/mcp-general/prompts/general-system.md docs/PLAY-WITH-AN-LLM.md tools/mcp-general/test/e2e.scripted.test.mjs docs/superpowers/RESULTS-llm-general.md docs/LLM-GENERAL.md docs/OPEN-ITEMS.md` then `git -c user.name="Fadi Labib" -c user.email="github@fadilabib.com" commit -m "docs(mcp): one-call loop, pre-allowed tools, measured result size"`
 
 ---
 

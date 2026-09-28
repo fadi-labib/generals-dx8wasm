@@ -3,6 +3,30 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Interfaces changed since this plan was written (noted 2026-09-28; check `docs/LLM-GENERAL.md`
+> §5 before executing):**
+> - **Nine tools, not eight:** `list_regions` (read-only, server-side, one `observe`) was added.
+>   It belongs in every role's `shared` list; the concrete lists below now include it, and the
+>   tool count after Task 2 is 12.
+> - **Result format.** A successful tool result is two text blocks: a plain-text report
+>   (`report.mjs`) and then the compact JSON; there is deliberately no `structuredContent` (Claude
+>   Code 2.1.283 shows the model only `structuredContent` when present, which hid the report).
+>   Read data from the **last** block (`JSON.parse(res.content.at(-1).text)`, as
+>   `test/lib/result.mjs` `parseResult` does), never from `content[0]`. Error results (`isError`,
+>   e.g. the ownership denial below) are still one text block, so `content[0].text` is right there.
+>   Every new host-side tool (`post_intent`, `read_intents`, `recent_events`) must return the same
+>   two blocks and needs a `renderReport` case; Task 4's `actor` goes into the JSON block.
+> - **Server-side per-caller state already exists.** `mcp-server.mjs` now keeps one `lastLook`
+>   (the baseline for `changes`) and one `match_id`-keyed loss carry-over per server. In host mode
+>   several roles share one server, so both must be keyed by actor alongside the Task 2 amendment's
+>   `perActorLossDelta`, or one role's look moves another's `changes` baseline.
+> - **Snapshot shape.** The MCP snapshot is slimmed (alias-only `map.regions`, `list_regions` for
+>   raw names; unfinished `build_plan` + `build_plan_done`; no `army.teams`) and carries `changes`,
+>   `alerts`, `build_plan`, `team_queue` and `match_id`. `attack` has no `commit` argument and its
+>   `teams_committed` counts units.
+> - **The loop.** The system prompt now uses one call per cycle (`wait` returns the state;
+>   `get_game_state` only at the start and after an interrupted `wait`); role prompts should too.
+
 **Goal:** Several agents command the same army together — an orchestrator that sets goals and specialists (economy, army, scout) that each own their domain — without undoing each other's orders.
 
 **Architecture:** One **game host** (today's `mcp-server.mjs` in its default mode: it runs `serve-game` and the `/control` channel) plus any number of **attached MCP servers**, one per role, that forward tool calls to the host over a localhost endpoint instead of starting their own game. The host knows each caller's role, enforces **tool ownership** (only the economy role may change the build order, …), keeps an **intent board** (goals the orchestrator posts, specialists read) and an **event log** (every order with its actor and effect). Any MCP client and model can fill any role. The reference setup is Claude Code: the main session is the orchestrator, and three custom subagents (`.claude/agents/`) are the specialists, each allowed only its role's tools.
@@ -13,8 +37,8 @@
 
 ## Global Constraints
 
-- **Depends on** `plans/2026-09-24-llm-general-v2.md` (the 8 tools, `effect`, validation, game-time `wait`). Independent of the spectator plan; if both land, the panel shows each order's actor (Task 6 note).
-- A single-agent setup keeps working **unchanged**: `mcp-server.mjs` with no `GENERALS_HOST` behaves exactly as today (hosts the game, exposes all 8 tools, no role checks).
+- **Depends on** `plans/2026-09-24-llm-general-v2.md` (the game tools — nine since `list_regions` was added — plus `effect`, validation, game-time `wait`). Independent of the spectator plan; if both land, the panel shows each order's actor (Task 6 note).
+- A single-agent setup keeps working **unchanged**: `mcp-server.mjs` with no `GENERALS_HOST` behaves exactly as today (hosts the game, exposes all 9 tools, no role checks).
 - The host endpoint binds **127.0.0.1 only** and requires a per-launch token; it adds no work on a launch without `-control`/`-bridge` (it exists only inside the MCP server process).
 - No new dependencies. Commit author `Fadi Labib <github@fadilabib.com>`; no AI co-author lines. SPDX header on every new file.
 - Why a host and not "each subagent runs the server": whether Claude Code subagents share the parent's MCP connection is not specified by its docs; if each started its own server, each would try to start the game on the same port. Attached servers remove the question.
@@ -23,10 +47,10 @@
 
 | Role | Owns (may call) | Also may call |
 |---|---|---|
-| `orchestrator` | `post_intent`, `attack` | `get_game_state`, `read_intents`, `recent_events`, `wait` |
-| `economy` | `set_build_priorities`, `build_now` | `get_game_state`, `read_intents`, `recent_events`, `wait` |
-| `army` | `set_team_priorities`, `train_now` | `get_game_state`, `read_intents`, `recent_events`, `wait` |
-| `scout` | `scout` | `get_game_state`, `read_intents`, `recent_events`, `wait` |
+| `orchestrator` | `post_intent`, `attack` | `get_game_state`, `list_regions`, `read_intents`, `recent_events`, `wait` |
+| `economy` | `set_build_priorities`, `build_now` | `get_game_state`, `list_regions`, `read_intents`, `recent_events`, `wait` |
+| `army` | `set_team_priorities`, `train_now` | `get_game_state`, `list_regions`, `read_intents`, `recent_events`, `wait` |
+| `scout` | `scout` | `get_game_state`, `list_regions`, `read_intents`, `recent_events`, `wait` |
 | (no role — single agent) | every tool | — |
 
 `attack` belongs to the orchestrator because committing the army is the strategic decision; the army specialist composes it. The table lives in one file (`roles.mjs`) and is overridable with `GENERALS_ROLES=<path.json>`.
@@ -54,7 +78,7 @@
 **Files:** Create `tools/mcp-general/roles.mjs`; Modify `mcp-server.mjs` (`createMcpServer({ control, tracer, role })`); Test: `tools/mcp-general/test/roles.test.mjs` (create).
 
 **Interfaces:**
-- `export const DEFAULT_ROLES = { orchestrator: { owns: [...], shared: [...] }, economy: {...}, army: {...}, scout: {...} }` (the table above; `shared` = `get_game_state`, `read_intents`, `recent_events`, `wait`).
+- `export const DEFAULT_ROLES = { orchestrator: { owns: [...], shared: [...] }, economy: {...}, army: {...}, scout: {...} }` (the table above; `shared` = `get_game_state`, `list_regions`, `read_intents`, `recent_events`, `wait`).
 - `export function loadRoles(env = process.env)` → the table (from `GENERALS_ROLES` JSON file if set, else default); throws on an unknown tool name.
 - `export function mayCall(roles, role, tool)` → `true` when `role` is `undefined` (single agent) or the tool is in `owns ∪ shared`.
 - `createMcpServer({ control, tracer, role, roles })`: `tools/list` returns only tools `mayCall` allows; `tools/call` of a disallowed tool returns `isError` with text `"<tool> belongs to <owner-role>; you are <role>"` and never reaches the channel.
@@ -87,14 +111,14 @@ async function connect(role) {
 
 const eco = await connect('economy');
 const names = (await eco.client.listTools()).tools.map((t) => t.name).sort();
-assert.deepEqual(names, ['build_now', 'get_game_state', 'read_intents', 'recent_events', 'set_build_priorities', 'wait']);
+assert.deepEqual(names, ['build_now', 'get_game_state', 'list_regions', 'read_intents', 'recent_events', 'set_build_priorities', 'wait']);
 const denied = await eco.client.callTool({ name: 'attack', arguments: { target_region: 'my_base' } });
 assert.equal(denied.isError, true);
 assert.match(denied.content[0].text, /attack belongs to orchestrator; you are economy/);
 assert.equal(eco.sent.length, 0, 'a denied call must not reach the game');
 
 const solo = await connect(undefined);
-assert.equal((await solo.client.listTools()).tools.length >= 8, true, 'single agent still sees every game tool');
+assert.equal((await solo.client.listTools()).tools.length >= 9, true, 'single agent still sees every game tool');
 console.log('PASS: roles.test.mjs');
 ```
 
@@ -116,7 +140,7 @@ console.log('PASS: roles.test.mjs');
 - `createMcpServer` takes an optional `coordination`; when absent it creates one (single process = one board).
 
 - [ ] **Step 1: Failing tests** — unit-test `coordination.mjs` with an injected clock (TTL expiry; bounded sizes; `recentEvents` ordering and `last_seq`), and through `createMcpServer` with two roles sharing one `coordination` object: orchestrator posts an intent, economy reads it; economy's `set_build_priorities` appears in `recent_events` with `actor:'economy'` and the mock's `effect`; a denied call appears nowhere.
-- [ ] **Step 2: FAIL. Step 3: Implement.** Update `tools-list.test.mjs` (11 tools) and `validate.test.mjs` (a bad `ttl_seconds`). **Step 4: PASS. Step 5: Commit** `feat(mcp): intent board and event log for multi-agent play`.
+- [ ] **Step 2: FAIL. Step 3: Implement.** Update `tools-list.test.mjs` (12 tools) and `validate.test.mjs` (a bad `ttl_seconds`). **Step 4: PASS. Step 5: Commit** `feat(mcp): intent board and event log for multi-agent play`.
 
 **Amendment (final-fixes.md §E, 2026-09-24 review):** the engine's `losses_since_last_observe`
 is computed against ONE shared baseline per bridge player (`ControlBridge::m_lastLosses`), not per
@@ -185,7 +209,7 @@ IS accurate and per-match, so the fix lives in the host, not the engine:
 ---
 name: generals-economy
 description: Economy specialist for a live Generals Zero Hour match. Owns the build order. Use when the orchestrator wants the base, power or supply changed.
-tools: mcp__generals-economy__get_game_state, mcp__generals-economy__read_intents, mcp__generals-economy__recent_events, mcp__generals-economy__set_build_priorities, mcp__generals-economy__build_now, mcp__generals-economy__wait
+tools: mcp__generals-economy__get_game_state, mcp__generals-economy__list_regions, mcp__generals-economy__read_intents, mcp__generals-economy__recent_events, mcp__generals-economy__set_build_priorities, mcp__generals-economy__build_now, mcp__generals-economy__wait
 model: sonnet
 ---
 <contents of prompts/specialist-economy.md>
@@ -202,7 +226,7 @@ claude mcp add generals-scout   -s user -e GENERALS_HOST=1 -e GENERALS_ROLE=scou
 
 (`PORT` in attach mode only names the host file; the host's own `GENERALS_ROLE=orchestrator` makes the main session the orchestrator.)
 
-Prompts: the orchestrator reads state and `recent_events`, posts 1–3 intents per cycle, commits `attack` when the army specialist reports it is massed, and **dispatches the three specialists in parallel each cycle** with a one-line instruction ("act on the current intents; report in one line"); it never tries to change the build order or teams itself (it cannot — the tools are not in its list). Specialists: read intents + state, act only in their domain, re-read `recent_events` before writing so they do not repeat an order already in flight, report one line. All prompts carry the v2 lessons (priorities act on the AI's schedule; confirm `requested_now` in `production`; `ready:false` means wait).
+Prompts: the orchestrator reads state and `recent_events`, posts 1–3 intents per cycle, commits `attack` when the army specialist reports it is massed, and **dispatches the three specialists in parallel each cycle** with a one-line instruction ("act on the current intents; report in one line"); it never tries to change the build order or teams itself (it cannot — the tools are not in its list). Specialists: read intents + state, act only in their domain, re-read `recent_events` before writing so they do not repeat an order already in flight, report one line. All prompts carry the v2 lessons (priorities act on the AI's schedule; confirm `build_now` in `build_plan` (`queued`) and `train_now` in `team_queue` (`priority:true`); `ready:false` means wait; read the report's `changes` and `alerts` first; one call per cycle, since `wait` returns the state).
 
 - [ ] **Step 1: Failing test** — parse each `.claude/agents/generals-*.md` frontmatter; assert its `tools` are exactly the role's `owns ∪ shared` from `roles.mjs`, prefixed `mcp__generals-<role>__`; the body equals the matching prompt file. (Keeps the agent files and the role table from drifting.)
 - [ ] **Step 2: FAIL. Step 3: Write the files. Step 4: PASS. Step 5: Commit** `feat: Claude Code orchestrator and specialist agents for multi-agent play`.

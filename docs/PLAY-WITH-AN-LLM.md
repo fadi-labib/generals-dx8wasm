@@ -225,8 +225,9 @@ prompt — there are nine tools, so expect up to nine prompts in the first minut
 China base builds, trains and attacks. See [section 6](#6-what-to-expect-while-it-plays) for what
 you should notice.
 
-**Step 7. End.** When one side has no buildings left, the game ends. The model's next
-`get_game_state` shows `match: "won"` or `"lost"` and it should stop and say so. Then end the Claude
+**Step 7. End.** When one side has no buildings left, the game ends. The model's next report (from
+`wait` or `get_game_state`) shows `match won` or `match lost` with the `match_over` alert, and it
+should stop and say so. Then end the Claude
 Code session (`/exit` or Ctrl+C twice). That stops the MCP server and the game server with it.
 Close the tab.
 
@@ -256,6 +257,11 @@ China to move out in one wave toward your base (`enemy_start_1` or similar), not
 **Scouting.** `scout` sends one unit. What it reveals appears in the next snapshot under `enemy`.
 The model sees only what China's units can see; the rest is fog.
 
+**What the model reads.** Every tool result is two text blocks: a short plain-text report (a
+headline with faction, cash, power, unit count and `match`; then "Since last look", alerts, threats
+near base, what is building), then the same data as compact JSON. Tool errors are one block of
+plain text.
+
 **How it narrates.** Every few cycles the model tells you in Claude Code what it sees and does.
 Compare that with the screen: this is the main thing the validation match checks.
 
@@ -279,7 +285,10 @@ the Step 4 prompt again.
 | **`build_plan` `built` means started, not finished** | `built:true` appears as soon as the scaffold exists; `under_construction:true` says it is still building. `queued` never clears once set. | Do not count a scaffold as usable. A refusal "already built or queued" for a destroyed building means it is still a priority; wait. |
 | **Raw waypoint names are not in the snapshot** | `map.regions` only lists `my_base` and `enemy_start_N`. | The model calls `list_regions` if it needs a raw name. |
 | **Model's AI defaults to Easy** | Without `-aidifficulty`, China's own AI is Easy, which also sets its economy handicap. | Keep `-aidifficulty medium` (as registered above) or use `hard`. |
-| **`won`/`lost` has never been seen live** | Automated tests only ever reached "ongoing"; this match is the first proof. | Record whether `match` flipped when the game ended ([section 10](#10-the-pre-merge-validation-match)). |
+| **`won` has never been seen live** | `lost` has: in a headless model-driven match (2026-09-28) `match` flipped to `lost` and the model stopped by itself. No match has yet ended in a model win while the tools were still answering. | If the model wins, record whether `match` flipped to `won` ([section 10](#10-the-pre-merge-validation-match)). |
+| **The game once stopped answering mid-match** | In one headless match every call timed out from about 9 minutes in, while China was clearly winning; the tab was alive and showed no error. Cause unknown. The timeout error tells the model the match may have ended or stalled, and to stop and tell you if it lasts a minute. | Look at the tab: game-over screen, or frozen? Note the time and what you saw. |
+| **Units can appear with no explanation** | In one match 24 artillery units appeared with no order and nothing in the snapshot saying why. | Note it if it happens. |
+| **Does `attack my_base` recall units already on the way?** | Not known: an earlier attack's units may keep going. | Watch the screen when the model pulls back. |
 | **`-bridge` has no spectator view** | You watch the USA AI's raw view. | Use `-control` to see a real match. |
 | **Real-time lag under `-control`** | The model reacts one turn late to fast events. | Expected. Use `-bridge` with slow motion if you want to judge pure decision quality. |
 | **The `match` telemetry span never closes** | The trace file has one span per tool call, but no match summary. | Read the per-call spans in `mcp-general.otel.ndjson`. |
@@ -293,14 +302,14 @@ the Step 4 prompt again.
 | The server exits with `EXTRA must contain -bridge (or -control)` | Re-register with `-e 'EXTRA=-control …'`, dash included. |
 | `http://127.0.0.1:8100/` does not load | The server only runs while a Claude Code session is open. Start `claude` first. If the port is busy, stop whatever uses it (`node scripts/serve-game.mjs` is a common culprit) or re-register with another `PORT`. |
 | The page loads the menu, not a match | `MAP` is missing or wrong. Re-register with `-e 'MAP=Maps\Alpine Assault.map'`. |
-| Every tool call: `no browser connected` | Open or reload the game tab. |
-| Every tool call: `reply timeout` | The match is still loading. Wait for the `bound bridge player` console line, then let the model retry. |
+| Every tool call: `No game tab is connected. Ask the user to open or reload the game page.` | Open or reload the game tab. |
+| Every tool call: `The game tab is connected but the game did not answer within 10 s. …` | At the start: the match is still loading. Wait for the `bound bridge player` console line, then let the model retry. Mid-match, for a minute or more: look at the tab (game-over screen, frozen game). A reload restarts the match. |
 | `get_game_state` returns `ready:false` | Normal before the bind. The model should `wait` and look again. |
 | `wait` returns `completed:false` | Less game time passed than requested before the 50 s wall cap. Normal early on and under heavy slow motion. |
 | `wait` returns `interrupted:true` | The match restarted (tab reload) or stopped. The model should call `get_game_state` before acting. |
 | `set_team_priorities` → `no requested units matched any team` | Early in the match China has no team for that unit yet. Wait and retry. |
 | `attack` → `no attack-role teams available` | China has no combat units yet. Wait. |
-| `unknown region` | The name is not in `map.regions` (case-sensitive). Use `my_base` / `enemy_start_1` or copy a name from the latest state. |
+| `unknown region` | The name is not in `map.regions` (case-sensitive). Use `my_base` / `enemy_start_1`, or a name from `list_regions`. |
 | Tool calls failing after Claude Code restarted the server | Reload the tab (restarts the match). |
 | The model stops after a few moves and asks what to do | Reply: "keep playing until the match ends; don't ask me between moves". |
 | The game tab crashes with an `Aborted(...)` heap message | Only known with `-stress`. Remove it from `EXTRA`. |
@@ -336,18 +345,39 @@ there instead of Step 4's "read this file" line.
 The model needs tool use (function calling) and must be able to run a long agentic loop. Stronger
 models play better; the tools and prompt were written for Claude.
 
+**Unattended (headless) Claude Code.** The recorded model-driven matches ran with nobody at the
+keyboard, a Chrome tab opened by a script, and this command line (the MCP config file holds the
+same `generals` entry as above, with `-bridge -aidifficulty medium -slowmofps 30` in `EXTRA`):
+
+```bash
+claude -p --model sonnet --mcp-config /path/to/mcp.json --strict-mcp-config \
+  --allowedTools mcp__generals \
+  --append-system-prompt-file tools/mcp-general/prompts/general-system.md \
+  --output-format stream-json --verbose "$(cat prompt.txt)" > claude.jsonl
+```
+
+`prompt.txt` is a Step 4-style instruction that also says to play to the end without asking
+anyone; the exact text is in the evidence folder below. `--allowedTools` only pre-approves the `generals` tools; it does not take other tools away. In one
+of those runs the session also used Bash (`sleep`) to wait between retries, because the user's own
+Claude Code settings allowed Bash. Add `--disallowedTools Bash` if an unattended session must not
+run shell commands. Details and logs:
+[`superpowers/evidence/2026-09-28-headless-matches/`](superpowers/evidence/2026-09-28-headless-matches/README.md).
+
 ## 10. The pre-merge validation match
 
-Every review of this branch asked for one full match played by a live model before merging. This
-is the only proof that `match` flips to `won`/`lost`, and the best check that the signals match
-what is on screen.
+Every review of this branch asked for one full match played by a live model before merging, with a
+human watching. Two unattended model-driven matches have been played (headless, 2026-09-28, see
+`superpowers/RESULTS-llm-general.md`); they proved `lost` but not `won`, and nobody compared the
+signals with the screen. This match is the check that the signals match what is on screen, and
+possibly the first `won`.
 
 **Play it:** follow sections 4 and 5 with the `-control` registration. Play normally; attack China
 at least once so the combat signals fire, and let the match run to the end.
 
 **Watch for these, and note what you saw:**
 
-1. Did `match` change to `won` or `lost` when the game ended, and did the model stop?
+1. Did `match` change to `won` or `lost` when the game ended, and did the model stop? (`won` has
+   never been seen yet.)
 2. When you attacked, did the model report `under_attack` and name the right threats
    (`threats_near_me`) within a turn or two?
 3. After a `build_now`, did the structure appear on screen, and did the model's report of
@@ -438,5 +468,7 @@ claude mcp add generals -s user -e PORT=8100 -e 'MAP=Maps\Alpine Assault.map' \
 ---
 
 *Automated verification (see `superpowers/RESULTS-llm-general.md`) covers every tool and signal
-under both modes with a scripted client. A full match played by a live model has not been recorded
-yet; [section 10](#10-the-pre-merge-validation-match) is how to do it.*
+under both modes with a scripted client. Two full matches played by a live model without a human
+watching are recorded there (2026-09-28: one lost, one cut short by the game stopping); a match
+watched by a human has not been recorded yet. [Section 10](#10-the-pre-merge-validation-match) is
+how to do it.*

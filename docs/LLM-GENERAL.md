@@ -85,7 +85,7 @@ it is deliberately slower, but the page still renders at display rate. Draining 
 `wasm_engine_frame()` keeps a round-trip responsive regardless of how slow the simulation runs.
 
 Why the engine, not JavaScript: the build list, team prototypes, shroud status and AI orders exist
-only inside the game. The bridge is ~1,100 lines of C++ that reads them through the same interfaces
+only inside the game. The bridge is ~1,500 lines of C++ that reads them through the same interfaces
 the game UI uses (`Player::getBuildList`, `TeamPrototype`, `Object::getShroudedStatus`,
 `AIUpdateInterface::aiAttackMoveToPosition`) — no hidden information, no privileged writes.
 
@@ -209,10 +209,13 @@ around:
 get_game_state (start, or after an interrupted wait)
        │
        ▼
-     decide  →  set_build_priorities / set_team_priorities / attack / scout
-       ▲                                                     │
-       └────────────────────── wait(seconds) ◀───────────────┘
+     decide  →  set_build_priorities / set_team_priorities / build_now / train_now / attack / scout
+       ▲                                                                              │
+       └──────────────── wait(seconds): returns the new state ◀───────────────────────┘
 ```
+
+One MCP call per decision cycle: `wait` hands back the snapshot, so `get_game_state` is needed only
+at the start and after a `wait` that comes back `interrupted`.
 
 A model that follows it scouts before attacking, masses with `wait` instead of trickling units,
 and rebuilds toward what beat it. The tool descriptions in `tools.mjs` do most of that work; they
@@ -261,13 +264,13 @@ carries an `annotations` object per tool (MCP `ToolAnnotations`): `readOnlyHint`
 | `set_team_priorities` | `teams: [{unit, priority 1..10, count?}]` with `unit` ∈ `ranger` `missile_defender` `crusader_tank` `humvee` `tomahawk` `raptor_jet` | `set_team_priorities` | `{accepted, effect:"priority_changed", active_teams:[{name, priority}]}` — the prototypes actually touched. |
 | `attack` | `target_region: string` | `attack` | `{accepted, effect:"units_ordered", teams_committed:N, target, warning?}` — despite its name, `teams_committed` counts units ordered, not teams (`ControlBridge.cpp`); `warning` present when the region is fogged. Fog **never** blocks the order. |
 | `scout` | `region: string` | `scout` | `{accepted, effect:"units_ordered", scout_dispatched:"<template>", region}` — one INFANTRY/VEHICLE on a plain move. |
-| `build_now` | `structure: string` (one of the `set_build_priorities` structures) | `build_now` | `{accepted, effect:"requested_now", template:"<TemplateName>"}` — one structure requested ahead of the build plan. Confirm it in `build_plan` in the next `get_game_state`; requested is not built. |
+| `build_now` | `structure: string` (one of the `set_build_priorities` structures) | `build_now` | `{accepted, effect:"requested_now", template:"<TemplateName>"}` — one structure requested ahead of the build plan. Confirm it in `build_plan` in the next snapshot (`wait`'s `state` or `get_game_state`); requested is not built. |
 | `train_now` | `unit: string` (one of the `set_team_priorities` roles) | `train_now` | `{accepted, effect:"requested_now", team:"<TeamPrototypeName>"}` — one squad requested ahead of team priorities. Confirm in `team_queue` (an entry `{team:<that name>, priority:true}` appears at once), then `production`. |
-| `wait` | `seconds: 1..30` (default 5) | — | `{accepted, completed, waited_game_seconds, wall_seconds, frame, state}` — counts **game** seconds (polls `observe` every 500 ms, **50 s wall cap** — finding C: 120 s was longer than several generic MCP clients' own default request timeout, so the client would time out before the bridge ever gave up). The clock only starts at the first snapshot that is both `ready:true` and reports a finite `frame` (the bridge sends a frame on `ready:false` replies too, e.g. before the player is bound, so a finite frame alone does not mean the match is ready); snapshots before that are polled through and contribute nothing. That first ready snapshot is the clock baseline; its `losses_since_last_observe` (the delta since the caller's previous observe — the bridge resets it on every observe, internal ones included) **is** added to the total, as is every later internal observe's delta, so the deltas the caller sees still sum to the cumulative `losses`. `completed:true` means the requested game seconds fully elapsed before the wall cap; `completed:false` means the cap cut the wait short. `frame` mirrors `state.frame` at the top level (backward compat for callers that read it there directly). `state` is the final snapshot, with `losses_since_last_observe` summed over every internal observe of the wait. If no ready snapshot arrives by the wall cap: `{accepted:false, completed:false, reason:'game not ready (bridge player not bound)', wall_seconds}`. The cap is injectable in-process (`createMcpServer({..., waitWallCapMs})`) for tests. **After the baseline, if a polled snapshot is no longer ready, or its `match_id` differs from the baseline's (a match reset/restart mid-wait), the wait stops immediately and returns `{accepted:false, completed:false, interrupted:true, reason:'match reset: match_id changed'` or `'game stopped being ready'`, `waited_game_seconds` (up to the last good snapshot), `wall_seconds}` — no `state` is built by mixing two matches. The losses accumulated so far go to the server's carry-over under the old `match_id`: on a reset, the new snapshot's own delta (the new match's first) is carried under the new id and supersedes them; after a not-ready snapshot they stay pending, delivered if the same match resumes and dropped once a newer match replies (see §5).** If the MCP client cancels a `wait` (`notifications/cancelled`) while it is polling — including a cancel that lands during the very last internal `observe` — the wait stops promptly (checks before and after each internal `observe` and between polls) instead of continuing to consume observes whose result would reach no reply; any losses it already consumed go to the same `match_id`-keyed carry-over, by the same rules whether or not a cancel landed. A failed poll (control-channel error) puts back everything the wait had taken or accumulated before returning the error. |
+| `wait` | `seconds: 1..30` (default 5) | — | `{accepted, completed, waited_game_seconds, wall_seconds, frame, state}` — counts **game** seconds (polls `observe` every 500 ms, **50 s wall cap** — finding C: 120 s was longer than several generic MCP clients' own default request timeout, so the client would time out before the bridge ever gave up). The clock only starts at the first snapshot that is both `ready:true` and reports a finite `frame` (the bridge sends a frame on `ready:false` replies too, e.g. before the player is bound, so a finite frame alone does not mean the match is ready); snapshots before that are polled through and contribute nothing. That first ready snapshot is the clock baseline; its `losses_since_last_observe` (the delta since the caller's previous observe — the bridge resets it on every observe, internal ones included) **is** added to the total, as is every later internal observe's delta, so the deltas the caller sees still sum to the cumulative `losses`. `completed:true` means the requested game seconds fully elapsed before the wall cap; `completed:false` means the cap cut the wait short. `frame` mirrors `state.frame` at the top level (backward compat for callers that read it there directly). `state` is the final snapshot, with `losses_since_last_observe` summed over every internal observe of the wait. If no ready snapshot arrives by the wall cap: `{accepted:false, completed:false, reason:'game not ready (bridge player not bound)', wall_seconds}`. The cap is injectable in-process (`createMcpServer({..., waitWallCapMs})`) for tests. **After the baseline, if a polled snapshot is no longer ready, or its `match_id` differs from the baseline's (a match reset/restart mid-wait), the wait stops immediately and returns `{accepted:false, completed:false, interrupted:true, reason:'match reset: match_id changed'` or `'game stopped being ready'`, `waited_game_seconds` (up to the last good snapshot), `wall_seconds}` — no `state` is built by mixing two matches. The losses accumulated so far go to the server's carry-over under the old `match_id`: on a reset, the new snapshot's own delta (the new match's first) is carried under the new id and supersedes them; after a not-ready snapshot they stay pending, delivered if the same match resumes and dropped once a newer match replies (see §5).** If the MCP client cancels a `wait` (`notifications/cancelled`) while it is polling — including a cancel that lands during the very last internal `observe` — the wait stops promptly (checks before and after each internal `observe` and between polls) instead of continuing to consume observes whose result would reach no reply; any losses it already consumed go to the same `match_id`-keyed carry-over, by the same rules whether or not a cancel landed; its reply is `{accepted:false, completed:false, cancelled:true, wall_seconds}` (which the SDK discards anyway). A failed poll (control-channel error) puts back everything the wait had taken or accumulated before returning the error. |
 
 Every write-op can answer `{accepted:false, reason:"..."}`. The reasons are fixed strings:
 `missing or empty args.order[]`, `no build list to reorder`, `no requested items matched the build
-list`, `no team prototypes to prioritize`, `no requested units matched any team`, `unknown region`,
+list`, `no player list`, `no team prototypes to prioritize`, `no requested units matched any team`, `unknown region`,
 `no attack-role teams available`, `no scoutable unit available`, `missing args.target_region`,
 `missing args.region`, `missing args.structure`, `missing args.unit`, `<role> is not in this
 faction's build list`, `no team trains <role>`, `bridge player not bound yet`, `exception in
@@ -305,31 +308,46 @@ schema only admits the logical names, so through MCP the table is what counts.
 
 ### The `get_game_state` snapshot
 
-Shape and key names are exact; the values are illustrative.
+This is the JSON block of a `get_game_state` result (and of `wait`'s `state`) as the MCP server
+returns it: the engine's reply, slimmed by `view.mjs` and extended with `changes`, `alerts` and
+`build_plan_done`. Shape, key names and key order are exact; the values are illustrative (the
+`match_id` is a real one from a 2026-09-28 match: wall-clock seconds at map load).
 
 ```jsonc
 {
-  "ready": true, "frame": 4123, "match_id": 2, "speed": 1.00, "match": "ongoing",
+  "ready": true, "frame": 4123, "match_id": 1790552622, "speed": 1, "match": "ongoing",
   "self": { "faction": "China", "cash": 8250,
             "power": { "produced": 10, "consumed": 7, "surplus": 3 },
             "under_attack": true, "last_attacked_seconds_ago": 3.2, "attackers_this_match": [2] },
   "economy": { "supply_collectors": 3, "income_per_min": 1800 },
   "structures": { "ChinaCommandCenter": 1, "ChinaPowerPlant": 2, "ChinaSupplyCenter": 1 },
-  "army": { "total": 9, "by_type": { "ChinaVehicleSupplyTruck": 3, "ChinaTankBattleMaster": 6 } },
+  "army": { "total": 9, "by_type": { "ChinaVehicleDozer": 1, "ChinaVehicleSupplyTruck": 3, "ChinaTankBattleMaster": 5 } },
   "production": [ { "factory": "ChinaWarFactory", "item": "ChinaTankBattleMaster", "kind": "unit", "percent": 42, "remaining": 2 } ],
   "build_plan": [ { "template": "ChinaPowerPlant", "built": false, "under_construction": false, "queued": true } ],
-  "build_plan_done": 3,
   "team_queue": [ { "team": "China Big Base Expanders1", "priority": true },
     { "team": "China H 1ST Wave Rush1", "priority": false } ],
+  "enemy": { "players": [ { "player": 2, "is_ai": true, "faction": "America",
+               "last_seen": { "structures_seen": {}, "army_seen": { "AmericaVehicleHumvee": 2 } },
+               "visible_objects": 2, "threats_near_me": [ { "type": "AmericaVehicleHumvee", "count": 2 } ] } ] },
   "losses": { "units_lost": 2, "buildings_lost": 0, "units_destroyed": 5, "buildings_destroyed": 0,
     "units_built": 14, "buildings_built": 6 },
   "losses_since_last_observe": { "units_lost": 0, "buildings_lost": 0, "units_destroyed": 1,
     "buildings_destroyed": 0, "units_built": 1, "buildings_built": 0 },
-  "enemy": { "players": [ { "player": 2, "is_ai": true, "faction": "America",
-               "last_seen": { "structures_seen": {}, "army_seen": { "AmericaVehicleHumvee": 2 } },
-               "visible_objects": 2, "threats_near_me": [ { "type": "AmericaVehicleHumvee", "count": 2 } ] } ] },
-  "map": { "regions": ["my_base", "enemy_start_1"] }
+  "map": { "regions": ["my_base", "enemy_start_1"] },
+  "changes": { "units_gained": { "ChinaTankBattleMaster": 1 }, "enemy_seen": { "AmericaVehicleHumvee": 2 } },
+  "alerts": ["under_attack"],
+  "build_plan_done": 3
 }
+```
+
+The report block for the same result reads:
+
+```
+China | cash 8250 | power +3 | 9 units | match ongoing
+Since last look: units gained: ChinaTankBattleMaster x1; enemy seen: AmericaVehicleHumvee x2; destroyed: 1 units
+Alerts: under_attack
+Threats near base: AmericaVehicleHumvee x2
+Building: ChinaTankBattleMaster (42%)
 ```
 
 `enemy.*` counts **only objects currently visible to the bound player** — the same
@@ -454,11 +472,16 @@ Rules the code depends on:
 - **Failure modes are explicit.** No tab connected → `send()` rejects immediately (`no browser
   connected`). Tab gone mid-flight → every pending request rejects (`browser disconnected`). No
   reply in 10 s → `reply timeout`. An op that throws inside the engine → `{accepted:false,
-  reason:"exception in bridge op"}` plus a `[BRIDGE] exception in op` line on stderr.
+  reason:"exception in bridge op"}` plus a `[BRIDGE] exception in op` line on stderr. The MCP
+  server turns a `reply timeout` and `no browser connected` into a plain-language `isError`
+  explanation (what it can mean, when to retry or stop), keeping the raw message in parentheses
+  ([§12](#12-troubleshooting)).
 - **Binding.** The engine binds the bridge to a player lazily, in `tick()`, once a player owns
   both a build list and production teams. Under `-bridge` it also requires the recorded faction
-  (China) so it cannot pick the opponent. Until bound, `observe` reads player 0 and write-ops fall
-  back to the first build-list owner. The binding resets on every map load.
+  (China) so it cannot pick the opponent. Until bound, `observe` answers `{"ready":false,
+  "reason":"bridge player not bound yet","frame":N,"match_id":M}`, `build_now`/`train_now` refuse
+  with `bridge player not bound yet`, and the other write-ops fall back to the first player that
+  owns a build list / production teams / attack-role units. The binding resets on every map load.
 
 ## 7. Human-via-chat mode
 
@@ -522,7 +545,7 @@ git submodule update --init engine/GeneralsX   # not --recursive: the engine's n
 (cd web-runtime && npm ci && npx playwright install chromium)
 (cd tools/mcp-general && npm ci)
 
-# fast, no game or browser needed (not yet part of scripts/ci.sh; run directly)
+# fast, no game or browser needed (not yet part of scripts/ci.sh; run directly): 16 files, 49 tests
 (cd tools/mcp-general && node --test $(ls test/*.test.mjs | grep -v -e wire -e e2e))
 
 # live: boots the real game headless on the real GPU, most 1-3 min, some longer (see below)
@@ -535,6 +558,7 @@ node tools/mcp-general/test/scout.wire.test.mjs               # one unit moves o
 node tools/mcp-general/test/bridge-player.wire.test.mjs       # binds the China AI, not human (-bridge -aidifficulty hard -slowmofps 30)
 node tools/mcp-general/test/opponent.wire.test.mjs            # a real fighting opponent exists (-bridge -aidifficulty hard -slowmofps 30)
 node tools/mcp-general/test/build-now.wire.test.mjs           # build_now accepted or refused, either proven by build_plan read-back (-bridge)
+node tools/mcp-general/test/build-plan.wire.test.mjs          # build_plan entry shape; an accepted build_now flips exactly its entry to queued (-bridge -aidifficulty hard -slowmofps 30)
 node tools/mcp-general/test/train-now.wire.test.mjs           # train_now refused names why; accepted -> team_queue gains {team, priority:true} (causal), army+production rise (-bridge -aidifficulty hard)
 node tools/mcp-general/test/production.wire.test.mjs          # production reflects the factory queue (-bridge)
 node tools/mcp-general/test/regions.wire.test.mjs             # my_base / enemy_start_N resolve and echo (-bridge)
@@ -547,8 +571,12 @@ EXTRA=-bridge node tools/mcp-general/test/e2e.scripted.test.mjs
 
 | Unit suite | Guards |
 |---|---|
-| `tools-list` | `tools/list` returns the nine tools with valid schemas |
-| `tools-forward` | each tool forwards the right `op`/`args`; `wait` sleeps then observes |
+| `tools-list` | `tools/list` returns the nine tools with valid schemas and `annotations`; `attack` has no `commit` |
+| `tools-forward` | each tool forwards the right `op`/`args`; `wait` polls `observe` until the game clock advances; a result is a plain-text report block plus a JSON block, with no `structuredContent` |
+| `view` | the slimmed snapshot: `map.regions` keeps only the aliases, `build_plan` only unfinished entries (+ `build_plan_done`), `army.teams` dropped, input not mutated |
+| `changes` | `changes` (first look, started/completed/lost, units, enemy seen) and the six `alerts`, in order |
+| `report` | the report block for every tool: snapshot lines, destroyed counts, not-ready, every `wait` outcome, refusals with `REFUSED` and a retry hint |
+| `control-error` | a reply timeout and "no browser connected" come back as an explained `isError` text; other channel errors keep the plain shape |
 | `control-channel` | the Node WS handshake, framing and id matching against a mock tab |
 | `coexist` | `/mqtt` and `/control` on one server: neither handler kills the other's socket |
 | `disconnect` | a tab closing mid-request rejects at once, not after the 10 s timeout |
@@ -602,8 +630,9 @@ service.
 | Symptom | Cause | Fix |
 |---|---|---|
 | `[mcp-general] fatal: EXTRA must contain -bridge (or -control)` | `EXTRA` unset, or `EXTRA=bridge` without the dash | `EXTRA=-bridge` |
-| Every tool call: `control channel: no browser connected` | No tab open at the printed URL, or the tab was opened before the server started | Open/reload `http://127.0.0.1:PORT/` |
-| Every tool call: `reply timeout` | The tab is connected but the match is not up yet (still loading), or you started a game from the menu without `-file` and the bridge has nothing to bind to | Wait for `[BRIDGE] bound bridge player` on stderr; use `MAP=` |
+| Every tool call: `No game tab is connected. Ask the user to open or reload the game page. (control channel: no browser connected)` | No tab open at the printed URL, or the tab was opened before the server started | Open/reload `http://127.0.0.1:PORT/` |
+| Every tool call: `The game tab is connected but the game did not answer within 10 s. The match may still be loading, may have ended (game-over screen), or the game may have stalled. … (control channel: reply timeout (id=…, op=…))` | The match is not up yet (still loading); you started a game from the menu without `-file` and the bridge has nothing to bind to; or the game stopped answering mid-match (seen once, headless run 1 on 2026-09-28, tab alive, cause unknown — [§13](#13-known-limitations-and-open-items)) | At start: wait for `[BRIDGE] bound bridge player` on stderr; use `MAP=`. Mid-match and lasting a minute or more: look at the tab (game-over screen? frozen?); the message tells the model to stop and tell you |
+| Tool call: `control channel error: control channel: browser disconnected (id=…)` | The tab closed or reloaded while the call was in flight | Reopen/reload the tab; a reload restarts the match |
 | `get_game_state` returns `{"ready":false,...}` | Called before the bridge binds a player | `wait` and look again; the model should treat `ready:false` as "not started yet", not an error |
 | `set_team_priorities` → `no requested units matched any team` | The AI has no production team yet containing that role (early game), or you asked for `raptor_jet` as GLA | `wait`, then retry; check the role table in [§5](#5-the-nine-tools) |
 | `[BRIDGE] inactive: multiplayer match` and every op times out | You started a LAN/Internet game; the bridge refuses to touch lockstep state | Play a `-file` skirmish |
@@ -647,6 +676,16 @@ snapshot entirely — `active_teams` (from `set_team_priorities`) and `team_queu
   currently no usable spectator seat either — you are watching the AI opponent's view, not a
   neutral camera; a proper spectator overlay is planned
   ([`superpowers/plans/2026-09-24-llm-spectator-overlay.md`](superpowers/plans/2026-09-24-llm-spectator-overlay.md)).
+- **`won` has never been observed live.** `lost` was (headless run 2, 2026-09-28: `match` flipped
+  and the model stopped on its own); in run 1 the game stopped answering while China was clearly
+  winning, before `match` ever flipped.
+- **The game can stop answering mid-match** (headless run 1: every call a reply timeout from ~9
+  wall-minutes in, tab alive, no console error). Cause unknown; the timeout error now tells the
+  model what that can mean and when to give up.
+- **Unexplained units and in-transit orders** (headless run 2): 24 `ChinaArtilleryCannon` appeared
+  with nothing in the snapshot to say why, and it is not known whether `attack my_base` recalls
+  units still moving toward an earlier `attack` target.
+- **`enemy_start_N` is not checked** against an empty or allied start position.
 - **`attack` commits every idle attack-role team.** It took a `commit: "all"|"ready_only"`
   argument, but the engine ignored it, so it was removed from the schema (a caller that still
   passes it is now rejected as an unknown property) until the engine can actually differentiate
@@ -658,15 +697,18 @@ snapshot entirely — `active_teams` (from `set_team_priorities`) and `team_queu
 ```
 tools/mcp-general/
   mcp-server.mjs            MCP server; boots serve-game in-process; one op per tools/call
-  tools.mjs                 the nine tool definitions (schemas + bridge op)
+  tools.mjs                 the nine tool definitions (schemas, annotations, bridge op)
   validate.mjs              JSON-Schema subset validator the server runs on every call
+  view.mjs                  slims the snapshot (alias-only map.regions, unfinished build_plan, no army.teams)
+  changes.mjs               `changes` since the last delivered snapshot, and the six `alerts`
+  report.mjs                the plain-text report block of every result
   control-channel.mjs       Node side of /control (framing from web-mp/ws-frame.mjs)
   nl-translator.mjs         sentence → tool calls via Claude tool-use, same dispatch path
   telemetry.mjs             FileSpanExporter + initTelemetry (NDJSON, no collector)
   otel-collector.yaml       optional OTLP collector config
   prompts/general-system.md the playing model's system prompt
   AGENT.md                  the server's own README (MCP client setup)
-  test/                     11 unit suites, 16 wire tests, 1 E2E; lib/bridge-extra.mjs
+  test/                     16 unit files, 16 wire tests, 1 E2E; lib/ (bridge-extra, game-harness, result)
 web-mp/control.js           browser side: window.gxControl, the WS, the inbox, size guard
 web-mp/ws-frame.mjs         RFC 6455 server framing shared by /mqtt and /control; 1 MiB frame cap
 web/game-html.mjs           logTags / controlChannel page options (dev server only)

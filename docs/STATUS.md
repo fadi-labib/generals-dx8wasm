@@ -199,11 +199,18 @@ backend and runs a real, playable build.
   the engine's `ControlBridge`, with real combat awareness (`under_attack`, `attackers_this_match`,
   losses), a `build_plan` snapshot (with `under_construction`), a `team_queue` snapshot, a
   reload-safe `match_id` and game-time `wait` (interrupted by a match reset, cancellable, its
-  consumed loss deltas carried match_id-safe to the next reply). Machine-verified: 12 unit-test
-  files, 16 wire tests and a scripted end-to-end match (both `-control` and `-bridge`) on the real
-  GPU (`docs/superpowers/RESULTS-llm-general.md` "v2 verification", repo `e82c3cf`, engine
-  `684a873a3`). **No human has watched a model play a full match yet** — that is the next step
-  before merge — and the remaining review findings are in [`OPEN-ITEMS.md` §LG](OPEN-ITEMS.md).
+  consumed loss deltas carried match_id-safe to the next reply). Nine tools; every result is a
+  short plain-text report plus compact JSON (no `structuredContent`), with `changes` since the last
+  look and six factual `alerts`, a slim snapshot (alias-only `map.regions`, `list_regions` for the
+  raw names) and a one-call loop (`wait` returns the state). Machine-verified: 16 wire tests and a
+  scripted end-to-end match (both `-control` and `-bridge`) on the real GPU
+  (`docs/superpowers/RESULTS-llm-general.md` "v2 verification", repo `e82c3cf`, engine
+  `684a873a3`; E2E again at `b80bfad`), plus 16 unit-test files (49 tests). Two unattended
+  model-driven matches (headless Claude Code, 2026-09-28): one **lost**, with `match` flipping and
+  the model stopping by itself; one cut short when the game stopped answering while China was
+  winning, so `won` is still unseen. **No human has watched a model play a full match yet** — that
+  is the next step before merge — and the remaining findings are in
+  [`OPEN-ITEMS.md` §LG](OPEN-ITEMS.md).
   Reference: [`LLM-GENERAL.md`](LLM-GENERAL.md).
 
 **Since 2026-07-26, in brief** (full narrative: [`SESSION-RECORD-2026-08.md`](SESSION-RECORD-2026-08.md)):

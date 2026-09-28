@@ -3,6 +3,27 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Interfaces changed since this plan was written (noted 2026-09-28; check `docs/LLM-GENERAL.md`
+> §5–§6 before executing):**
+> - **Nine MCP tools, not eight:** `list_regions` was added. It is server-side: it sends a plain
+>   `observe` over `/control`, so the panel sees it as an ordinary `observe` request/reply, never
+>   as a `list_regions` op.
+> - **MCP results vs. wire replies.** An MCP tool result is now two text blocks (a plain-text
+>   report, then compact JSON) and no `structuredContent`; the MCP server slims the snapshot
+>   (alias-only `map.regions`, unfinished `build_plan` + `build_plan_done`, no `army.teams`) and
+>   adds `changes` and `alerts`. **None of that is on the wire.** This panel reads `/control`
+>   traffic, so it sees the engine's raw reply: full `map.regions`, every `build_plan` entry,
+>   `army.teams:[]`, and no `changes`/`alerts` (compute them in the reducer if the panel wants
+>   them, e.g. by reusing `tools/mcp-general/changes.mjs`'s rules).
+> - **New raw snapshot fields** the panel can use: `match_id` (on every observe reply, `ready:false`
+>   too; seeded from wall-clock seconds, so it grows across reloads), `build_plan[]`
+>   `{template, built, under_construction, queued}`, `team_queue[]` `{team, priority}`,
+>   `self.attackers_this_match` (renamed from `attacked_by`, enemies only).
+> - **`wait` polls `observe` every 500 ms** (game-time wait), so the panel sees many observe replies
+>   per model turn; the plan's own-baseline rule for `losses_since` (Task 5) is still required.
+> - **`attack`'s `teams_committed` counts units**, not teams, and the `commit` argument is gone.
+>   Task 3's cue text below now says "units".
+
 **Goal:** When a model plays under `-bridge`, the person watching gets a real spectator seat (free camera, observer HUD, readable game) plus an overlay that shows what the model is doing: its orders and their effect, its alerts, its plan, and a map of the regions and targets it is using.
 
 **Architecture:** Three layers. (1) Engine: under `-bridge` the local seat becomes an **observer** slot (`PLAYERTEMPLATE_OBSERVER`, the seat real multiplayer spectators use) instead of the AI opponent's seat; a panel-only `map_info` op returns map extent and region coordinates; bridge write-ops emit in-world cues (minimap ping + on-screen message). (2) `web-mp/control.js` publishes every request/reply passing through the page and can send its own local requests. (3) A collapsible panel over the game (`web-mp/llm-panel*.js`) with an action log, alerts, the current plan, and a canvas map overlay. The panel never calls `observe` itself: it reads the model's observe replies as they pass, so it cannot disturb the loss deltas the model relies on.
@@ -129,7 +150,7 @@ The overlay needs positions; `observe` sends names only. `map_info` is not an MC
 
 **Files:** Modify `ControlBridge.cpp` (`apply()`: after each accepted `attack`, `scout`, `build_now`, `train_now`); Test: extend `tools/mcp-general/test/build-now.wire.test.mjs` and `scout`/`attack` wire tests with a cue-line check.
 
-**Interfaces:** On each accepted order: `TheRadar->createEvent(&pos, RADAR_EVENT_BATTLE_PLAN, 6.0f)` at the target (attack/scout region centre), and `TheInGameUI->message(UnicodeString(L"LLM: ..."))` with a short text (`LLM: attack enemy_start_1 (4 teams)`, `LLM: scout my_base`, `LLM: build ChinaBarracks`, `LLM: train China CT - Tank 21`). Plus a log line `[BRIDGE] cue: <same text>` so tests can see it. Priority ops (`set_build_list`, `set_team_priorities`) post a message only (no ping): `LLM: build order changed` / `LLM: team priorities changed`.
+**Interfaces:** On each accepted order: `TheRadar->createEvent(&pos, RADAR_EVENT_BATTLE_PLAN, 6.0f)` at the target (attack/scout region centre), and `TheInGameUI->message(UnicodeString(L"LLM: ..."))` with a short text (`LLM: attack enemy_start_1 (4 units)`, `LLM: scout my_base`, `LLM: build ChinaBarracks`, `LLM: train China CT - Tank 21`). Plus a log line `[BRIDGE] cue: <same text>` so tests can see it. Priority ops (`set_build_list`, `set_team_priorities`) post a message only (no ping): `LLM: build order changed` / `LLM: team priorities changed`.
 
 - [ ] **Step 1: Failing test** — in `build-now.wire`, after an accepted `build_now`, `await g.waitLine(/\[BRIDGE\] cue: LLM: build /, 10000)` must match; in `scout.wire` (ported to `bootGame` if not already) after an accepted scout, `/\[BRIDGE\] cue: LLM: scout /`.
 - [ ] **Step 2: Run, expect FAIL.**
@@ -152,7 +173,7 @@ static void bridgeCue(const Coord3D* where, const AsciiString& text)
 }
 ```
 
-Call it right before each accepted reply is returned, e.g. in `attack`: `AsciiString cue; cue.format("LLM: attack %s (%d teams)", requested.str(), committed); bridgeCue(&region->center, cue);` (use the requested alias, not `Player_N_Start`). Confirm `UnicodeString::translate(const AsciiString&)` exists (it is used across the engine for this); if its name differs, use that header's Ascii→Unicode conversion.
+Call it right before each accepted reply is returned, e.g. in `attack`: `AsciiString cue; cue.format("LLM: attack %s (%d units)", requested.str(), committed); bridgeCue(&region->center, cue);` (use the requested alias, not `Player_N_Start`). Confirm `UnicodeString::translate(const AsciiString&)` exists (it is used across the engine for this); if its name differs, use that header's Ascii→Unicode conversion.
 
 - [ ] **Step 4: Rebuild both; run; PASS. Step 5: `MANUAL-TESTS.md` "LG-2 cues": the ping appears on the minimap and the message in the message area when the model attacks. Step 6: Commit.**
 
@@ -235,7 +256,7 @@ Rules:
 3. **Last orders** — newest first: tool, one-line args, and the outcome as a chip: `priority_changed` (grey: "priority set — AI acts on its own schedule"), `units_ordered` (blue), `requested_now` (green), rejected (amber, with the reason).
 4. **Plan** — current build order and team priorities.
 5. **Map** (Task 7).
-6. **What the model can do** — the 8 tools with one line each, greyed with a reason when currently pointless (e.g. `attack` greyed "no combat units yet" when the last observe's `army.total` counts only harvesters/dozers; `build_now` never greyed).
+6. **What the model can do** — the 9 tools with one line each, greyed with a reason when currently pointless (e.g. `attack` greyed "no combat units yet" when the last observe's `army.total` counts only harvesters/dozers; `build_now` never greyed).
 
 Pointer events on the panel must not reach the game canvas (`stopPropagation` on `pointerdown`, as the About panel does in `game-html.mjs`). Keyboard focus never moves to the panel on its own.
 
