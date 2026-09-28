@@ -198,6 +198,12 @@ test('rebuild steps: the hole itself destroyed (entry back to unbuilt) is no sec
   assert.deepEqual(computeChanges(STEP.hole, G({}, GB(false, false))), {});
 });
 
+test('a hole template whose entry count changed keeps the structures-count fallback (a real loss is not lost)', () => {
+  const prev = base({ structures: { GLABarracks: 2, GLAHole: 1 }, build_plan: [GB(true, true, true), GB(true, false)] });
+  const next = base({ structures: { GLABarracks: 1, GLAHole: 1 }, build_plan: [GB(true, true, true)] });
+  assert.deepEqual(computeChanges(prev, next), { structures_lost: { GLABarracks: 1 } });
+});
+
 test('an ordinary scaffold (rebuilding:false) is still a start', () => {
   const prev = base({ structures: {}, build_plan: [GB(false, false)] });
   const next = base({ structures: { GLABarracks: 1 }, build_plan: [GB(true, true)] });

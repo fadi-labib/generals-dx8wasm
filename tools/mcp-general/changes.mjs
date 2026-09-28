@@ -130,11 +130,14 @@ const withoutHoles = (o) => Object.fromEntries(Object.entries(o).filter(([k]) =>
 // entry stays on the hole until the rebuild finishes (AIPlayer), so that
 // scaffold appearing -- or being killed with the hole still there -- moves
 // structures[t] without being a new start or a second loss. The plan's own
-// evidence still counts.
-function holeTemplates(...plans) {
+// evidence still counts. Only when that evidence is read at all: the same guard as
+// planLostStarted (same entry count on both sides), else the count diff stays.
+function holeTemplates(prevPlan, nextPlan) {
   const out = new Set();
-  for (const plan of plans) {
-    for (const [t, c] of Object.entries(planStates(plan))) if (c.hole > 0) out.add(t);
+  const p = planStates(prevPlan), n = planStates(nextPlan);
+  for (const [t, a] of Object.entries(p)) {
+    const b = n[t];
+    if (b && b.n === a.n && (a.hole > 0 || b.hole > 0)) out.add(t);
   }
   return out;
 }
