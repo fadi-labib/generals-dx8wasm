@@ -75,7 +75,8 @@ Be decisive. Issue the order, pass time, observe, adjust.
   now; use `under_attack` and `threats_near_me` for now.
 - `losses_since_last_observe` is what you lost (and killed) since your last look. `wait`
   returns the state at the end of the wait, with everything that happened meanwhile.
-- Read `changes` first: it lists what started, finished, died and appeared since your last look.
+- Read `changes` first: it lists what started, finished, died, is rebuilding (a destroyed GLA
+  building's hole rebuilds it by itself) and appeared since your last look.
   `alerts` flags facts that usually need action (`under_attack`, `power_negative`, `cash_unspent`,
   `match_over`, `economy_stalled`, `no_builders`).
 - `wait` also returns `completed`: if `completed` is false, the game did not advance the

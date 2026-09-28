@@ -29,11 +29,16 @@ try {
   // One start per player that exists: ours + one per enemy; the rest are start_N.
   assert.equal(enemies.length, enemyIdx.size, `enemy_start aliases ${JSON.stringify(enemies)} vs enemy players ${[...enemyIdx]}`);
   assert.equal(1 + enemies.length + others.length, raw.length, `every start must carry exactly one alias: ${JSON.stringify(aliases)}`);
+  // alias_owners is produced by the same resolution as the names, so these owner checks are
+  // self-consistent only; the count check above (one enemy_start per enemy player, one alias per
+  // start) is what catches the old bug (enemy_start_1..3 on this map with one enemy).
   const owners = o.map.alias_owners;
   assert.equal(owners.my_base, g.bind.index);
   for (const e of enemies) assert.ok(enemyIdx.has(owners[e]), `${e} owned by ${owners[e]}, not an enemy`);
   for (const s of others) assert.equal(owners[s], undefined, `${s} must have no owner`);
-  // start_N keeps the waypoint's own number: slots 0/1 take Player_1/2_Start, so start_3, start_4.
+  // start_N keeps the waypoint's own number. start_3/start_4 depend on the bare -file launch
+  // putting slot 0 at start 0 and slot 1 at start 1 (GameEngine.cpp setStartPos), i.e. on
+  // Player_1/2_Start; change those slot starts and this expectation changes with them.
   assert.deepEqual(others.slice().sort(), ['start_3', 'start_4']);
   // start_N resolves as a destination (scout echoes the alias back).
   const s = await g.send({ op: 'scout', args: { region: others[0] } }, 180000);

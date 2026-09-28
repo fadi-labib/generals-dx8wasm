@@ -161,6 +161,43 @@ test('faction-variant holes (Demo_GLAHole) are not reported as started or lost s
   assert.deepEqual(computeChanges(next, done), { structures_completed: { Demo_GLABarracks: 1 } });
 });
 
+// Round B review: the real rebuild sequence, step by step (RebuildHoleBehavior spawns the
+// worker ~20 s after the loss and it places the rebuild scaffold; AIPlayer keeps the entry on
+// the hole until the rebuild finishes, and re-points an entry at most every 2 s).
+const G = (structures, entry) => base({ structures, build_plan: [entry] });
+const STEP = {
+  finished: G({ GLABarracks: 1 }, GB(true, false)),
+  unbuilt: G({ GLAHole: 1 }, GB(false, false)),               // destroyed; entry not yet re-pointed
+  hole: G({ GLAHole: 1 }, GB(true, true, true)),              // entry on the hole
+  holeScaffold: G({ GLAHole: 1, GLABarracks: 1 }, GB(true, true, true)), // worker placed the rebuild scaffold
+  killed: G({ GLAHole: 1 }, GB(true, true, true)),            // rebuild scaffold killed, hole remains
+};
+
+test('rebuild steps: finished -> hole is lost + rebuilding', () => {
+  assert.deepEqual(computeChanges(STEP.finished, STEP.hole),
+    { structures_lost: { GLABarracks: 1 }, structures_rebuilding: { GLABarracks: 1 } });
+});
+test('rebuild steps: finished -> unbuilt (entry not re-pointed yet) is lost only', () => {
+  assert.deepEqual(computeChanges(STEP.finished, STEP.unbuilt), { structures_lost: { GLABarracks: 1 } });
+});
+test('rebuild steps: unbuilt -> hole is rebuilding, not started', () => {
+  assert.deepEqual(computeChanges(STEP.unbuilt, STEP.hole), { structures_rebuilding: { GLABarracks: 1 } });
+});
+test('rebuild steps: hole -> hole + rebuild scaffold is nothing new', () => {
+  assert.deepEqual(computeChanges(STEP.hole, STEP.holeScaffold), {});
+});
+test('rebuild steps: hole (+ scaffold) -> finished is completed only', () => {
+  assert.deepEqual(computeChanges(STEP.holeScaffold, STEP.finished), { structures_completed: { GLABarracks: 1 } });
+  assert.deepEqual(computeChanges(STEP.hole, STEP.finished), { structures_completed: { GLABarracks: 1 } });
+});
+test('rebuild steps: the rebuild scaffold killed with the hole remaining is no second loss, and its re-placement no start', () => {
+  assert.deepEqual(computeChanges(STEP.holeScaffold, STEP.killed), {});
+  assert.deepEqual(computeChanges(STEP.killed, STEP.holeScaffold), {});
+});
+test('rebuild steps: the hole itself destroyed (entry back to unbuilt) is no second loss', () => {
+  assert.deepEqual(computeChanges(STEP.hole, G({}, GB(false, false))), {});
+});
+
 test('an ordinary scaffold (rebuilding:false) is still a start', () => {
   const prev = base({ structures: {}, build_plan: [GB(false, false)] });
   const next = base({ structures: { GLABarracks: 1 }, build_plan: [GB(true, true)] });

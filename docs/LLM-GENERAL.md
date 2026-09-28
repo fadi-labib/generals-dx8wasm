@@ -297,6 +297,9 @@ is found):
   called an enemy. When such a start is later claimed by an enemy it becomes `enemy_start_K` and
   `start_N` stops resolving (the bridge answers exactly the names the snapshot lists).
 
+Once resolved, `my_base` and every `enemy_start_N` are fixed for the match: the relationship is
+only checked when a start is first claimed, so a player that stops being an enemy keeps its alias.
+
 `map.alias_owners` gives the player index behind `my_base` and each `enemy_start_N`
 (`{"my_base": 3, "enemy_start_1": 2}`; `start_N` has no owner), so a client or test can check a
 destination against `enemy.players[*].player`; the MCP view keeps it and `list_regions` returns
@@ -409,7 +412,9 @@ emergency dozer/supply-truck entries are `priority:true` but carry the player's 
 name). The flag never clears on a queued entry; the entry leaves the queue when the team is fully
 built (it then fights under that name), its build time runs out, or it is destroyed. The engine reads the queue through `Player::getAIPlayer()`, a read-only getter added
 for the bridge. `structures` counts every owned structure of that kind regardless of build
-status, so a building still under construction is already counted there too. `losses`/`losses_since_last_observe`
+status, so a building still under construction is already counted there too; a `GLAHole` (or
+`Chem_`/`Demo_`/`Slth_GLAHole`) entry there is the rebuild hole a destroyed GLA building left,
+not a building of its own. `losses`/`losses_since_last_observe`
 are cumulative / since-your-last-look counters, each carrying all **six** keys
 (`units_lost`, `buildings_lost`, `units_destroyed`, `buildings_destroyed`, `units_built`,
 `buildings_built`). The engine sends its own `losses_since_last_observe`, reset whenever it
@@ -455,10 +460,20 @@ is a defensive guard), entries are counted as finished, scaffold (`built`, `unde
 unbuilt, order-independently; a drop in finished or a rise in unbuilt entries is a loss, a rise in
 scaffolds or a drop in unbuilt entries is a start, and each takes the larger of the two bounds. So a
 Power Plant destroyed and another started in the same interval — `structures[t]` unchanged — shows
-as both lost and started. A GLA rebuild hole (`rebuilding:true`) is counted apart from scaffolds:
-a destroyed GLA building shows as `structures_lost` plus `structures_rebuilding[t]` (rendered
-"rebuilding X"), not as started, and the hole structure itself (`GLAHole`, `Chem_`/`Demo_`/`Slth_`
-variants) never counts as started or lost; the finished rebuild shows as `structures_completed`; `structures_completed` counts, per `build_plan` template, how many more entries
+as both lost and started. A GLA rebuild hole (`rebuilding:true`) is counted apart from scaffolds,
+and no step of a GLA rebuild reads as a start. The engine's sequence: the building dies and leaves
+a hole; `processBaseBuilding` re-points the entry at the hole (up to ~2 s later, so a snapshot can
+catch the entry briefly unbuilt); ~20 s later the hole's worker places the rebuild scaffold while
+the entry stays on the hole; when the rebuild finishes the hole goes and the entry is finished
+again. `changes` reports these as: loss → `structures_lost` (+ `structures_rebuilding[t]`, rendered
+"rebuilding X", once the entry is on the hole; an unbuilt entry moving to the hole is rebuilding,
+not started); scaffold placed → nothing; rebuild finished → `structures_completed`. For any
+template with a hole in either snapshot the `structures[t]` count is ignored (the plan's evidence
+still counts), so the rebuild scaffold appearing, or being killed with the hole still standing, is
+neither a start nor a second structure loss (the engine's own `losses_since_last_observe`
+`buildings_lost` counter does still count a killed scaffold). The hole structure itself (`GLAHole`,
+`Chem_`/`Demo_`/`Slth_` variants) never counts as started or lost, and a hole destroyed before it
+finishes (entry back to unbuilt) is not a second loss; `structures_completed` counts, per `build_plan` template, how many more entries
 are finished (`built && under_construction !== true`) in the new snapshot than in the old one —
 order-independent, so a `set_build_priorities` reorder between the two snapshots never misses or
 misattributes a completion, and only templates present in both snapshots' build lists are

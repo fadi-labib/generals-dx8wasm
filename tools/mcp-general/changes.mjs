@@ -99,8 +99,8 @@ function planStates(plan) {
 }
 
 function planLostStarted(prevPlan, nextPlan) {
-  const lost = {}, started = {}, rebuilding = {}, holeMoved = new Set();
-  if (!Array.isArray(prevPlan) || !Array.isArray(nextPlan)) return { lost, started, rebuilding, holeMoved };
+  const lost = {}, started = {}, rebuilding = {};
+  if (!Array.isArray(prevPlan) || !Array.isArray(nextPlan)) return { lost, started, rebuilding };
   const p = planStates(prevPlan), n = planStates(nextPlan);
   for (const [t, a] of Object.entries(p)) {
     const b = n[t];
@@ -108,20 +108,37 @@ function planLostStarted(prevPlan, nextPlan) {
     // A hole destroyed before it finished leaves the entry unbuilt; that building was
     // already reported lost when the hole appeared, so it is not a second loss.
     const l = Math.max(0, a.finished - b.finished, (b.unbuilt - a.unbuilt) - Math.max(0, a.hole - b.hole));
-    const st = Math.max(0, b.scaffold - a.scaffold, a.unbuilt - b.unbuilt);
+    // An unbuilt entry re-pointed at a hole (processBaseBuilding does it up to 2 s after
+    // the loss) is a rebuild, not a start: take the hole rise off the unbuilt drop.
+    const st = Math.max(0, b.scaffold - a.scaffold, (a.unbuilt - b.unbuilt) - Math.max(0, b.hole - a.hole));
     const rb = Math.max(0, b.hole - a.hole);
     if (l > 0) lost[t] = l;
     if (st > 0) started[t] = st;
     if (rb > 0) rebuilding[t] = rb;
-    if (a.hole !== b.hole) holeMoved.add(t);
   }
-  return { lost, started, rebuilding, holeMoved };
+  return { lost, started, rebuilding };
 }
 
 // The hole is itself a structure (GLAHole, Chem_GLAHole, Demo_GLAHole,
 // Slth_GLAHole). Its appearing is not a start, its going away not a loss.
 const HOLE_RE = /(^|_)GLAHole$/;
 const withoutHoles = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => !HOLE_RE.test(k)));
+
+// Templates with a rebuild hole in either snapshot's plan. For these the
+// structures count is not evidence of a start or loss: the hole's worker places
+// the rebuild scaffold (RebuildHoleBehavior, ~20 s after the loss) while the
+// entry stays on the hole until the rebuild finishes (AIPlayer), so that
+// scaffold appearing -- or being killed with the hole still there -- moves
+// structures[t] without being a new start or a second loss. The plan's own
+// evidence still counts.
+function holeTemplates(...plans) {
+  const out = new Set();
+  for (const plan of plans) {
+    for (const [t, c] of Object.entries(planStates(plan))) if (c.hole > 0) out.add(t);
+  }
+  return out;
+}
+const without = (o, drop) => Object.fromEntries(Object.entries(o).filter(([k]) => !drop.has(k)));
 
 const maxMerge = (a, b) => {
   const out = { ...a };
@@ -135,14 +152,10 @@ export function computeChanges(prev, next) {
   const put = (k, o) => { if (Object.keys(o).length) out[k] = o; };
   const s = diffCounts(prev.structures, next.structures);
   const bp = planLostStarted(prev.build_plan, next.build_plan);
-  // A structure-count rise of a template whose hole count moved is the hole's
-  // rebuild (its building appearing), not a new start; the plan's own start
-  // evidence still counts.
-  const up = withoutHoles(s.up);
-  for (const t of bp.holeMoved) if (!bp.started[t]) delete up[t];
-  put('structures_started', maxMerge(up, bp.started));
+  const holes = holeTemplates(prev.build_plan, next.build_plan);
+  put('structures_started', maxMerge(without(withoutHoles(s.up), holes), bp.started));
   put('structures_completed', completed(prev.build_plan, next.build_plan));
-  put('structures_lost', maxMerge(withoutHoles(s.down), bp.lost));
+  put('structures_lost', maxMerge(without(withoutHoles(s.down), holes), bp.lost));
   put('structures_rebuilding', bp.rebuilding);
   const u = diffCounts(prev.army?.by_type, next.army?.by_type);
   put('units_new', u.up);
