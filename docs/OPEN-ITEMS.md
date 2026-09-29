@@ -846,9 +846,11 @@ validated against their schemas; telemetry times are integers. Reference:
 - **The per-match `match` span never ends**, so `SimpleSpanProcessor` never exports it: every
   `tool.call` span in `$OTEL_FILE` names a parent that is not in the file. End it on exit and call
   `provider.shutdown()`.
-- **`observe` before the bridge binds reads player 0** (the neutral player) and returns its cash,
+- ~~**`observe` before the bridge binds reads player 0** (the neutral player) and returns its cash,
   structures and fog as if they were the bridge player's. Reply `{"ready":false}` until
-  `m_bridgePlayerIndex >= 0`; the wire tests that observe early will need to wait for the bind.
+  `m_bridgePlayerIndex >= 0`; the wire tests that observe early will need to wait for the bind.~~
+  **Closed 2026-09-25** (`2026-09-24-llm-general-v2` Task 3): `observe` now replies
+  `{"ready":false,"reason":"...","frame":N,"match_id":M}` until bound, `{"ready":true,...}` after.
 - **`-bridge` designates China for the whole session.** `m_wasmBridgeSide` is set by the `-file`
   bootstrap and never cleared, so after that match a menu-started game without a China AI never
   binds. Harmless while `-bridge` sessions are one match long; clear it when a match ends if not.
@@ -861,9 +863,127 @@ validated against their schemas; telemetry times are integers. Reference:
 `under_attack` said `false`; report in `superpowers/RESULTS-llm-general.md`). The fix set —
 real combat state, losses, threats, match result, production, semantic regions, `build_now` /
 `train_now`, honest `effect` on every reply, game-time `wait`, `-slowmofps`, and the MCP server
-exiting with its client (the orphan that held port 8100) — is planned in
-[`superpowers/plans/2026-09-24-llm-general-v2.md`](superpowers/plans/2026-09-24-llm-general-v2.md).
+exiting with its client (the orphan that held port 8100) — was implemented in
+[`superpowers/plans/2026-09-24-llm-general-v2.md`](superpowers/plans/2026-09-24-llm-general-v2.md)
+and verified 2026-09-25 by the scripted E2E under both `-control` and `-bridge` plus the wire
+suite (`superpowers/RESULTS-llm-general.md` "v2 verification"). Closed by that plan:
+
+- ~~The MCP server never exits when its client disconnects, orphaning port 8100.~~ **Closed**:
+  the server now exits on stdin close, `SIGTERM` or `SIGINT`.
+- ~~`under_attack`, `threats_near_me`, `production` and `army.teams` are fixed placeholders.~~
+  **Closed** for `under_attack`/`last_attacked_seconds_ago`/`attackers_this_match` (renamed from
+  `attacked_by` and filtered to enemies only — the followup plan's Task 4), `threats_near_me`,
+  `production`, `losses`/`losses_since_last_observe` and `match` (`ongoing`/`won`/`lost`, from
+  `VictoryConditions`). `speed` remained a placeholder until `-slowmofps` (below).
+- ~~**`army.teams`** remains a fixed placeholder (`[]`) in the snapshot.~~ **Closed**
+  (`2026-09-26-llm-general-tool-results`): it was never a real per-team roster, so it was dropped
+  from the snapshot entirely rather than backfilled; `active_teams` (from `set_team_priorities`)
+  and `team_queue` (from `train_now`) are the real read-backs for army composition.
+- ~~`set_build_priorities`/`set_team_priorities` only nudge; no "do this now" path.~~ **Closed**:
+  `build_now`/`train_now` request one thing immediately; every write reply now carries an
+  `effect` (`priority_changed`/`units_ordered`/`requested_now`) so the caller can tell a nudge
+  from an immediate order.
+- ~~`wait` sleeps wall time, not game time, and drops what happened meanwhile.~~ **Closed**:
+  `wait` polls `observe` until the GAME clock advances, returns the final snapshot with
+  `losses_since_last_observe` summed over the whole wait.
+- ~~Regions are raw waypoint names only.~~ **Closed**: the engine's `map.regions` now leads with
+  `my_base` and `enemy_start_1..N` once the command center is found; since
+  `2026-09-26-llm-general-tool-results` the MCP snapshot carries only those aliases and the raw
+  waypoint/trigger names come from the `list_regions` tool.
+- `-slowmofps N` (`1..30`, `30` = real time) makes the slow-mo rate configurable, new this plan.
+
+**Follow-up fix wave, verified 2026-09-25 (repo `e82c3cf`, engine `684a873a3`,
+`superpowers/RESULTS-llm-general.md` "v2 verification"). Closed:**
+
+- ~~`wait` does not notice a match reset or a loss of readiness mid-wait.~~ **Closed**: `wait`
+  detects a `match_id` change or the game no longer being ready and returns
+  `{interrupted:true, reason:"match reset: match_id changed"|"game stopped being ready", ...}`
+  instead of polling a dead or different match.
+- ~~A cancelled `wait` silently drops the losses it had already accumulated.~~ **Closed**: `wait`
+  honours client cancellation and puts back what it had taken or accumulated so a cancelled call
+  never loses a delta; a failed `control.send` does the same.
+- ~~Consumed-but-undelivered loss deltas had no reliable identity across observes.~~ **Closed**:
+  carried deltas are now tagged with the engine's `match_id` (a counter bumped on every map load,
+  seeded from `max(counter+1, wall-clock seconds)` so it keeps growing across a page reload):
+  same id merges in any order, a higher id always wins over a lower one, and the carry survives
+  error exits.
+- ~~`train-now.wire`'s positive path could pass with no order at all (a hard AI finishing its own
+  unit looked identical to a caused one).~~ **Closed**: the oracle is now causal and
+  mutation-checked — the observe right after an accepted `train_now` must hold one more matching
+  `team_queue` entry (new snapshot field, exposed via `Player::getAIPlayer()`) than the observe
+  right before it.
+- ~~`build_plan[].built` did not distinguish a GLA rebuild hole from "not built".~~ **Closed**: a
+  rebuild hole now reports `built:true, under_construction:true`, matching `build_now`'s own
+  precondition that the hole already counts as built.
+
 Multi-agent / orchestrator is the plan after it, pending the one-army-vs-many-armies decision.
+Still open from this feature (unchanged by this plan): single-tab channel with no reconnect/auth,
+the `match` telemetry span never ending, `-bridge` designating China for the session, the
+Easy-vs-Medium default, no in-browser chat UI, no human-playable bridge seat (a spectator overlay
+is planned, `superpowers/plans/2026-09-24-llm-spectator-overlay.md`), `attack` committing every
+idle team (its ignored `commit` argument was removed from the schema), and `scout` picking the
+first mobile unit.
+`under_attack`/`last_attacked_seconds_ago` use the player's last-attacked frame
+(`ActiveBody.cpp:607`), which allied or self damage can also set, with no relationship filter —
+unlike `attackers_this_match`, which is bridge-side filtered to enemies. Filtering the recency
+fields the same way needs engine timestamps per attacker and is out of scope (followup plan
+Task 4). ~~`enemy_start_N` aliases are not validated against an empty or allied start position~~
+**Closed (2026-09-28, round B):** `enemy_start_N` is resolved per enemy player from its command
+center and cached; other starts are `start_N`; `map.alias_owners` is the oracle
+(`regions.wire.test.mjs`, `regions-4start.wire.test.mjs`). Also still open: `match` going
+`won`/`lost` (rather than `ongoing`) is proven only by a live, played-to-completion match — no
+automated test has observed either terminal state. **Update (2026-09-28, three headless
+model-driven matches, `superpowers/RESULTS-llm-general.md` "Model-driven matches, headless
+(2026-09-28)"):** ~~`won`/`lost` proven live~~ **Closed** — run 2 proved `lost` makes the model
+stop on its own; run 4 (repo `bd978b5`, engine `c859036d0`, `--disallowedTools Bash`, no Bash
+calls, no reply timeouts) proved the same for `won`: `match` flipped to `won`, the model's own
+`wait` report read `match won` with `Alerts: match_over`, and the model stopped by itself. Both
+terminal states are now observed live. Run 4 also shows a win does not stop the bridge by itself —
+the model's own decision to stop is what ended the session — which rules out "the win path itself
+kills the control channel" as run 1's cause. **Run 1's mid-match stop** — every
+`get_game_state`/`wait` came back `control channel: reply timeout` from ~9 wall-minutes in (12
+timeouts in a row), consistently, with the tab still alive (no console error) — is **still open,
+cause unknown**: the win path is now ruled out (run 4 kept answering past a win); the page's JS
+heap was measured at ~2.1 GB at the time, which is the remaining suspect but unconfirmed — nothing
+on record ties the stop to memory pressure, only that no other cause has been found. Evidence
+(screenshots, numbers, the models' own summaries):
+`superpowers/evidence/2026-09-28-headless-matches/`. Also open from run 2, confirmed again by run
+4's report: **an unexplained windfall/vanishing** of 24 `ChinaArtilleryCannon` with no order and
+nothing in `changes` saying why, and **`attack`'s recall semantics** — whether `attack my_base`
+redirects units still moving toward an earlier `attack` target. New from run 4's final summary,
+open: `set_team_priorities`'s `active_teams` echoes dozens of unrelated internal skirmish-script
+team names (Garrison P1-P8, Hard Base Expanders, wave-tank teams, etc.) alongside the requested
+roles, making it hard to verify the requested composition actually took effect without cross-
+checking `army.by_type`; army composition drifts from the roles requested via
+`set_team_priorities`/`set_build_priorities` (e.g. asking for crusader_tank/tomahawk but getting
+mostly ChinaTankBattleMaster/ChinaTankGattling/InfantryRedguard) — expected, since these are nudges
+not commands, but worth documenting as a known gap; `under_attack` fires from a unit dying far from
+the base (e.g. a scouting unit deep in enemy territory) with `threats_near_me` empty, conflating
+"a unit died somewhere" with "the base is under threat" — needs a way to distinguish base threat
+from a remote unit loss. Closed by the same day's fix commit (`f0e84d3`): ~~the tool report never
+reached the model~~ (Claude Code 2.1.283 passed only `structuredContent` when present; results no
+longer carry it, and a live check, run 3, showed the model receiving the report);
+~~a reply timeout did not say whether the game was loading, over or stalled~~ (the error now
+explains it); ~~no alert for a collapsed economy~~ (`economy_stalled`, `no_builders`);
+~~kills were not in the report~~ ("destroyed: N units, M buildings").
+- ~~`build_plan[].built` / `structures` count scaffolds.~~ **Closed** for `build_plan`:
+  `build_plan[].under_construction` (from `OBJECT_STATUS_UNDER_CONSTRUCTION` on the entry's live
+  object, or a GLA rebuild hole) tells a scaffold from a finished structure. `structures` still
+  counts scaffolds.
+
+New, from the follow-up fix wave (test-harness caveats, not product bugs):
+- `regions.wire`'s first phase treats any refusal other than `"unknown region"` as proof that
+  `my_base` resolved (e.g. `"no scoutable unit available"`); it does not independently confirm
+  the alias bound to the right region, and it relies on the harness's own wait for the bridge
+  bind rather than asserting that wait itself.
+- `build-plan.wire`'s "exactly one entry flips" assertion can flake if a map script happens to
+  flip a second entry of the same template in the same window as the requested `build_now`.
+- `match_id` reload safety (`max(counter+1, wall-clock seconds)`) assumes the host's wall clock
+  never steps backwards between a reload and the process that preceded it; an NTP step-back
+  could in principle produce a stale-looking id.
+- `ready.wire`'s `ready:false` `match_id` assertion only runs when the observe-before-bind call
+  wins its race against the bridge bind; when the bind wins first (as it did in this run) the
+  assertion is skipped and the test says so rather than failing.
 
 ## HEAP. `-file … -stress` aborts at logic frame ~315: heap address zero overwritten ❌ (found 2026-09-23)
 

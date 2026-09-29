@@ -15,9 +15,11 @@
 // Per concern C1 (headless logic slowdown) we do NOT wait for the opponent to
 // actually build/attack — just that a second skirmish AI exists and is the enemy.
 //
-// Boot: EXTRA='-bridge -stress' — `-bridge` binds the bridge player to the
-// China-side skirmish AI (deterministic even with two AIs); `-stress` makes both
-// AIs Brutal + big-cash so bases come up fast headless.
+// Boot: EXTRA='-bridge -aidifficulty hard -slowmofps 30' — `-bridge` binds the
+// bridge player to the China-side skirmish AI (deterministic even with two
+// AIs); `-aidifficulty hard -slowmofps 30` gives both AIs a fighting (not
+// brutal/huge-cash) setup at full logic speed so bases come up headless
+// without the '-stress' Brutal-AI heap abort (OPEN-ITEMS §HEAP).
 //
 // Run: node tools/mcp-general/test/opponent.wire.test.mjs
 // (Requires system google-chrome + a built build/wasm-engine/GeneralsMD.)
@@ -43,7 +45,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 process.env.PORT = String(PORT);
 process.env.MAP = MAP;
-process.env.EXTRA = bridgeExtra('-bridge -stress');
+process.env.EXTRA = bridgeExtra('-bridge -aidifficulty hard -slowmofps 30');
 const { control } = await import(pathToFileURL(join(repo, 'scripts', 'serve-game.mjs')).href);
 
 // ── Headless Chrome + CDP (mirrors bridge-player.wire.test.mjs) ──────────────
