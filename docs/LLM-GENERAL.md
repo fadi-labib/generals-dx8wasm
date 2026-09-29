@@ -12,6 +12,9 @@ opens the `/control` endpoint, and the static export (`scripts/build-static.mjs`
 what it was before this feature existed. [§9](#9-what-it-costs-a-normal-game) lists every line
 a normal game executes because of this feature; all of them are flag tests.
 
+The story of how it got here (timeline, v1, the first live match, v2, the headless matches, the
+merge) is [`LLM-GENERAL-JOURNEY.md`](LLM-GENERAL-JOURNEY.md).
+
 This document is the durable reference: how it works, how to run it, the wire contract, how to
 test it, what is known to be missing. The implementation log is
 [`superpowers/RESULTS-llm-general.md`](superpowers/RESULTS-llm-general.md); the MCP server's own
@@ -744,9 +747,10 @@ snapshot entirely — `active_teams` (from `set_team_priorities`) and `team_queu
   currently no usable spectator seat either — you are watching the AI opponent's view, not a
   neutral camera; a proper spectator overlay is planned
   ([`superpowers/plans/2026-09-24-llm-spectator-overlay.md`](superpowers/plans/2026-09-24-llm-spectator-overlay.md)).
-- **`won` has never been observed live.** `lost` was (headless run 2, 2026-09-28: `match` flipped
-  and the model stopped on its own); in run 1 the game stopped answering while China was clearly
-  winning, before `match` ever flipped.
+- **Terminal states are proven live, on a small sample.** `lost` (headless run 2, 2026-09-28) and
+  `won` (run 4, same day) both flipped `match` and the model stopped on its own. That is one loss
+  and one win on one map against a Medium AI; in run 1 the game stopped answering while China was
+  winning, before `match` flipped, and the cause is unknown.
 - **The game can stop answering mid-match** (headless run 1: every call a reply timeout from ~9
   wall-minutes in, tab alive, no console error). Cause unknown; the timeout error now tells the
   model what that can mean and when to give up.

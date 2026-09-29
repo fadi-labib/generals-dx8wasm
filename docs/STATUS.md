@@ -193,8 +193,8 @@ backend and runs a real, playable build.
 - **Touch controls** — built and gesture-verified (tap / hold=right-click / pinch / two-finger
   scroll), but never used on an actual phone, so the tuning is unvalidated.
   ([`MANUAL-TESTS.md`](MANUAL-TESTS.md) T1/T3.)
-- **LLM General** (merged 2026-09-23, opt-in behind `-control`/`-bridge`; v2 follow-up fixes
-  verified 2026-09-25) — an MCP server lets a model steer the skirmish AI's build list, team
+- **LLM General** (v1 merged 2026-09-23, v2 merged 2026-09-29; opt-in behind `-control`/`-bridge`;
+  the whole story is [`LLM-GENERAL-JOURNEY.md`](LLM-GENERAL-JOURNEY.md)) — an MCP server lets a model steer the skirmish AI's build list, team
   priorities, attacks, scouting and direct build/train orders through a `/control` WebSocket into
   the engine's `ControlBridge`, with real combat awareness (`under_attack`, `attackers_this_match`,
   losses), a `build_plan` snapshot (with `under_construction`), a `team_queue` snapshot, a
@@ -212,7 +212,7 @@ backend and runs a real, playable build.
   winning (cause unknown, the win path itself since ruled out); one **won** (run 4, repo
   `bd978b5`, engine `c859036d0`), `match` flipping to `won` and the model stopping by itself —
   both terminal states are now proven live. **No human has watched a model play a full match yet**
-  — that is the next step before merge — and the remaining findings are in
+  — the one check still outstanding after the merge — and the remaining findings are in
   [`OPEN-ITEMS.md` §LG](OPEN-ITEMS.md).
   Reference: [`LLM-GENERAL.md`](LLM-GENERAL.md).
 

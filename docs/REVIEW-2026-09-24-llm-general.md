@@ -14,7 +14,7 @@ documented in [`LLM-GENERAL.md`](LLM-GENERAL.md); the open items live in
 object, no control client in the page, no `/control` endpoint, a byte-identical static export. The
 third pass, whose only brief was that question, found the engine and page paths clean.
 
-It got there through 26 findings across three passes, 21 of them fixed. Two would have hurt
+It got there through 28 findings across three passes and an audit, 23 of them fixed. Two would have hurt
 ordinary players had the branch merged as it stood: **every web skirmish would have lost its human
 player** (slot 0 was replaced by an AI unconditionally), and **every game paid a blocking
 main-thread call per frame** for a bridge nobody asked for. One more would have broken the MCP

@@ -21,7 +21,7 @@ Contents:
 7. [Limitations and what to do about them](#7-limitations-and-what-to-do-about-them)
 8. [Troubleshooting](#8-troubleshooting)
 9. [Using another MCP client](#9-using-another-mcp-client)
-10. [The pre-merge validation match](#10-the-pre-merge-validation-match)
+10. [The human-watched validation match](#10-the-human-watched-validation-match)
 11. [Reference: tools and signals](#11-reference-tools-and-signals)
 
 ---
@@ -69,19 +69,17 @@ fast events. That is expected; the AI underneath still defends and builds on its
 
 ### Which checkout
 
-Until the `llm-general-v2` branch is merged, everything below must use the **worktree**:
+The `llm-general-v2` work was merged on 2026-09-29 (engine `GeneralsX#1` first, then this repo's
+`#1`; see [`LLM-GENERAL-JOURNEY.md`](LLM-GENERAL-JOURNEY.md) §9). Use the main checkout:
 
 ```
-~/projects/personal/generals-dx8wasm/.worktrees/llm-general-v2
+~/projects/personal/generals-dx8wasm
 ```
-
-The main checkout (`~/projects/personal/generals-dx8wasm`) does not have this work yet. After the
-merge, use the main checkout and rebuild there (see [section 10](#10-the-pre-merge-validation-match), last step).
 
 Set a shell variable so the commands below can be pasted as they are:
 
 ```bash
-REPO=~/projects/personal/generals-dx8wasm/.worktrees/llm-general-v2
+REPO=~/projects/personal/generals-dx8wasm
 ```
 
 ### Check whether setup is already done
@@ -93,8 +91,8 @@ git -C "$REPO/engine/GeneralsX" log -1 --format='engine %h %ci'
 ```
 
 Both files must exist, and the `.wasm` must be newer than the engine commit shown. If so, skip to
-[section 4](#4-register-the-mcp-server). In the worktree, `assets.data` is a symlink to the main
-checkout's packed data; that is fine.
+[section 4](#4-register-the-mcp-server). If `assets.data` in `build/wasm-engine-release`
+is a symlink to the pack in `build/wasm-engine`, that is fine.
 
 ### Otherwise, build
 
@@ -137,7 +135,7 @@ claude mcp add generals -s user \
   -e 'MAP=Maps\Alpine Assault.map' \
   -e 'EXTRA=-control -aidifficulty medium' \
   -e GX_BUILD_DIR=build/wasm-engine-release \
-  -- node "$HOME/projects/personal/generals-dx8wasm/.worktrees/llm-general-v2/tools/mcp-general/mcp-server.mjs"
+  -- node "$HOME/projects/personal/generals-dx8wasm/tools/mcp-general/mcp-server.mjs"
 ```
 
 **To watch AI vs AI instead**, use `-e 'EXTRA=-bridge -aidifficulty medium -slowmofps 15'`.
@@ -198,7 +196,7 @@ see `[BRIDGE] bridge opt-in enabled (-bridge): …` and `[BRIDGE] logic slow-mo 
 **Step 4. Give the model its instructions.** Paste this into Claude Code:
 
 ```
-Read ~/projects/personal/generals-dx8wasm/.worktrees/llm-general-v2/tools/mcp-general/prompts/general-system.md
+Read ~/projects/personal/generals-dx8wasm/tools/mcp-general/prompts/general-system.md
 and follow it as your instructions for this session. You are commanding the China army in a live
 Command & Conquer: Generals Zero Hour skirmish through the "generals" MCP tools, against a human
 player (USA). Play the match to the end: call get_game_state once to start, then loop reading the
@@ -285,7 +283,7 @@ the Step 4 prompt again.
 | **`build_plan` `built` means started, not finished** | `built:true` appears as soon as the scaffold exists; `under_construction:true` says it is still building. `queued` never clears once set. | Do not count a scaffold as usable. A refusal "already built or queued" for a destroyed building means it is still a priority; wait. |
 | **Raw waypoint names are not in the snapshot** | `map.regions` only lists `my_base`, `enemy_start_N` and `start_N`. | The model calls `list_regions` if it needs a raw name. |
 | **Model's AI defaults to Easy** | Without `-aidifficulty`, China's own AI is Easy, which also sets its economy handicap. | Keep `-aidifficulty medium` (as registered above) or use `hard`. |
-| ~~**`won` has never been seen live**~~ **Fixed** | Both terminal states are now seen live: in headless model-driven matches (2026-09-28) `match` flipped to `lost` in one run and to `won` in another (run 4), and the model stopped by itself both times. | Nothing to do; if you want to watch it happen, [section 10](#10-the-pre-merge-validation-match) still asks for one human-watched match. |
+| ~~**`won` has never been seen live**~~ **Fixed** | Both terminal states are now seen live: in headless model-driven matches (2026-09-28) `match` flipped to `lost` in one run and to `won` in another (run 4), and the model stopped by itself both times. | Nothing to do; if you want to watch it happen, [section 10](#10-the-human-watched-validation-match) still asks for one human-watched match. |
 | **The game once stopped answering mid-match** | In one headless match (run 1) every call timed out from about 9 minutes in, while China was clearly winning; the tab was alive and showed no error. A later run (run 4) reached a real `won` and kept answering, so reaching the win state is not the cause. Cause still unknown; the page's JS heap was ~2.1 GB at the time, the remaining suspect but unconfirmed. The timeout error tells the model the match may have ended or stalled, and to stop and tell you if it lasts a minute. | Look at the tab: game-over screen, or frozen? Note the time and what you saw. |
 | **Units can appear with no explanation** | In one match 24 artillery units appeared with no order and nothing in the snapshot saying why. | Note it if it happens. |
 | **Does `attack my_base` recall units already on the way?** | Not known: an earlier attack's units may keep going. | Watch the screen when the model pulls back. |
@@ -326,7 +324,7 @@ Add this to the client's MCP configuration (Claude Desktop: `claude_desktop_conf
   "mcpServers": {
     "generals": {
       "command": "node",
-      "args": ["/home/YOU/projects/personal/generals-dx8wasm/.worktrees/llm-general-v2/tools/mcp-general/mcp-server.mjs"],
+      "args": ["/home/YOU/projects/personal/generals-dx8wasm/tools/mcp-general/mcp-server.mjs"],
       "env": {
         "PORT": "8100",
         "MAP": "Maps\\Alpine Assault.map",
@@ -365,10 +363,10 @@ run shell commands — tested in run 4: with the flag set, the session made zero
 tool uses and no reply timeouts. Details and logs:
 [`superpowers/evidence/2026-09-28-headless-matches/`](superpowers/evidence/2026-09-28-headless-matches/README.md).
 
-## 10. The pre-merge validation match
+## 10. The human-watched validation match
 
-Every review of this branch asked for one full match played by a live model before merging, with a
-human watching. Three unattended model-driven matches have been played (headless, 2026-09-28, see
+Every review of this work asked for one full match played by a live model, with a human watching.
+The branch was merged on 2026-09-29 without it; it is still the outstanding check. Three unattended model-driven matches have been played (headless, 2026-09-28, see
 `superpowers/RESULTS-llm-general.md`); they proved both `lost` and `won` flip and stop the model on
 their own, but nobody compared the signals with the screen. This match is the check that the
 signals match what is on screen.
@@ -413,17 +411,10 @@ Other observations: …
 You can ask the Claude Code session that played the match to draft this from its own transcript
 and the trace file; check it before committing.
 
-**Then merge, engine first**, or `main` points at an engine commit nobody can fetch:
+**After the match.** Commit the record with the other results (author
+`Fadi Labib <github@fadilabib.com>`), then update the open items in [`OPEN-ITEMS.md` §LG](OPEN-ITEMS.md).
 
-```bash
-cd ~/projects/personal/generals-dx8wasm/.worktrees/llm-general-v2/engine/GeneralsX
-git checkout wasm-build && git merge --ff-only llm-general-v2 && git push origin wasm-build
-cd ~/projects/personal/generals-dx8wasm
-git merge llm-general-v2 && git submodule update engine/GeneralsX && bash scripts/ci.sh && git push origin main
-```
-
-(Or merge the two pull requests on GitHub in that order.) After the merge, build the main checkout's
-Release engine and point the registration back at it:
+If the engine changes, rebuild the Release engine and, if the registration is missing or wrong, redo it:
 
 ```bash
 cd ~/projects/personal/generals-dx8wasm && BUILD_TYPE=Release bash scripts/build-engine.sh z_generals
@@ -472,5 +463,5 @@ claude mcp add generals -s user -e PORT=8100 -e 'MAP=Maps\Alpine Assault.map' \
 *Automated verification (see `superpowers/RESULTS-llm-general.md`) covers every tool and signal
 under both modes with a scripted client. Three full matches played by a live model without a human
 watching are recorded there (2026-09-28: one lost, one cut short by the game stopping, one won); a
-match watched by a human has not been recorded yet. [Section 10](#10-the-pre-merge-validation-match)
+match watched by a human has not been recorded yet. [Section 10](#10-the-human-watched-validation-match)
 is how to do it.*

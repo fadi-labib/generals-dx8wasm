@@ -833,8 +833,14 @@ structure keyword tables cover China and GLA (a USA-only table had made every sc
 a raw template name); the bridge is inert in a LAN/Internet match; a `null` reply no longer crashes
 the server; WebSocket frames are capped at 1 MiB in one shared framing module; tool arguments are
 validated against their schemas; telemetry times are integers. Reference:
-[`LLM-GENERAL.md`](LLM-GENERAL.md). Open:
+[`LLM-GENERAL.md`](LLM-GENERAL.md); the whole history, including the v2 merge of 2026-09-29, is
+[`LLM-GENERAL-JOURNEY.md`](LLM-GENERAL-JOURNEY.md); the lessons are [`LESSONS-2026-09-29.md`](LESSONS-2026-09-29.md). Open:
 
+- **`wait` at the default slow-motion speed is unexercised.** The prompt suggests waiting 10-20
+  game seconds (20-30 after priority changes). At the default `-slowmofps 8`, 20 game seconds take
+  about 75 wall seconds, above `waitWallCapMs` (50 s, `mcp-server.mjs`), so `wait` would return
+  `completed:false`. All four recorded matches used `-slowmofps 30`. Either scale the cap by the
+  slow-mo factor or test the pairing. (Found 2026-09-29 by reading the numbers; not run.)
 - **One tab owns the channel.** `control-channel.mjs` keeps a single `socket`; a second tab (local
   LAN testing loads `control.js` in every tab) silently takes over, and closing it leaves the first
   tab unreachable until reload. Either pin to the first `-bridge` tab or route by a tab id.

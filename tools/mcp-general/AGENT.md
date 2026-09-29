@@ -8,7 +8,7 @@
 
 This directory is a **Model Context Protocol (MCP) server** that exposes the
 in-game control tools of the GeneralsX (wasm) build. Point any MCP client (Claude
-Desktop, Claude Code, or the Phase 6 chat UI) at it and the model can play a full
+Desktop, Claude Code, or your own client; the Phase 6 chat UI was never built, `nl-translator.mjs` is a library only) at it and the model can play a full
 Command & Conquer: Generals Zero Hour skirmish against the built-in AI.
 
 ```
@@ -113,7 +113,7 @@ the model's tool calls drive that tab.
 ### 2. Give the model the system prompt
 
 Load `prompts/general-system.md` as the system prompt for the playing model
-(recommended model: `claude-opus-4-8`). The tool `description` fields are the
+(any current Claude model; every recorded match used Sonnet, `claude-sonnet-5`. The chat-mode helper `nl-translator.mjs` defaults to `claude-opus-4-8`). The tool `description` fields are the
 rest of the prompt surface — they're what make the model scout before attacking
 and use `wait` to mass forces, and are tunable here without an engine rebuild.
 

@@ -379,11 +379,11 @@ No re-runs were needed: every command produced a clean verdict (PASS or the docu
 
 *Since this record (noted 2026-09-28):* the MCP-side work after `e82c3cf`
 (`2026-09-26-llm-general-tool-results`, then `f0e84d3`) added `view`, `changes`, `report` and
-`control-error` unit files: the unit suite is now **16 files, 49 tests, all passing**. It changed
+`control-error` unit files: the unit suite was then **16 files, 49 tests, all passing** (85 tests by the merge on 2026-09-29). It changed
 no engine code, so the wire rows above still stand; the scripted E2E was re-run under both modes
 at `b80bfad` (next subsection).
 
-**Not run — needs a human:** the model-driven match (a human-attached MCP client playing a full
+**Not run — needs a human (a human-watched match is still open; see the headless matches below):** the model-driven match (a human-attached MCP client playing a full
 game start-to-finish) has not been run. Per the plan's own ruling, that requires a human at the
 keyboard and is left for the handoff after this task: play one match with `claude mcp add
 generals` per `docs/PLAY-WITH-AN-LLM.md` and record who won, whether `match` flipped, and
@@ -496,3 +496,15 @@ run 1's silent mid-match stop (still unknown). The one concrete difference on re
 the time it stopped answering: the page's JS heap was measured at ~2.1 GB. That is the remaining
 suspect, not a conclusion — nothing here confirms memory pressure caused it, only that the win
 path itself has now been ruled out.
+
+## Merge and post-merge setup (2026-09-29)
+
+`llm-general-v2` was merged after the last review fixes (repo `c362eb7`, engine `c0bb62e13`; unit
+suite 85/85, wire tests, scripted E2E and CI green). Order: engine PR `fadi-labib/GeneralsX#1`
+into `wasm-build` (20 commits, merge commit `54a4dd8d0`), then repo PR
+`fadi-labib/generals-dx8wasm#1` into `main` (70 commits, merge commit `029c24b`). Afterwards the
+main checkout was rebased, the engine submodule checked out at `c0bb62e13`, `npm ci` run in
+`tools/mcp-general`, the Release engine rebuilt (the previous main build dated from 2026-08-05), the
+packed assets linked into `build/wasm-engine-release/GeneralsMD/`, and the `generals` MCP
+registration redone against the main checkout with `-control -aidifficulty medium`. The rebuilt
+engine has not been driven by a match since. Overview: [`../LLM-GENERAL-JOURNEY.md`](../LLM-GENERAL-JOURNEY.md).
