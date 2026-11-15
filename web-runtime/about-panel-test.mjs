@@ -34,4 +34,14 @@ assert.match(dev, /id=gxabout\b/, 'About panel renders without a build stamp');
 const devAbout = dev.slice(dev.indexOf('<div id=gxabout'), dev.indexOf('<div id=mpbar'));
 assert.doesNotMatch(devAbout, /Build <code>/, 'no stamp row when no stamp was given');
 assert.doesNotMatch(devAbout, /undefined|\bnull\b/, 'no "undefined"/"null" leaks into the About panel when the stamp is absent');
-console.log('ok — about panel + title + build stamp');
+// BYO builds: the About panel is the in-game entry to the Manage screen (OPEN-ITEMS §4); it calls
+// GXByo.openManage and reloads only when the stored files changed. A bundled build has no such row.
+const byo = gameHtml({ arguments: [], mpPrefix: 'mp/', localBroker: false, coiServiceWorker: true, byoAssets: true, build });
+const byoAbout = byo.slice(byo.indexOf('<div id=gxabout'), byo.indexOf('<div id=mpbar'));
+assert.match(byoAbout, /id=gxmanage\b/, 'BYO: the About panel offers Manage game data');
+assert.match(byo, /GXByo\.openManage\(\)/, 'BYO: the Manage button opens the Manage screen');
+assert.match(byo, /r\.action === 'installed' \|\| r\.action === 'deleted'\)\) location\.reload\(\)/,
+  'BYO: reloads only after the stored files changed');
+assert.doesNotMatch(html.slice(html.indexOf('<div id=gxabout'), html.indexOf('<div id=mpbar')), /id=gxmanage/,
+  'bundled build: no Manage row (there is no stored game data to manage)');
+console.log('ok — about panel + title + build stamp + BYO Manage entry');
