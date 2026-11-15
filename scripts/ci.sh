@@ -282,6 +282,12 @@ node web-runtime/pixel-proof.mjs /tmp/ci-pixel-a.png /tmp/ci-pixel-b.png /tmp/ci
 node web-runtime/perf-guard.mjs /tmp/ci-pixel-a.otel.ndjson
 
 node web-runtime/mp-mesh-n.mjs
+# Multiplayer trust (docs/SECURITY-MP.md): a room member cannot speak as another player (spoofed
+# srcIP), take another player's or the host's slot (wrong certificate, or the victim's fingerprint
+# without its key), redirect traffic with a forged signaling 'meet', or pose as the host to an
+# invite-link joiner. Each attack is paired with the honest action it imitates. Transport only, but
+# it serves the game page through serve-game.mjs like mp-mesh-n, which needs a built engine.
+node web-runtime/mp-trust-test.mjs
 # Static export + a broker YOU run: builds dist/ with BROKER_ONLY=1, serves it with NO COOP/COEP
 # (the condition the COI service worker exists for), and asserts a rendezvous happened through
 # that broker -- witnessed twice, by the mesh forming with public brokers removed and by the

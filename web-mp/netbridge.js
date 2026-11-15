@@ -47,6 +47,7 @@ class GxNet {
     this.meshEpoch = 0;            // bumps on peer connect/disconnect; the engine
                                    // polls this to force an instant LAN re-announce
     this.dropsInbound = 0;         // datagrams dropped by the socket queue cap
+    this.dropsSpoofed = 0;         // frames whose header srcIP did not match their channel
   }
 
   // ── C++-facing API (called via MAIN_THREAD_EM_ASM) ──────────────────────────
@@ -103,11 +104,18 @@ class GxNet {
 
   // ── Mesh plumbing ───────────────────────────────────────────────────────────
 
-  // A frame arrived on a peer's DataChannel. Deliver locally and/or forward.
-  _onFrame(buf) {
+  // A frame arrived on the DataChannel bound to `fromVip`. Deliver locally and/or forward.
+  _onFrame(buf, fromVip) {
     if (buf.byteLength < GX_HDR) return;
     const dv = new DataView(buf);
     const srcIP = dv.getUint32(0, true) >>> 0;
+    // The header's srcIP is chosen by the sender, and the engine takes it as the datagram's
+    // "from" address, so a peer could otherwise speak as any other player (docs/SECURITY-MP.md
+    // gap 1). Bind it to the connection: on every channel the source must be the vip that
+    // channel belongs to. The one exception is a joiner's channel to the host, which carries the
+    // host's relay of everyone else's frames; the host checked those on their way in.
+    const relayed = !this.isHost && fromVip === this.hostVip;
+    if (!relayed && srcIP !== (fromVip >>> 0)) { this.dropsSpoofed++; return; }
     const srcPort = dv.getUint16(4, true);
     const dstIP = dv.getUint32(6, true) >>> 0;
     const dstPort = dv.getUint16(10, true);
@@ -172,7 +180,7 @@ class GxNet {
     this.peers.set(vip, peer);
     const prev = peer.onMsg;
     peer.onMsg = (data) => {
-      if (data instanceof ArrayBuffer) this._onFrame(data);
+      if (data instanceof ArrayBuffer) this._onFrame(data, vip);
       else if (prev) prev(data);
     };
   }
