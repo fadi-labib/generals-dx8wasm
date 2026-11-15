@@ -50,7 +50,11 @@ const PORT = Number(process.env.PORT || 8321);
 const BUILD = process.env.GX_BUILD_DIR || 'build/shrunk-audio-only';
 const BOOT_MS = Number(process.env.BOOT_MS || 180000);
 const STARVE_MS = Number(process.env.STARVE_MS || 15000);
-const THROTTLE = Number(process.env.THROTTLE || 50);
+// 100x, not 50x: step 2 only proves the loop really was starved (rate < 75% of normal), which is
+// what makes step 3's "no catch-up burst" mean anything. At 50x the engine starved to 18-19.5 frames/s
+// of 30 (~62%); after the 2026-11 upstream merge made a frame cheaper, 50x left it at 23.3 (78%) and
+// the premise failed while the real property (no payback) still held.
+const THROTTLE = Number(process.env.THROTTLE || 100);
 
 const failures = [];
 const check = (ok, msg) => { console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${msg}`); if (!ok) failures.push(msg); };
