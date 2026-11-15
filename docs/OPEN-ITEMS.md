@@ -556,17 +556,28 @@ If a version bump is wanted for the CVE fix alone, 6.0.12 is the newest that avo
 
 ---
 
-## HEAP. `-file … -stress` aborts at logic frame ~315: heap address zero overwritten ❌ (found 2026-09-23)
+## HEAP. `-file … -stress` aborted at logic frame ~315: heap address zero overwritten — **FIXED 2026-11-15** ✅
 
-A 180 s headless soak (`MAP='Maps\Alpine Assault.map' EXTRA=-stress`, Debug build, real GPU) aborts
-with `Runtime error: The application has corrupted its heap memory area (address zero)!` at logic
-frame 315, followed by `RuntimeError: unreachable` on the game pthread. **Present on `main`**
-(engine `0144e4df8`), identical frame, so not the LLM-general branch; also reproduces there with and
-without `-control`. Something writes through a null pointer during the Brutal-AI build-up. The short
-wire tests never reach frame 315, which is why nothing caught it. Next: a `SAFE_HEAP=1` build to name
-the write, and a soak without `-stress` to see whether the stress spawn or Brutal AI is required.
+Found 2026-09-23: a 180 s headless soak (`MAP='Maps\Alpine Assault.map' EXTRA=-stress`, Debug, real GPU)
+aborted with `The application has corrupted its heap memory area (address zero)!` around logic frame 300.
 
----
+**Root cause, named by SAFE_HEAP:** `W3DModelDraw::handleWeaponFireFX` on the first shot of the battle.
+The recoil list `m_weaponRecoilInfoVec[wslot]` is sized when a model state is set; if that happened
+before the state's barrel info was validated (it is built during a logic update), the list was still
+empty, and `m_weaponRecoilInfoVec[wslot][barrel].m_state = …` wrote through the empty vector's null
+data pointer. The barrel bound check also let `index == size()` through. Upstream fixed both on
+2026-11-03 (fbraz3/GeneralsX `da42afe47`, #394); cherry-picked into `wasm-build` (GeneralsX PR #2).
+
+Evidence, same 480 s `-stress` soak: SAFE_HEAP build 0 faults to frame 2100, plain Debug 0 faults to
+frame 5300; before, the abort at frame 300 every run.
+
+**SAFE_HEAP recipe** (relinks the Debug tree, no recompile; restore with an empty value):
+`emcmake cmake -S engine/GeneralsX -B build/wasm-engine -DCMAKE_EXE_LINKER_FLAGS="-sSAFE_HEAP=2 -g2 -Wl,--strip-debug"`
+then `cmake --build build/wasm-engine --target z_generals`. `=2` skips alignment checks (wasm allows
+unaligned access; `=1` stops at a harmless unaligned read during boot). `-g2 -Wl,--strip-debug` is
+required: with DWARF present, emsdk 6.0.2's `wasm-opt --safe-heap` aborts on an assertion in
+`wasm-debug.cpp`; names are kept, so stacks still read as C++ functions. Capture with
+`web-runtime/_capcrash.mjs`, but note it truncates console lines to 300 chars, which cuts stacks.
 
 ## UP. Engine is 360 commits behind upstream (fbraz3/GeneralsX main) ⏸️ (measured 2026-09-24, deferred)
 
