@@ -23,6 +23,34 @@ import { wsAccept, wsFrame, wsParse } from '../../web-mp/ws-frame.mjs';
 
 const REPLY_TIMEOUT_MS = 10_000;
 
+// ── Who may connect ──────────────────────────────────────────────────────
+//
+// Browsers let ANY page open a WebSocket to 127.0.0.1 (there is no CORS for WebSockets), so
+// without a check a page in another tab could connect while a bridge session runs, replace the
+// game tab as `socket`, and feed the model a fake game or read its orders. Two checks close it:
+//
+//  1. Origin: a browser always sends one on a WebSocket upgrade. If present, its host must equal
+//     the Host the request was sent to, i.e. the page is one this server served. A missing Origin
+//     means a non-browser client (Node's WebSocket in the tests, a local script), which can reach
+//     the port directly anyway and is outside this threat.
+//  2. Host must be loopback or an IP literal. Origin == Host alone is beaten by DNS rebinding:
+//     evil.example re-resolves to 127.0.0.1, and its page's Origin and Host then agree. Rebinding
+//     needs a domain name, so refusing any non-IP Host other than `localhost` blocks it, while
+//     HOST=0.0.0.0 LAN use (http://192.168.x.y:8100) keeps working.
+//
+// A same-origin reconnect still replaces the current socket: that is the game tab reloading, and
+// after these checks only this server's own page can be same-origin.
+const IP_HOST = /^(\d{1,3}(\.\d{1,3}){3}|\[[0-9a-fA-F:.]+\])$/;
+
+export function upgradeAllowed(headers) {
+  const host = headers.host || '';
+  const hostname = host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0];
+  if (!(hostname === 'localhost' || IP_HOST.test(hostname))) return false;
+  const origin = headers.origin;
+  if (origin === undefined) return true;
+  try { return new URL(origin).host === host; } catch { return false; }   // includes Origin: null
+}
+
 // ── Control channel ──────────────────────────────────────────────────────
 
 export function attachControlChannel(server, opts = {}) {
@@ -37,6 +65,11 @@ export function attachControlChannel(server, opts = {}) {
     if ((req.url || '').split('?')[0] !== path) return;   // let other handlers (e.g. /mqtt) see it
     const key = req.headers['sec-websocket-key'];
     if (!key) { sock.destroy(); return; }
+    if (!upgradeAllowed(req.headers)) {
+      log(`refused upgrade: origin=${req.headers.origin} host=${req.headers.host}`);
+      sock.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      return;
+    }
     sock.write([
       'HTTP/1.1 101 Switching Protocols', 'Upgrade: websocket', 'Connection: Upgrade',
       'Sec-WebSocket-Accept: ' + wsAccept(key),

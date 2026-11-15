@@ -512,6 +512,38 @@ New, from the follow-up fix wave (test-harness caveats, not product bugs):
 - `ready.wire`'s `ready:false` `match_id` assertion only runs when the observe-before-bind call
   wins its race against the bridge bind; when the bind wins first (as it did in this run) the
   assertion is skipped and the test says so rather than failing.
+- ✅ **`/control` accepted a WebSocket from any page** (found by an automated security review,
+  fixed 2026-11-15). Browsers have no CORS for WebSockets, so while a bridge session ran, a page
+  in another tab could connect to `ws://127.0.0.1:<port>/control`, replace the game tab as the
+  connected socket, and feed the model a fake game or read its orders. `upgradeAllowed()` in
+  `tools/mcp-general/control-channel.mjs` now refuses (403) an upgrade whose `Origin` host differs
+  from `Host`, and any `Host` that is not loopback or an IP literal, which blocks DNS rebinding.
+  An absent `Origin` (a non-browser local client) stays allowed. Gate:
+  `tools/mcp-general/test/control-origin.test.mjs` (11 predicate cases plus the wire); with the
+  check disabled it fails.
+
+---
+
+## EM. Emscripten upgrade: stay on 6.0.2; two prerequisites before any later version ⏸️ (2026-11-15)
+
+Read the upstream changelog from 6.0.3 to 7.0.0 against this port. **Nothing in it improves what
+we measure:** there is no `glMapBufferRange`/unsynchronized-mapping change, no `file_packager`
+split-limit or double-copy change, nothing on `SAFE_HEAP`, OpenAL or the libc++
+`__libcpp_atomic_monitor` mismatch (§4e), and the SDL3 port is 3.4.2 in both. The small wins
+(6.0.4 musl `qsort` CVE fix; 6.0.3 `GROWABLE_ARRAYBUFFERS` default back to 0) are not worth a
+toolchain change while §HEAP is open, because a new libc++ would confound that hunt.
+
+Before moving to a later version:
+- **6.0.13+ silently breaks save persistence.** "The undocumented `FS.filesystems` object was
+  removed." `web/user-data.js` reaches IDBFS through `FS.filesystems.IDBFS`; on 6.0.13 it would
+  log "IDBFS unavailable" and carry on, so saves, replays and options stop surviving a reload with
+  no error. Export IDBFS from the engine link (`EXPORTED_RUNTIME_METHODS` in
+  `engine/GeneralsX/cmake/emscripten.cmake`) and read that first; `user-data-test.mjs` is the gate.
+- **7.0.0 moves to libc++ 23**, which drops many transitive includes. Expect missing-include build
+  errors across the engine (stopgap `-D_LIBCPP_KEEP_TRANSITIVE_INCLUDES_LLVM23`), a rebuild of the
+  from-source FFmpeg, and a re-check of the `std::__libcpp_atomic_wait` stub in `cmake/dx8.cmake`.
+
+If a version bump is wanted for the CVE fix alone, 6.0.12 is the newest that avoids both.
 
 ---
 
