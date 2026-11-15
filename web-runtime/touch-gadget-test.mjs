@@ -39,6 +39,16 @@ const url = baseUrl + (baseUrl.includes('?') ? '&' : '?') + 'touch=1';
 const OPTIONS_BUTTON = { x: 1029, y: 301 };  // main menu: "OPTIONS" row
 const TOGGLE         = { x: 266, y: 372 };   // Options screen: "Alternate Mouse Setup" check box
 const BACK_BUTTON    = { x: 625, y: 645 };   // Options screen: "ACCEPT" (saves + returns to menu)
+// These are fractions of a 1280x713 CANVAS, not page pixels -- the same mapping
+// options-roundtrip-test.mjs got on 2026-08-28. Since then the engine renders at a clamped
+// resolution and web/game-html.mjs fit() CSS-scales and letterboxes the canvas, so canvas and page
+// pixels differ. This harness kept the raw constants: the large push buttons were still hit, but
+// the small check box was missed (its tap reached the window manager as input.wm_left_down and
+// nothing used it), and the gate read that as "check box eaten". P() maps through the live box.
+const REF = { w: 1280, h: 713 };
+let canvasBox = { left: 0, top: 0, width: REF.w, height: REF.h };
+const P = (pt) => ({ x: Math.round(canvasBox.left + pt.x * canvasBox.width / REF.w),
+                     y: Math.round(canvasBox.top + pt.y * canvasBox.height / REF.h) });
 
 // Region of the canvas the Options screen occupies, as fractions of canvas pixel size -- same
 // definition as options-roundtrip-test.mjs, so the frame signals are not dominated by the
@@ -64,7 +74,9 @@ const trunc = (s, n = 400) => (s.length > n ? s.slice(0, n) + `…(${s.length} b
 // under touch-controls.js's LONG_PRESS_MS (600) so it decodes as a tap (left click), not a
 // long press (right click). No CDP mouse events are sent; touch-controls.js is what
 // synthesizes the mouse events the engine actually consumes.
+let tapsSent = 0;
 async function touchTap(send, sessionId, x, y, { pressMs = 120 } = {}) {
+  tapsSent++;
   await send('Input.dispatchTouchEvent',
     { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] }, sessionId);
   await sleep(pressMs);
@@ -194,7 +206,10 @@ async function main() {
       // that produced this result ships to real users too. See
       // docs/INPUT-WALL-wasm.md's "Does this affect real users?" section for the full
       // reasoning and the hypothesis this exposes for the mouse-side open observation.
-      await touchTap(send, sessionId, OPTIONS_BUTTON.x, OPTIONS_BUTTON.y);
+      canvasBox = JSON.parse(await evalOk('canvas box',
+        `(() => { const r = document.querySelector('canvas').getBoundingClientRect(); return JSON.stringify({ left: r.left, top: r.top, width: r.width, height: r.height }); })()`));
+      logs.push('[canvasBox] ' + JSON.stringify(canvasBox));
+      await touchTap(send, sessionId, P(OPTIONS_BUTTON).x, P(OPTIONS_BUTTON).y);
       await sleep(2500);
       writeFileSync('/tmp/touch-first-tap.png', await screenshot());
       const firstRate = await sampleWithRate('first-tap');
@@ -215,7 +230,7 @@ async function main() {
       // button can pass while a check box fails -- which is exactly how the MouseEvent-only
       // defect hid. See docs/INPUT-WALL-wasm.md.)
       if (!firstOpened) {
-        await touchTap(send, sessionId, OPTIONS_BUTTON.x, OPTIONS_BUTTON.y);
+        await touchTap(send, sessionId, P(OPTIONS_BUTTON).x, P(OPTIONS_BUTTON).y);
         await sleep(2500);
         writeFileSync('/tmp/touch-second-tap.png', await screenshot());
         const secondRate = await sampleWithRate('second-tap');
@@ -253,7 +268,7 @@ async function main() {
       // this file's pass/fail on a known-broken, unrelated gadget would make this test
       // permanently red for a reason unrelated to what it exists to guard. So this tap and its
       // result are recorded, not asserted.
-      await touchTap(send, sessionId, TOGGLE.x, TOGGLE.y);
+      await touchTap(send, sessionId, P(TOGGLE).x, P(TOGGLE).y);
       await sleep(1000);
       writeFileSync('/tmp/touch-toggle-after-first-tap.png', await screenshot());
       const midIni = await readIni();
@@ -274,7 +289,7 @@ async function main() {
       // the ACCEPT tap -- a hover-only interaction
       // never reaches that handler at all, so "hover fired but nothing activated" (the classic
       // symptom from docs/INPUT-WALL-wasm.md) would leave Options.ini untouched.
-      await touchTap(send, sessionId, BACK_BUTTON.x, BACK_BUTTON.y);
+      await touchTap(send, sessionId, P(BACK_BUTTON).x, P(BACK_BUTTON).y);
       await sleep(2000);
 
       const after = await readIni();
@@ -321,12 +336,28 @@ async function main() {
         `"${beforeAlt}" across the ACCEPT tap, while the push-button taps in this same run ` +
         `activated. That split is the signature of the engine not seeing the press and release ` +
         `as separate events — check that web/touch-controls.js still emits pointerdown/pointerup ` +
-        `and not MouseEvents alone. See docs/INPUT-WALL-wasm.md.`);
+        `and not MouseEvents alone — or of the tap missing the box: the check box is small, so ` +
+        `coordinates not mapped through P() (the live canvas box) land on its label. ` +
+        `See docs/INPUT-WALL-wasm.md.`);
+
+      // One engine press per tap. The browser also fires pointerType "touch" pointer events for a
+      // finger, which SDL3 turns into a click of its own; web/touch-controls.js swallows them. When
+      // it did not, every tap reached the engine as TWO left presses a few frames apart (6 for 3
+      // taps, measured 2026-11-15) -- the shape of a double-click, which in this game selects every
+      // unit of a type. The check box survived that, so only this count can see it.
+      await sleep(2500);   // let the last telemetry flush land
+      const sdlDowns = logs.filter((l) => l.includes('"n":"input.sdl_left_down"'))
+        .reduce((n, l) => n + (Number((l.match(/"v":(\d+)/) || [])[1]) || 0), 0);
+      logs.push(`[pressesPerTap] ${sdlDowns} SDL left presses for ${tapsSent} taps`);
+      assert.equal(sdlDowns, tapsSent,
+        `${sdlDowns} SDL left presses for ${tapsSent} touch taps: each tap must reach the engine ` +
+        `exactly once. More means native touch pointer events are leaking to SDL alongside ` +
+        `touch-controls.js's own click (see swallowNativeTouchPointer there).`);
 
       finalPng = await screenshot();
       console.log(`touch-gadget-test.mjs: PASS -- firstTap=${result.firstTap} ` +
         `subsequentTap(ACCEPT button)=${result.subsequentTap} ` +
-        `checkboxTap(gated)=${result.checkboxTap} ` +
+        `checkboxTap(gated)=${result.checkboxTap} pressesPerTap=${sdlDowns}/${tapsSent} ` +
         `(menu -> OPTIONS tap -> [toggle tap] -> ACCEPT tap via real touch taps)`);
     } finally {
       try {

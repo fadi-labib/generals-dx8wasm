@@ -357,6 +357,25 @@
   window.addEventListener('touchend', intercept(onEnd, false), opts);
   window.addEventListener('touchcancel', intercept(onEnd, true), opts);
 
+  // SDL3 reads POINTER events, not touch events, and for a finger the browser fires pointer
+  // events with pointerType "touch" alongside the touch events above. SDL turns those into a
+  // left click of its own (touch->mouse synthesis), so the intercept above never stopped it and
+  // every tap reached the engine TWICE: once from SDL, once from emit() (measured 2026-11-15:
+  // 6 input.sdl_left_down for 3 taps). Two left presses a few frames apart is the shape of a
+  // double-click, which in this game selects every unit of a type. Swallow native finger/pen
+  // pointer events on the canvas so this file is the only source of the engine's mouse input
+  // from touch; our own emit() events are pointerType "mouse" and untrusted, so they pass.
+  // Gate: touch-gadget-test.mjs asserts one engine press per tap.
+  function swallowNativeTouchPointer(e) {
+    if (!e.isTrusted || (e.pointerType !== 'touch' && e.pointerType !== 'pen')) return;
+    if (e.target !== canvas && !canvas.contains(e.target)) return;
+    e.stopImmediatePropagation();
+  }
+  ['pointerover', 'pointerenter', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel',
+   'pointerout', 'pointerleave'].forEach(function (t) {
+    window.addEventListener(t, swallowNativeTouchPointer, { capture: true });
+  });
+
   // The first-tap trap. The main menu boots hidden and waits for the mouse to move ~20px
   // before playing its reveal transition — a desktop assumption, since a touch device has no
   // idle mouse motion. On the native ports the first tap's hover woke the menu and its click

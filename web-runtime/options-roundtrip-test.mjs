@@ -288,8 +288,8 @@ async function main() {
           const c = document.querySelector('canvas');
           const at = (type, buttons) => c.dispatchEvent(new ${ctor}(type, {
             bubbles: true, cancelable: true, view: window, detail: 1,
-            clientX: ${TOGGLE.x}, clientY: ${TOGGLE.y},
-            screenX: ${TOGGLE.x}, screenY: ${TOGGLE.y},
+            clientX: ${P(TOGGLE).x}, clientY: ${P(TOGGLE).y},
+            screenX: ${P(TOGGLE).x}, screenY: ${P(TOGGLE).y},
             button: 0, buttons${extra} }));
           at('${ctor === 'PointerEvent' ? 'pointermove' : 'mousemove'}', 0);
           await new Promise(r => setTimeout(r, 40));
