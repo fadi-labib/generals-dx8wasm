@@ -100,7 +100,21 @@ if [ "${MOVIES:-0}" = "1" ]; then
   done
 fi
 
+# A bundle over file_packager's per-file limit (~2 GB) is split into assets.data + assets_1.data
+# (+ assets_1.js, ...). The page injects only assets.js, so the later chunks would never load: the
+# progress bar reaches 100% and the engine dies in init with half its data absent (OPEN-ITEMS §2,
+# measured on a 2031 MB IN_GAME=1 MOVIES=1 bundle). Refuse to emit such a bundle rather than ship one
+# that cannot boot. Stale chunks from an earlier oversized pack are removed first, so their presence
+# afterwards can only mean THIS pack split.
+rm -f "$OUT"/assets_[0-9]*.data "$OUT"/assets_[0-9]*.js
 python3 "$FP" "$OUT/assets.data" "${ARGS[@]}" --js-output="$OUT/assets.js" --export-name=Module
+if compgen -G "$OUT/assets_[0-9]*.data" >/dev/null; then
+  rm -f "$OUT/assets.data" "$OUT/assets.js" "$OUT"/assets_[0-9]*.data "$OUT"/assets_[0-9]*.js
+  echo "ERROR: the bundle exceeded file_packager's per-file limit and was split into chunks." >&2
+  echo "       The page loads only assets.js, so the extra chunks would never load. Nothing was kept." >&2
+  echo "       Pack less: leave out MOVIES=1, or set SPEECH=0 / FULL_ART=0 (see docs/ASSET-SIZE.md)." >&2
+  exit 1
+fi
 echo "packed -> $OUT/assets.{data,js}"
 
 # Mouse cursors (loose Data/Cursors/*.ani) as a SMALL separate bundle, so the wasm .cur

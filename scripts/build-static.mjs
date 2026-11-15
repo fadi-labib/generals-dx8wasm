@@ -177,6 +177,11 @@ if (byo) {
   }
   console.log('BYO build — no game data shipped; players import their own Zero Hour folder on first run.');
 } else {
+  // A split bundle (assets_1.js beside assets.js) cannot boot: the page injects only assets.js.
+  // pack-assets.sh refuses to produce one, but a build dir packed by an older script may hold one.
+  if (existsSync(asset('assets_1.js')) || existsSync(asset('assets_1.data')))
+    throw new Error('asset bundle is split into chunks (assets_1.*) and the page loads only assets.js; '
+      + 're-run scripts/pack-assets.sh with a smaller set (see docs/OPEN-ITEMS.md §2)');
   copyFileSync(asset('assets.js'), join(out, 'assets.js'));
   // Mouse-cursor bundle (small; the page loads cursors.js alongside assets.js).
   for (const f of ['cursors.js', 'cursors.data'])
