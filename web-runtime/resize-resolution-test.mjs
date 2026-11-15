@@ -164,6 +164,12 @@ let menuOracleArmed = false;
 async function openPage(port) {
   const V0 = { width: 1280, height: 800 };
   const ctx = await browser.newContext({ viewport: V0, deviceScaleFactor: 1 });
+  // The page's GPU-backend banner (web/gl-backend.js) is page chrome over the canvas, and these
+  // oracles screenshot the PAGE: at the 600x400 step it covers the SOLO PLAY patch, so the gate read
+  // the banner's amber (rgb 65,50,26) as "menu missing" whenever Chrome ran on its OpenGL backend --
+  // every run since the banner moved to the top edge on 2026-09-03. Mark it dismissed, as its own
+  // Dismiss button does; the banner itself is gated by gl-backend-test.
+  await ctx.addInitScript(() => { try { localStorage.setItem('gx-gl-hint-dismissed', '1'); } catch (e) {} });
   const page = await ctx.newPage();
   // Wrap Module.printErr the moment the page assigns Module -- before the engine script runs. The
   // Emscripten glue re-assigns the SAME object (`var Module = typeof Module != 'undefined' ?
