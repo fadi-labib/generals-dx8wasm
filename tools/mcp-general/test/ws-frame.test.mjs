@@ -30,7 +30,8 @@ async function probe(path) {
   attachControlChannel(server, { path: '/control' });
   const closed = await new Promise((resolve) => {
     const s = connect(port, '127.0.0.1', () => {
-      s.write(`GET ${path} HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`);
+      // A real loopback Host: /control refuses any other (control-channel.mjs upgradeAllowed).
+      s.write(`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`);
     });
     let upgraded = false;
     s.on('data', (d) => { if (!upgraded && /101/.test(d.toString())) { upgraded = true; s.write(huge); } });
