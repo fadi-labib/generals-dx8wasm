@@ -28,6 +28,9 @@ target_compile_options(dx8wasm_platform PRIVATE ${SDL3})
 add_library(dx8wasm_backend STATIC
   ${DX8WASM_DIR}/runtime/d3d8webgl/d3d8.cpp ${DX8WASM_DIR}/runtime/d3d8webgl/device.cpp
   ${DX8WASM_DIR}/runtime/graphics-ff/ff_shader.cpp ${DX8WASM_DIR}/runtime/coverage/coverage.cpp
+  # device.cpp emits dx8wasm_tel_* gauges; without this the bring-up targets fail to link.
+  # Keep in step with the engine's list in engine/GeneralsX/cmake/dx8.cmake.
+  ${DX8WASM_DIR}/runtime/telemetry/telemetry.cpp
   ${DX8WASM_DIR}/runtime/runtime.cpp)
 target_include_directories(dx8wasm_backend PUBLIC
   ${DX8WASM_DIR}/runtime ${DX8WASM_DIR}/runtime/d3d8 ${DX8WASM_DIR}/runtime/include)
@@ -48,8 +51,9 @@ set_target_properties(bringup PROPERTIES SUFFIX ".js")
 
 # --- M2: ABI-interop proof (engine-side TU uses DXVK's d3d8.h) ----------------
 # DXVK native headers (the exact ones GeneralsX compiles against). Default to the
-# local reference copy; override with -DDXVK_NATIVE=.
-set(DXVK_NATIVE "${CMAKE_CURRENT_SOURCE_DIR}/../Generals-Mac-iOS-iPad/references/fadi-labib-dxvk/include/native"
+# engine submodule's own DXVK reference (engine/GeneralsX/references/fbraz3-dxvk), so the
+# proof builds from this checkout alone; override with -DDXVK_NATIVE=.
+set(DXVK_NATIVE "${CMAKE_CURRENT_SOURCE_DIR}/engine/GeneralsX/references/fbraz3-dxvk/include/native"
     CACHE PATH "DXVK native/directx headers")
 if(EXISTS "${DXVK_NATIVE}/directx/d3d8.h")
   add_executable(m2_interop bringup/m2_interop.cpp)
