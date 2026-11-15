@@ -326,7 +326,16 @@ the deploy, the watchdog report now settles it in one line.
 
 ---
 
-## MP. Multiplayer trust model — peers trusted by content, not identity ⚠️ (documented, not fixed)
+## MP. Multiplayer trust model — identity is a certificate fingerprint now ✅, hand-typed keys are trust-on-first-use ⚠️ (2026-11-15)
+
+**Fixed 2026-11-15:** each tab has one persistent WebRTC certificate and its fingerprint is the
+player's identity; peers refuse an SDP presenting any other, which DTLS then enforces. Frames are bound
+to their channel, a slot is reclaimed only by the certificate that held it (and replaced only once the
+new channel opens), the invite link pins the host's certificate so a forged welcome cannot take a
+joiner over, and introductions ride the verified host channel. Gate `web-runtime/mp-trust-test.mjs`.
+**Still open:** a room key typed by hand has no host fingerprint, so that join trusts the first host
+to answer. Details: [`SECURITY-MP.md`](SECURITY-MP.md). The original entry follows.
+
 
 A 2026-08-29 review found the WebRTC transport trusts connected peers by message content: the packet
 `srcIP` is spoofable (`netbridge.js`), any room-key holder can hijack any vip incl. the host's

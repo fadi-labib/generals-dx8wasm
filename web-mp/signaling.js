@@ -36,6 +36,74 @@ window.gxNetConfig = window.gxNetConfig || {
 const gxRndId = () =>
   Math.random().toString(36).slice(2, 7) + Math.random().toString(36).slice(2, 7);
 
+// ── Peer identity: a certificate fingerprint (docs/SECURITY-MP.md) ───────────────
+//
+// Signaling is plain MQTT that every room-key holder can read and write, and `_from` is a field
+// the sender fills in, so nothing said there proves who said it. A WebRTC connection does: the
+// browser completes DTLS only if the far end holds the private key for the certificate whose
+// fingerprint is in the SDP it applied. So each tab keeps ONE certificate for all its peer
+// connections, its SHA-256 fingerprint is the player's identity, and GxRtcPeer refuses a remote
+// description whose fingerprint is not the one expected. The certificate is persisted (IndexedDB,
+// keyed per tab via sessionStorage) so a reload keeps the identity and can reclaim its slot.
+
+// "AB:CD:…" (64 hex digits, upper case) from any spelling: colons or not, any case, an optional
+// "sha-256 " prefix. null for anything that is not a SHA-256 fingerprint.
+function gxNormalizeFp(s) {
+  if (typeof s !== 'string') return null;
+  const hex = s.replace(/^\s*sha-256\s+/i, '').replace(/[^0-9a-f]/gi, '').toUpperCase();
+  return hex.length === 64 ? hex.match(/../g).join(':') : null;
+}
+
+// Every a=fingerprint in an SDP, normalised; non-SHA-256 ones as 'other:<alg>' so they never match.
+function gxSdpFingerprints(sdp) {
+  const out = [], re = /^a=fingerprint:(\S+)\s+([0-9A-Fa-f:]+)/gm;
+  let m;
+  while ((m = re.exec(sdp || ''))) out.push(m[1].toLowerCase() === 'sha-256' ? gxNormalizeFp(m[2]) : 'other:' + m[1]);
+  return out;
+}
+
+function gxIdb(mode, fn) {
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.open('gx-mp', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('certs');
+    r.onerror = () => reject(r.error);
+    r.onsuccess = () => {
+      const db = r.result, tx = db.transaction('certs', mode), q = fn(tx.objectStore('certs'));
+      tx.oncomplete = () => { db.close(); resolve(q && q.result); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+  });
+}
+
+async function gxCertFingerprint(cert) {
+  try {
+    const f = cert.getFingerprints().find((x) => x.algorithm.toLowerCase() === 'sha-256');
+    if (f) return gxNormalizeFp(f.value);
+  } catch {}
+  // Fallback: read it back out of an offer made with the certificate.
+  const pc = new RTCPeerConnection({ certificates: [cert] });
+  try { pc.createDataChannel('fp'); const o = await pc.createOffer(); return gxSdpFingerprints(o.sdp)[0] || null; }
+  finally { pc.close(); }
+}
+
+let gxIdentityP = null;
+function gxMpIdentity() {
+  if (gxIdentityP) return gxIdentityP;
+  gxIdentityP = (async () => {
+    let id = null;
+    try { id = sessionStorage.getItem('gx-mp-cert'); } catch {}
+    if (!id) { id = gxRndId() + gxRndId(); try { sessionStorage.setItem('gx-mp-cert', id); } catch {} }
+    let cert = null;
+    try { cert = await gxIdb('readonly', (st) => st.get(id)); } catch {}
+    if (!cert || !(cert.expires > Date.now() + 86400000)) {
+      cert = await RTCPeerConnection.generateCertificate({ name: 'ECDSA', namedCurve: 'P-256' });
+      try { await gxIdb('readwrite', (st) => st.put(cert, id)); } catch {}   // in-memory if storage is blocked
+    }
+    return { cert, fp: await gxCertFingerprint(cert) };
+  })();
+  return gxIdentityP;
+}
+
 // Room key: 8 chars from an unambiguous alphabet, XXXX-XXXX.
 function gxGenRoomKey() {
   const c = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -324,6 +392,10 @@ class GxRtcPeer {
     this.onOpen = null;
     this.onClose = null;
     this.onMsg = null;  // (dataOrObj) - binary frames arrive as ArrayBuffer
+    this.cert = null;      // RTCCertificate to present (the tab's identity), set before start()
+    this.expectFp = null;  // fingerprint the far end must present, or null to accept any
+    this.remoteFp = null;  // fingerprint of the remote description actually applied
+    this.fpRejects = 0;    // remote descriptions refused for presenting another certificate
     this.onDead = null; // keepalive misses / ICE failed — candidate for reconnect
     this.onRtt = null;  // (ms) smoothed RTT updates
     // stats
@@ -335,7 +407,9 @@ class GxRtcPeer {
   }
 
   async start() {
-    this.pc = new RTCPeerConnection({ iceServers: window.gxNetConfig.iceServers });
+    const cfg = { iceServers: window.gxNetConfig.iceServers };
+    if (this.cert) cfg.certificates = [this.cert];
+    this.pc = new RTCPeerConnection(cfg);
     this.pc.onicecandidate = (e) => {
       if (e.candidate) this.sig.sendTo(this.rid, { t: 'ice', c: e.candidate });
     };
@@ -499,13 +573,28 @@ class GxRtcPeer {
   async signal(msg) {
     if (!this.pc) return;
     try {
-      if (msg.t === 'offer') {
+      if (msg.t === 'offer' || msg.t === 'answer') {
+        // The browser completes DTLS only with the holder of the key behind the SDP's fingerprint,
+        // so refusing a description with the wrong one is what makes this channel authentic.
+        const fps = gxSdpFingerprints(msg.sdp && msg.sdp.sdp);
+        const fp = fps.length && fps.every((f) => f === fps[0]) ? fps[0] : null;
+        if (this.expectFp && fp !== this.expectFp) {
+          this.fpRejects++;
+          console.warn('[rtc] refused ' + msg.t + ' from ' + this.rid + ': it presents another certificate');
+          return;
+        }
+        if (!fp) { this.fpRejects++; return; }   // no usable fingerprint: nothing to hold it to
         await this.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+        // Recorded only once the description applied, and then pinned: every later offer or answer
+        // on this connection (an ICE restart, a renegotiation, a forged one) must present the same
+        // certificate, so the identity the first applied description established cannot be swapped.
+        this.remoteFp = fp;
+        if (!this.expectFp) this.expectFp = fp;
+      }
+      if (msg.t === 'offer') {
         const a = await this.pc.createAnswer();
         await this.pc.setLocalDescription(a);
         this.sig.sendTo(this.rid, { t: 'answer', sdp: a });
-      } else if (msg.t === 'answer') {
-        await this.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
       } else if (msg.t === 'ice') {
         await this.pc.addIceCandidate(new RTCIceCandidate(msg.c));
       }
@@ -555,3 +644,5 @@ window.GxSignaling = GxSignaling;
 window.GxRtcPeer = GxRtcPeer;
 window.gxGenRoomKey = gxGenRoomKey;
 window.gxNormalizeRoomKey = gxNormalizeRoomKey;
+window.gxNormalizeFp = gxNormalizeFp;
+window.gxMpIdentity = gxMpIdentity;

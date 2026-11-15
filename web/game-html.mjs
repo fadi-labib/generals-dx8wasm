@@ -539,16 +539,29 @@ ${controlTag}${brokerTag}<script src="${mpPrefix}lobby.js"></script>
     gxLobby.onStatus=function(t){ stat.textContent=t; };
     // Turn the ⚔ MP button green + show the peer count once browsers are linked.
     gxLobby.onPeers=function(n){ stat.textContent='peers '+n; bar.classList.toggle('peers', n>0); };
-    // Stamp the room into the address bar so the current URL is a shareable invite link.
-    function shareable(k){ try{ history.replaceState(null,'',location.pathname+'?room='+k); }catch(e){} }
+    // Stamp the room into the address bar so the current URL is a shareable invite link. A host's
+    // link also carries its certificate fingerprint (hfp): a joiner who opens it accepts only that
+    // host, which is what stops anyone else holding the room key from posing as it
+    // (docs/SECURITY-MP.md). hfp is public, not a secret; it only has to arrive unaltered.
+    function shareable(k, fp){
+      var q='?room='+k+(fp?'&hfp='+String(fp).replace(/:/g,''):'');
+      try{ history.replaceState(null,'',location.pathname+q); }catch(e){}
+    }
+    function linkFp(k){
+      try{ var u=new URLSearchParams(location.search);
+           return gxNormalizeRoomKey(u.get('room')||'')===k ? u.get('hfp') : null; }catch(e){ return null; }
+    }
     document.getElementById('mphost').onclick=function(){
       var k=gxNormalizeRoomKey(key.value)||gxGenRoomKey(); key.value=k; shareable(k);
-      stat.textContent='hosting '+k+' — share this page URL'; gxLobby.host(k).catch(function(e){stat.textContent=''+e;});
+      stat.textContent='hosting '+k+'…';
+      gxLobby.host(k).then(function(){ shareable(k, gxLobby.myFp); stat.textContent='hosting '+k+' — share this page URL'; },
+                           function(e){ stat.textContent=''+e; });
     };
     document.getElementById('mpjoin').onclick=function(){
       var k=gxNormalizeRoomKey(key.value);
       if(!k){ stat.textContent='enter a XXXX-XXXX key'; return; }
-      shareable(k); stat.textContent='joining '+k+'…'; gxLobby.join(k).catch(function(e){stat.textContent=''+e;});
+      var hfp=linkFp(k);
+      shareable(k, hfp); stat.textContent='joining '+k+'…'; gxLobby.join(k, hfp).catch(function(e){stat.textContent=''+e;});
     };
     // Shareable invite: opening the game with ?room=XXXX-XXXX pre-fills the key and opens the
     // MP bar, so a shared link is one click ('Join') from entering the host's room.

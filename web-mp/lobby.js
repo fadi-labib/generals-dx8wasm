@@ -18,12 +18,28 @@
 // address; it just experiences a lag spike. The host reserves a dropped
 // joiner's vip for a grace period before declaring it gone for real.
 //
+// Identity (docs/SECURITY-MP.md). Signaling is readable and forgeable by every room-key holder, so
+// nothing there is trusted. Each tab has one persistent certificate (gxMpIdentity); its fingerprint
+// is the player's identity, and a GxRtcPeer refuses a remote description presenting any other
+// certificate than the one expected, which the browser then enforces in the DTLS handshake:
+//   - the invite link carries the host's fingerprint (?hfp=); a joiner commits to a host, its vip
+//     and the relay role only once a candidate host channel OPENS with that certificate, so a
+//     forged welcome can neither take the joiner over nor block the real one;
+//   - the host binds each vip to the certificate that opened it, and a rejoin reclaims a vip only
+//     from that certificate: the claim is checked, the new channel must open with it, and only
+//     then does it replace the old one;
+//   - introductions carry each peer's fingerprint and ride the host's verified DataChannel.
+// Without an hfp (a room key typed by hand) the first host channel to open wins: trust on first
+// use, said so in the status line, and pinned for later reconnects.
+//
 // Rendezvous handshake (over MQTT topics p2pt/{key}/...):
-//   joiner --broadcast--> {t:'join'}                 (host listens on /req)
-//   host   --unicast----> {t:'welcome', vip, hostId} (assigns a virtual IP)
-//   host   --unicast----> {t:'meet', peers:[{sig,vip}]} (mesh introductions)
+//   joiner --broadcast--> {t:'join', fp}             (host listens on /req)
+//   host   --unicast----> {t:'welcome', hostId}      (invites the joiner to dial; unverified)
 //   {t:'offer'|'answer'|'ice'} route to the matching GxRtcPeer by _from.
-//   joiner --broadcast--> {t:'rejoin', vip}          (reconnect with old vip)
+//   joiner --broadcast--> {t:'rejoin', vip, fp}      (reconnect with old vip)
+// Host -> joiner over the host's DataChannel, acked and resent (and only believed from there):
+//   {t:'assign', vip}                 (the joiner's virtual IP; commits the host)
+//   {t:'meet', peers:[{sig,vip,fp}]}  (mesh introductions)
 //
 // GeneralsX @build web-port netcode 09/07/2026
 
@@ -31,24 +47,51 @@
 
 const GX_REDIAL_AFTER_MS = 8000;    // ICE-restart window before full re-dial
 const GX_VIP_GRACE_MS = 60000;      // host keeps a dead joiner's vip this long
+// Control messages on the host channel. The game channel is unordered with a 150 ms packet
+// lifetime, so a lone control message can simply be lost: resend until acked.
+const GX_CTL_RESEND_MS = 500;
+const GX_CTL_GIVEUP_MS = 30000;
+// A join/rejoin is a single MQTT publish, and one sent before the host is listening (it is still
+// setting up, or the broker dropped it) is simply lost. Re-announce until a host is committed.
+const GX_ANNOUNCE_EVERY_MS = 3000;
+const GX_ANNOUNCE_FOR_MS = 60000;
+// Host: at most this many joiners still unproven (channel not yet open) at once. A join costs an
+// attacker one MQTT publish but the host a peer connection; the game itself takes 8 players, and a
+// genuine joiner re-announces, so a refused join is retried rather than lost.
+const GX_MAX_UNPROVEN = 8;
 
 class GxLobby {
   constructor() {
     this.sig = null;
     this.key = null;
     this.role = null;             // 'host' | 'join'
-    this.peersBySig = new Map();  // signaling id -> { peer, vip }
+    this.peersBySig = new Map();  // signaling id -> { peer, vip, fp, pending, acked, seen }
     this.pending = new Map();     // signaling id -> [buffered signal msgs]
     this.nextHostId = 2;          // host is .1; joiners start at .2
     this.reserved = new Map();    // vip -> {sigId, timer} (host: grace holds)
+    this.fps = new Map();         // host: vip -> fingerprint of the certificate that holds it
+    this._introduced = new Set(); // host: joiners already introduced to the mesh
+    this.identity = null;         // { cert, fp } (gxMpIdentity)
+    this.expectHostFp = null;     // joiner: the host certificate we will accept
+    this.hostFpFromLink = false;  // joiner: expectHostFp came from the invite link
+    this.hostSig = null;          // joiner: the committed host's signaling id
+    this._ctlSeq = 1;
+    this._announceTimer = null;
     this.onStatus = null;         // (text) UI callback
     this.onPeers = null;          // (count) UI callback
     this.onQuality = null;        // (list of {vip, rtt, drops}) UI callback
     this._qualTimer = null;
   }
 
+  get myFp() { return this.identity ? this.identity.fp : null; }
+
   _status(t) { console.log('[lobby]', t); if (this.onStatus) this.onStatus(t); }
-  _peersChanged() { if (this.onPeers) this.onPeers(this.peersBySig.size); }
+  _peersChanged() {
+    if (!this.onPeers) return;
+    let n = 0;
+    for (const e of this.peersBySig.values()) if (!e.pending) n++;
+    this.onPeers(n);
+  }
 
   // ── Public: host / join / leave ─────────────────────────────────────────────
 
@@ -57,6 +100,7 @@ class GxLobby {
     this.key = roomKey;
     gxNet.reset();
     gxNet.setSelf(gxVip(1), true, 0);
+    this.identity = await gxMpIdentity();
     this.sig = new GxSignaling();
     await this.sig.init(roomKey, (m) => this._onSignal(m));
     this._saveIdentity();
@@ -64,33 +108,62 @@ class GxLobby {
     this._status('Room ' + roomKey + ' created. Your IP 10.77.0.1. Waiting for players…');
   }
 
-  async join(roomKey) {
+  // hostFp: the host's certificate fingerprint from the invite link (?hfp=), or nothing.
+  async join(roomKey, hostFp) {
     this.role = 'join';
     this.key = roomKey;
+    this.hostSig = null;
+    this.expectHostFp = gxNormalizeFp(hostFp);
+    this.hostFpFromLink = !!this.expectHostFp;
     gxNet.reset();
+    this.identity = await gxMpIdentity();
     this.sig = new GxSignaling();
     await this.sig.init(roomKey, (m) => this._onSignal(m));
-    // Reconnect path: if this tab already had a vip in this room, ask for it
-    // back — the host holds it in grace and the game sees the same address.
     const saved = this._loadIdentity();
+    // A reload reconnects to the host this tab already verified (or trusted first).
+    if (!this.expectHostFp && saved && saved.key === roomKey && saved.hostFp)
+      this.expectHostFp = gxNormalizeFp(saved.hostFp);
+    // Reconnect path: if this tab already had a vip in this room, ask for it back. The host
+    // gives it only to the certificate that held it, which this tab still has.
     if (saved && saved.key === roomKey && saved.role === 'join' && saved.vip) {
-      this.sig.broadcast({ t: 'rejoin', vip: saved.vip });
+      this._announce({ t: 'rejoin', vip: saved.vip, fp: this.myFp });
       this._status('Reconnecting to room ' + roomKey + '…');
     } else {
-      this.sig.broadcast({ t: 'join' });
-      this._status('Connecting to room ' + roomKey + '…');
+      this._announce({ t: 'join', fp: this.myFp });
+      this._status('Connecting to room ' + roomKey + '…' + (this.expectHostFp ? ''
+        : ' (host unverified: open the host\'s invite link to verify it)'));
     }
     this._startQuality();
   }
 
+  // Joiner: broadcast a join/rejoin now and again every GX_ANNOUNCE_EVERY_MS until a host is
+  // committed. The host ignores repeats from a signaling id it is already connecting.
+  _announce(msg) {
+    if (this._announceTimer) clearInterval(this._announceTimer);
+    const t0 = Date.now();
+    const send = () => {
+      if (this.role !== 'join' || this.hostSig || !this.sig || Date.now() - t0 > GX_ANNOUNCE_FOR_MS) {
+        clearInterval(this._announceTimer); this._announceTimer = null; return;
+      }
+      try { this.sig.broadcast(Object.assign({}, msg)); } catch {}
+    };
+    this._announceTimer = setInterval(send, GX_ANNOUNCE_EVERY_MS);
+    send();
+  }
+
   leave() {
     this._stopQuality();
-    for (const { peer, vip } of this.peersBySig.values()) {
+    if (this._announceTimer) { clearInterval(this._announceTimer); this._announceTimer = null; }
+    for (const { peer, vip, pending } of this.peersBySig.values()) {
       try { peer.destroy(); } catch {}
-      gxNet.removePeer(vip);
+      if (!pending) gxNet.removePeer(vip);
     }
     for (const r of this.reserved.values()) clearTimeout(r.timer);
     this.reserved.clear();
+    this.fps.clear();
+    this._introduced.clear();
+    this.hostSig = null;
+    this.expectHostFp = null;
     this.peersBySig.clear();
     this.pending.clear();
     if (this.sig) { try { this.sig.destroy(); } catch {} this.sig = null; }
@@ -106,6 +179,7 @@ class GxLobby {
     try {
       sessionStorage.setItem('gx-mp-identity', JSON.stringify({
         key: this.key, role: this.role, vip: gxNet.myVip,
+        hostFp: this.role === 'join' ? this.expectHostFp : null,
       }));
     } catch {}
   }
@@ -120,10 +194,10 @@ class GxLobby {
     const from = m._from;
     if (!from) return;
     switch (m.t) {
-      case 'join':    if (this.role === 'host') this._onJoin(from, 0); break;
-      case 'rejoin':  if (this.role === 'host') this._onJoin(from, (m.vip >>> 0) || 0); break;
+      case 'join':    if (this.role === 'host') this._onJoin(from, 0, m.fp); break;
+      case 'rejoin':  if (this.role === 'host') this._onJoin(from, (m.vip >>> 0) || 0, m.fp); break;
       case 'welcome': if (this.role === 'join') this._onWelcome(m, from); break;
-      case 'meet':    if (this.role === 'join') this._onMeet(m); break;
+      // 'meet' over signaling is ignored on purpose: it arrives only on the host channel.
       case 'offer':
       case 'answer':
       case 'ice':     this._routeSignal(from, m); break;
@@ -131,70 +205,125 @@ class GxLobby {
   }
 
   // Host: a joiner announced itself → assign (or restore) a vip, welcome, dial.
-  _onJoin(joinerSig, wantVip) {
+  _onJoin(joinerSig, wantVip, fp) {
     if (this.peersBySig.has(joinerSig)) return;   // already connecting
+    let unproven = 0;
+    for (const e of this.peersBySig.values()) if (e.pending || !e.peer._open) unproven++;
+    if (unproven >= GX_MAX_UNPROVEN) return;      // the joiner re-announces; try again then
+    fp = gxNormalizeFp(fp);
 
-    let vip = 0;
-    if (wantVip && this.reserved.has(wantVip)) {
-      // Grace reservation: same player back after a drop — restore the vip.
-      const r = this.reserved.get(wantVip);
-      clearTimeout(r.timer);
-      this.reserved.delete(wantVip);
+    // A vip is reclaimed only by the certificate that holds it, and the host's never. Anything
+    // else joins as a new player rather than being refused, so a player who lost their tab's
+    // identity still gets in.
+    if (wantVip && !(wantVip !== gxVip(1) && fp && this.fps.get(wantVip) === fp)) {
+      this._status('Rejoin for ' + gxVipToString(wantVip) + ' from another certificate -- joining as a new player.');
+      wantVip = 0;
+    }
+
+    let vip, pending = null;
+    if (wantVip) {
       vip = wantVip;
-      this._status('Player ' + gxVipToString(vip) + ' reconnecting…');
-    } else if (wantVip) {
-      // Rejoin for a vip we still think is connected (e.g. the player reloaded
-      // the page before keepalive noticed): replace the stale channel.
-      for (const [sid, e] of this.peersBySig) {
-        if (e.vip === wantVip) { this._dropPeer(sid, e.vip); break; }
-      }
-      vip = wantVip;
+      // A claim is only a claim until the new channel OPENS with the certificate. Until then the
+      // slot stays exactly as it was: a live holder keeps its channel, and a grace hold keeps its
+      // timer. _makePeer's onOpen settles both once the claim is proved.
+      let replaceSig = null;
+      for (const [sid, e] of this.peersBySig) if (e.vip === vip && !e.pending) { replaceSig = sid; break; }
+      pending = { reclaim: true, replaceSig };
       this._status('Player ' + gxVipToString(vip) + ' reconnecting…');
     } else {
-      vip = gxVip(this.nextHostId++);
+      vip = this._allocVip();
+      if (!vip) { this._status('Room full -- join refused.'); return; }
       this._status('Player ' + gxVipToString(vip) + ' connecting…');
     }
 
-    this.sig.sendTo(joinerSig, { t: 'welcome', vip: vip, hostId: this.sig.myId });
-    const peer = this._makePeer(joinerSig, vip, true);
+    // The welcome carries no address: anything in signaling can be forged. The vip is assigned
+    // over the channel once it opens ({t:'assign'}).
+    this.sig.sendTo(joinerSig, { t: 'welcome', hostId: this.sig.myId });
+    const peer = this._makePeer(joinerSig, vip, true, fp, pending);
     peer.start();
+    // Mesh introductions wait for this channel to open (see _introduce), so the fingerprint they
+    // pass on has been proved by DTLS rather than merely claimed in signaling.
+  }
 
-    // Mesh introductions: tell the newcomer about every existing joiner, and
-    // each existing joiner about the newcomer. Lower vip initiates the dial.
+  // Host: the next free joiner vip, 0 if none. gxVip() keeps only 16 bits, so a plain counter wraps
+  // after 65534 joins and would hand out the host's own address; skip every vip that is the host's,
+  // routed, connecting, held in grace or bound to a certificate.
+  _allocVip() {
+    const used = new Set([gxVip(1)]);
+    for (const e of this.peersBySig.values()) used.add(e.vip >>> 0);
+    for (const v of this.reserved.keys()) used.add(v >>> 0);
+    for (const v of this.fps.keys()) used.add(v >>> 0);
+    for (const v of gxNet.peers.keys()) used.add(v >>> 0);
+    for (let i = 0; i < 65533; i++) {
+      const n = this.nextHostId;
+      this.nextHostId = n >= 65534 ? 2 : n + 1;
+      const v = gxVip(n);
+      if (!used.has(v)) return v;
+    }
+    return 0;
+  }
+
+  // Host: introduce a joiner whose channel has opened to every other open joiner, and back.
+  _introduce(sigId, vip) {
+    if (this._introduced.has(sigId)) return;
+    this._introduced.add(sigId);
+    const fp = this.fps.get(vip) || null;
     const others = [];
     for (const [sid, e] of this.peersBySig) {
-      if (sid === joinerSig || e.vip === vip) continue;
-      others.push({ sig: sid, vip: e.vip });
-      this.sig.sendTo(sid, { t: 'meet', peers: [{ sig: joinerSig, vip: vip }] });
+      if (sid === sigId || e.vip === vip || e.pending || !e.peer._open) continue;
+      others.push({ sig: sid, vip: e.vip, fp: this.fps.get(e.vip) || null });
+      this._sendCtl(sid, { t: 'meet', peers: [{ sig: sigId, vip: vip, fp: fp }] });
     }
-    if (others.length) this.sig.sendTo(joinerSig, { t: 'meet', peers: others });
+    if (others.length) this._sendCtl(sigId, { t: 'meet', peers: others });
   }
 
-  // Joiner: host assigned us a vip and told us its signaling id.
-  _onWelcome(m, hostSig) {
-    const vip = m.vip >>> 0;
-    const sigId = m.hostId || hostSig;
-    if (gxNet.myVip && gxNet.myVip !== vip) return;     // stray welcome
-    if (gxNet.myVip === vip && this.peersBySig.has(sigId)) return; // duplicate
-    // Fresh join OR host-reconnect (rejoin answered with our old vip).
-    gxNet.setSelf(vip, false, gxVip(1));
-    this._saveIdentity();
-    this._status('Connected. Your IP ' + gxVipToString(vip) + '. Establishing channel…');
-    const peer = this._makePeer(sigId, gxVip(1), false);
+  // Joiner: a welcome opens a CANDIDATE host channel only. Nothing is committed until one opens
+  // with the expected certificate (_commitHost), so a forged welcome can't take us over or block
+  // the real host's.
+  _onWelcome(m, from) {
+    if (m.hostId && m.hostId !== from) return;
+    if (this.hostSig || this.peersBySig.has(from)) return;   // committed already, or a duplicate
+    const peer = this._makePeer(from, gxVip(1), false, this.expectHostFp, { hostCandidate: true });
     peer.start();
-    this._flushPending(sigId);
+    this._flushPending(from);
   }
 
-  // Joiner: host introduced other joiners — dial direct channels (mesh).
+  // Joiner: a candidate host channel opened and sent {t:'assign', vip} over it. The vip is believed
+  // only because it arrived on a channel that proved the expected certificate (or, with no invite
+  // link, the first one to do so).
+  _commitHost(sigId, entry, vip) {
+    const fp = entry.peer.remoteFp;
+    for (const [sid, e] of [...this.peersBySig]) {
+      if (sid !== sigId && e.pending && e.pending.hostCandidate) {
+        try { e.peer.destroy(); } catch {}
+        this.peersBySig.delete(sid);
+      }
+    }
+    entry.pending = null;
+    entry.fp = fp;                                          // re-dials must reach this same host
+    this.hostSig = sigId;
+    if (!this.expectHostFp && fp) this.expectHostFp = fp;   // trust on first use, then pinned
+    gxNet.setSelf(vip, false, gxVip(1));
+    gxNet.addPeer(gxVip(1), entry.peer);
+    gxNet.meshEpoch++;
+    this._saveIdentity();
+    this._peersChanged();
+    this._status('Connected. Your IP ' + gxVipToString(vip) + '. ' +
+      (this.hostFpFromLink ? 'Host verified by the invite link.' : 'Host not verified (no invite link).'));
+  }
+
+  // Joiner: the host (over its verified channel) introduced other joiners — dial them directly.
   _onMeet(m) {
     if (!Array.isArray(m.peers)) return;
     for (const p of m.peers) {
-      if (!p || !p.sig || !p.vip) continue;
-      if (this.peersBySig.has(p.sig)) continue;
+      if (!p || !p.sig || !p.vip || p.sig === this.sig.myId) continue;
       const theirVip = p.vip >>> 0;
+      if (theirVip === gxVip(1) || theirVip === gxNet.myVip) continue;
+      if (this.peersBySig.has(p.sig)) continue;
+      // A rejoined player has a new signaling id for an old vip: the host's word replaces the old channel.
+      for (const [sid, e] of [...this.peersBySig]) if (e.vip === theirVip) this._dropPeer(sid, theirVip);
       // Deterministic initiator: lower vip dials, so both sides agree.
-      const initiator = gxNet.myVip < theirVip;
-      const peer = this._makePeer(p.sig, theirVip, initiator);
+      const peer = this._makePeer(p.sig, theirVip, gxNet.myVip < theirVip, gxNormalizeFp(p.fp));
       peer.start();
       this._flushPending(p.sig);
     }
@@ -202,13 +331,50 @@ class GxLobby {
 
   // ── Peer lifecycle: create, keepalive-death, reconnect ─────────────────────
 
-  _makePeer(sigId, vip, initiator) {
+  // expectFp: the certificate the far end must present (null: any). pending: null for a normal
+  // peer, {replaceSig} (host: replaces that peer's channel once this one opens), or
+  // {hostCandidate, vip} (joiner: a host to commit to once it opens). A pending peer is not in
+  // gxNet, so it can carry no game traffic and displace no one until it has proved its certificate.
+  _makePeer(sigId, vip, initiator, expectFp, pending) {
     const peer = new GxRtcPeer(this.sig, sigId, initiator,
       { ordered: false, maxPacketLifeTime: 150 }); // bounded-latency partial reliability
-    this.peersBySig.set(sigId, { peer, vip });
-    gxNet.addPeer(vip, peer);
+    peer.cert = this.identity ? this.identity.cert : null;
+    peer.expectFp = expectFp || null;
+    const entry = { peer, vip, fp: expectFp || null, pending: pending || null,
+                    acked: new Set(), seen: new Set() };
+    this.peersBySig.set(sigId, entry);
+    peer.onMsg = (m) => this._onPeerCtl(sigId, vip, m);   // JSON only; gxNet takes the binary
+    if (!entry.pending) gxNet.addPeer(vip, peer);
 
     peer.onOpen = () => {
+      if (this.peersBySig.get(sigId) !== entry) return;
+      // Pin what this channel proved, so a re-dial (_onPeerDead) demands the same certificate.
+      if (!entry.fp && peer.remoteFp) entry.fp = peer.remoteFp;
+      if (entry.pending && entry.pending.hostCandidate) {
+        return;                                     // commits on {t:'assign'} (_onPeerCtl)
+      }
+      if (entry.pending && entry.pending.reclaim) {
+        // Proved (the SDP check let only the claimed certificate through): take the slot over.
+        const rs = entry.pending.replaceSig;
+        const old = rs && this.peersBySig.get(rs);
+        if (old) {
+          try { old.peer.destroy(); } catch {}
+          this.peersBySig.delete(rs);
+          this._introduced.delete(rs);
+        }
+        if (gxNet.peers.get(vip) && gxNet.peers.get(vip) !== peer) gxNet.removePeer(vip);
+        entry.pending = null;
+        gxNet.addPeer(vip, peer);
+      }
+      if (this.role === 'host' && vip !== gxVip(1)) {
+        // The old channel may have died and gone into the grace hold while this one was opening;
+        // the slot is live again, so its timer must not later erase the binding below.
+        const r = this.reserved.get(vip);
+        if (r) { clearTimeout(r.timer); this.reserved.delete(vip); }
+        if (peer.remoteFp) this.fps.set(vip, peer.remoteFp);   // proved by DTLS
+        this._sendCtl(sigId, { t: 'assign', vip: vip });       // the address, over the verified channel
+        this._introduce(sigId, vip);
+      }
       gxNet.meshEpoch++;                            // force an instant LAN re-announce
       this._status('Channel to ' + gxVipToString(vip) + ' open.');
       this._peersChanged();
@@ -216,9 +382,7 @@ class GxLobby {
     peer.onDead = () => this._onPeerDead(sigId, vip, initiator);
     peer.onClose = () => {
       // Explicit close (peer left / we tore down) — no reconnect dance.
-      if (this.peersBySig.get(sigId) && this.peersBySig.get(sigId).peer === peer) {
-        this._dropPeer(sigId, vip);
-      }
+      if (this.peersBySig.get(sigId) === entry) this._dropPeer(sigId, vip);
     };
     return peer;
   }
@@ -227,6 +391,7 @@ class GxLobby {
   async _onPeerDead(sigId, vip, initiator) {
     const entry = this.peersBySig.get(sigId);
     if (!entry) return;
+    if (entry.pending) { this._dropPeer(sigId, vip); return; }   // never proved anything: just drop it
     this._status('Link to ' + gxVipToString(vip) + ' lost — recovering…');
 
     // Phase 1: ICE restart on the same connection (survives IP/network change).
@@ -246,16 +411,21 @@ class GxLobby {
       }
     }
 
-    // Phase 2: full re-dial via signaling with the same vip.
+    // Phase 2: full re-dial via signaling with the same vip and the same certificate this channel
+    // proved (entry.fp is pinned on open), so a re-dial can never reach anyone else.
+    let current = entry;
     if (!recovered && this.peersBySig.get(sigId) === entry) {
       try { entry.peer.destroy(); } catch {}
-      gxNet.removePeer(vip);
+      if (gxNet.peers.get(vip >>> 0) === entry.peer) gxNet.removePeer(vip);
       this.peersBySig.delete(sigId);
-      const fresh = this._makePeer(sigId, vip, initiator);
+      const fresh = this._makePeer(sigId, vip, initiator, entry.fp);
+      current = this.peersBySig.get(sigId);
       fresh.start();
       recovered = await this._waitOpen(fresh, GX_REDIAL_AFTER_MS);
     }
 
+    // Someone else settled this slot meanwhile (a proven reclaim replaced the channel): not ours to drop.
+    if (this.peersBySig.get(sigId) !== current) return;
     if (recovered) {
       gxNet.meshEpoch++;
       this._status('Link to ' + gxVipToString(vip) + ' restored.');
@@ -264,21 +434,20 @@ class GxLobby {
     }
 
     // Give up on the channel. Host: hold the vip in grace for a while — the
-    // player may come back with {t:'rejoin'} (their identity survives).
+    // player may come back with {t:'rejoin'} from the same certificate.
     if (this.role === 'host') {
       this._dropPeer(sigId, vip);
-      const timer = setTimeout(() => { this.reserved.delete(vip); }, GX_VIP_GRACE_MS);
+      const timer = setTimeout(() => { this.reserved.delete(vip); this.fps.delete(vip); }, GX_VIP_GRACE_MS);
       this.reserved.set(vip, { sigId, timer });
       this._status('Player ' + gxVipToString(vip) + ' disconnected (slot held ' +
         (GX_VIP_GRACE_MS / 1000) + 's).');
     } else if (vip === gxVip(1)) {
-      // Lost the HOST and could not recover: try the whole rendezvous again
-      // (rejoin with our saved vip) — the room may still be alive.
+      // Lost the HOST and could not recover: try the whole rendezvous again (rejoin with our
+      // saved vip) — the room may still be alive. Only the same host certificate is accepted.
       this._dropPeer(sigId, vip);
+      this.hostSig = null;
       this._status('Lost the host — retrying room connection…');
-      try {
-        this.sig.broadcast({ t: 'rejoin', vip: gxNet.myVip });
-      } catch {}
+      this._announce({ t: 'rejoin', vip: gxNet.myVip, fp: this.myFp });
     } else {
       this._dropPeer(sigId, vip);
     }
@@ -288,7 +457,10 @@ class GxLobby {
     const e = this.peersBySig.get(sigId);
     if (e) { try { e.peer.destroy(); } catch {} }
     this.peersBySig.delete(sigId);
-    gxNet.removePeer(vip);
+    this._introduced.delete(sigId);
+    // Remove the vip from gxNet only if this entry's peer is the one routed there: a pending peer
+    // never was, and a stale entry must not unseat whoever holds the vip now.
+    if (e && gxNet.peers.get(vip >>> 0) === e.peer) gxNet.removePeer(vip);
     gxNet.meshEpoch++;
     this._peersChanged();
   }
@@ -305,6 +477,50 @@ class GxLobby {
         resolve(true);
       };
     });
+  }
+
+  // ── Control over the host channel ───────────────────────────────────────────
+
+  // Host: send a control message to a joiner over its DataChannel, resending until acked. Waits
+  // out a channel that is not open yet; gives up after GX_CTL_GIVEUP_MS or if the entry is replaced.
+  _sendCtl(sigId, msg) {
+    const e = this.peersBySig.get(sigId);
+    if (!e) return;
+    const out = Object.assign({}, msg, { seq: this._ctlSeq++ });
+    const t0 = Date.now();
+    const tick = () => {
+      if (this.peersBySig.get(sigId) !== e || e.acked.has(out.seq)) return;
+      if (Date.now() - t0 > GX_CTL_GIVEUP_MS) return;
+      if (e.peer._open) e.peer.send(out);
+      setTimeout(tick, GX_CTL_RESEND_MS);
+    };
+    tick();
+  }
+
+  // A JSON message arrived on the channel bound to (sigId, vip).
+  _onPeerCtl(sigId, vip, m) {
+    if (!m || typeof m !== 'object' || m instanceof ArrayBuffer) return;
+    const e = this.peersBySig.get(sigId);
+    if (!e) return;
+    if (m.t === 'ack') { if (typeof m.seq === 'number') e.acked.add(m.seq); return; }
+    if (this.role !== 'join' || vip !== gxVip(1) || typeof m.seq !== 'number') return;
+    // A candidate host channel that has OPENED (so its certificate checked out) may assign our vip;
+    // that commits it as the host. Nothing else is believed from a candidate, and unacked
+    // messages are simply resent by the host until we have committed.
+    if (!this.hostSig && e.pending && e.pending.hostCandidate && e.peer._open && m.t === 'assign') {
+      const v = m.vip >>> 0;
+      if (!v || v === gxVip(1)) return;
+      e.peer.send({ t: 'ack', seq: m.seq });
+      e.seen.add(m.seq);
+      this._commitHost(sigId, e, v);
+      return;
+    }
+    // Everything else only from the committed host, over its own verified channel.
+    if (sigId !== this.hostSig) return;
+    e.peer.send({ t: 'ack', seq: m.seq });         // ack every copy; the first may have been lost
+    if (e.seen.has(m.seq)) return;
+    e.seen.add(m.seq);
+    if (m.t === 'meet') this._onMeet(m);
   }
 
   // ── Signal routing ──────────────────────────────────────────────────────────
@@ -333,7 +549,8 @@ class GxLobby {
     this._qualTimer = setInterval(() => {
       if (!this.onQuality) return;
       const list = [];
-      for (const { peer, vip } of this.peersBySig.values()) {
+      for (const { peer, vip, pending } of this.peersBySig.values()) {
+        if (pending) continue;
         list.push({
           vip: gxVipToString(vip),
           rtt: peer.rttMs >= 0 ? Math.round(peer.rttMs) : -1,
