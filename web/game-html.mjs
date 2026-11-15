@@ -199,6 +199,13 @@ export function gameHtml(opts = {}) {
   const stamp = build
     ? `<div class=gxrow>Build <code>${build.game || '?'}</code> · engine <code>${build.engine || '?'}</code> · dx8wasm <code>${build.sdk || '?'}</code> · ${build.date || ''}</div>`
     : '';
+  // BYO builds keep the player's own game files in browser storage; this is the in-game way back
+  // to the wizard's Manage screen (change what is installed, deep check, delete everything).
+  // It lives on the page rather than in the game's Options menu because that menu is a .wnd layout
+  // from the player's retail data, which this project cannot ship a modified copy of.
+  const manageRow = byoAssets
+    ? `<div class=gxrow><button id=gxmanage title="Change, check or delete the game files stored in this browser">Manage game data…</button></div>\n  `
+    : '';
   const aboutPanel = `<button id=gxaboutbtn title="About this build">i</button>
 <div id=gxabout hidden>
   <div class=gxrow><b>GeneralsX built for Web</b> — by Fadi Labib, <a href="https://fadilabib.com" target=_blank rel=noopener>fadilabib.com</a></div>
@@ -209,7 +216,7 @@ export function gameHtml(opts = {}) {
     <a href="https://github.com/fadi-labib/dx8wasm" target=_blank rel=noopener>dx8wasm</a> (DirectX 8 on WebGL2).</div>
   <div class=gxrow>Not affiliated with or endorsed by Electronic Arts. "Command &amp; Conquer" is an EA trademark. No game assets are distributed: you bring your own copy of the game.</div>
   ${stamp}
-  <div class=gxrow><button id=gxaboutclose>Close</button></div>
+  ${manageRow}<div class=gxrow><button id=gxaboutclose>Close</button></div>
 </div>`;
   return `<!doctype html><meta charset=utf-8><title>GeneralsX - Zero Hour in the browser</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -533,6 +540,16 @@ ${controlTag}${brokerTag}<script src="${mpPrefix}lobby.js"></script>
     ab.addEventListener('pointerdown', function(e){ e.stopPropagation(); });
     document.addEventListener('pointerdown', function(e){ if (!ab.hidden && !ab.contains(e.target) && e.target !== btn) ab.hidden = true; }, true);
     window.addEventListener('keydown', function(e){ if (e.key === 'Escape' && !ab.hidden) ab.hidden = true; }, true);
+    // BYO only. The engine is already running on the old files, so a change that touched them
+    // (installed / deleted) reloads to boot from what is stored now; closed / cancelled leave the game alone.
+    var mg = document.getElementById('gxmanage');
+    if (mg) mg.onclick = function(){
+      ab.hidden = true;
+      if (!window.GXByo || !window.GXByo.openManage) { console.error('[byo] Manage: GXByo not loaded'); return; }
+      window.GXByo.openManage().then(function(r){
+        if (r && (r.action === 'installed' || r.action === 'deleted')) location.reload();
+      }, function(e){ console.error('[byo] Manage failed: ' + (e && e.message)); });
+    };
   })();
   function ready(){
     if(!window.gxLobby||!window.gxGenRoomKey){ return setTimeout(ready,150); }

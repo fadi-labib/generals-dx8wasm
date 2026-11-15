@@ -1162,7 +1162,13 @@ expires the moment the videos play.
   routes (folder, `.gxpkg`, adopted legacy install, no-wizard fallback) are covered end to end in
   `byo-boot-test.mjs`, asserting both that the engine actually reached `main()` and mounted the
   file, and that no reload occurred (a page-scoped marker that a reload would destroy).
-- ❌ **The Manage screen has no in-game entry point.** `GXByo.openManage()` is implemented,
+- ✅ **The Manage screen now has an in-game entry point** (2026-11-15): in BYO builds the page's
+  About panel (the `i` button) carries **Manage game data…**, which calls `GXByo.openManage()` and
+  reloads the page only when the stored files changed (`installed` / `deleted`), because the running
+  engine is still on the old ones. It lives on the page rather than in the game's Options menu
+  because that menu is a `.wnd` layout from the player's retail data, which this project cannot ship
+  a modified copy of. Gate: `web-runtime/about-panel-test.mjs`. The original entry follows.
+- ~~❌ **The Manage screen has no in-game entry point.**~~ `GXByo.openManage()` is implemented,
   tested (`web-runtime/byo-manage-test.mjs`) and shipped in the BYO dist — change what is
   installed, run the opt-in deep contents check, delete everything — but **nothing calls it**.
   Reaching it today means typing `GXByo.openManage()` in the console. The missing half is an
