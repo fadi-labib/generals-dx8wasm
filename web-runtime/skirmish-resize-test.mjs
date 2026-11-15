@@ -77,6 +77,12 @@ const browser = await chromium.launch({ headless: true, executablePath: chromePa
                    : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const VW = Number(process.env.VW || 1280), VH = Number(process.env.VH || 800);   // VW/VH: boot viewport (e.g. 2560x1080 for a 21:9 window, which boots clamped + letterboxed)
 const ctx = await browser.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: 1 });
+// The page's GPU-backend banner (web/gl-backend.js) is page chrome over the canvas, and these
+// oracles screenshot the PAGE: at the 600x400 step it covers the SOLO PLAY patch, so the gate read
+// the banner's amber (rgb 65,50,26) as "menu missing" whenever Chrome ran on its OpenGL backend --
+// every run since the banner moved to the top edge on 2026-09-03. Mark it dismissed, as its own
+// Dismiss button does; the banner itself is gated by gl-backend-test.
+await ctx.addInitScript(() => { try { localStorage.setItem('gx-gl-hint-dismissed', '1'); } catch (e) {} });
 const page = await ctx.newPage();
 await page.addInitScript(() => {   // engine stderr -> console, for the Shell::doPush oracle (see resize-resolution-test.mjs)
   let mod;
