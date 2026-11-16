@@ -50,12 +50,16 @@ target_link_options(bringup PRIVATE ${WEBGL_LINK} ${SDL3})
 set_target_properties(bringup PROPERTIES SUFFIX ".js")
 
 # --- M2: ABI-interop proof (engine-side TU uses DXVK's d3d8.h) ----------------
-# DXVK native headers (the exact ones GeneralsX compiles against). Default to the
-# engine submodule's own DXVK reference (engine/GeneralsX/references/fbraz3-dxvk), so the
-# proof builds from this checkout alone; override with -DDXVK_NATIVE=.
-set(DXVK_NATIVE "${CMAKE_CURRENT_SOURCE_DIR}/engine/GeneralsX/references/fbraz3-dxvk/include/native"
-    CACHE PATH "DXVK native/directx headers")
-if(EXISTS "${DXVK_NATIVE}/directx/d3d8.h")
+# DXVK's d3d8.h, the exact header GeneralsX compiles against: the engine build fetches it (the
+# DXVK 2.6 native tarball, include/dxvk/d3d8.h), so build the engine first, or point -DDXVK_NATIVE=
+# at another copy. (The engine's references/fbraz3-dxvk submodule that this used to default to was
+# removed upstream in the 2026-11 merge.) Both layouts are accepted: d3d8.h at the root or in directx/.
+set(_dxvk_default "${CMAKE_CURRENT_SOURCE_DIR}/build/wasm-engine/_deps/dxvk-src/include/dxvk")
+if(NOT EXISTS "${_dxvk_default}/d3d8.h" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/build/wasm-engine-release/_deps/dxvk-src/include/dxvk/d3d8.h")
+  set(_dxvk_default "${CMAKE_CURRENT_SOURCE_DIR}/build/wasm-engine-release/_deps/dxvk-src/include/dxvk")
+endif()
+set(DXVK_NATIVE "${_dxvk_default}" CACHE PATH "DXVK d3d8.h directory")
+if(EXISTS "${DXVK_NATIVE}/d3d8.h" OR EXISTS "${DXVK_NATIVE}/directx/d3d8.h")
   add_executable(m2_interop bringup/m2_interop.cpp)
   target_include_directories(m2_interop PRIVATE ${DXVK_NATIVE} ${DXVK_NATIVE}/windows ${DXVK_NATIVE}/directx)
   target_link_libraries(m2_interop PRIVATE dx8wasm_backend)   # provides Direct3DCreate8 (dx8wasm impl)

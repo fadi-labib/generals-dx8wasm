@@ -6,7 +6,7 @@
 // dx8wasm's own clean-room d3d8.h. If the read-back pixel is correct, the two
 // headers' vtables interop slot-for-slot — i.e. dx8wasm can be Generals' D3D8
 // backend with no header sharing beyond the standard COM ABI.
-#include <d3d8.h>                 // DXVK native/directx — the engine's header
+#include <d3d8.h>                 // DXVK's d3d8.h — the engine's header
 #include <emscripten.h>
 #include <GLES3/gl3.h>
 #include <cstring>
@@ -32,6 +32,19 @@ int main() {
   IDirect3DDevice8* dev = nullptr;
   HRESULT hr = d3d->CreateDevice(0, D3DDEVTYPE_HAL, nullptr, D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp, &dev);
   if (FAILED(hr) || !dev) { report_error("CreateDevice failed"); return 1; }
+
+  // The pixel-shader slots, called through DXVK's vtable. dx8wasm once declared these three out of
+  // D3D8 order, so CreatePixelShader landed on SetPixelShader (a different wasm type: "function
+  // signature mismatch") and GetPixelShader on CreatePixelShader. dx8wasm has no D3D8 pixel shaders,
+  // so the honest answers are INVALIDCALL with a zeroed handle, and a 0 handle back from Get.
+  {
+    static const DWORD psFunction[] = { 0xFFFF0101u /* ps_1_1 */, 0x0000FFFFu /* end */ };
+    DWORD ps = 0xDEADu;
+    if (dev->CreatePixelShader(psFunction, &ps) != D3DERR_INVALIDCALL || ps != 0) { report_error("CreatePixelShader slot"); return 1; }
+    if (dev->SetPixelShader(0) != D3D_OK) { report_error("SetPixelShader slot"); return 1; }
+    DWORD cur = 0xBEEFu;
+    if (dev->GetPixelShader(&cur) != D3D_OK || cur != 0) { report_error("GetPixelShader slot"); return 1; }
+  }
 
   // Drive real methods across the vtable through DXVK's interface type.
   dev->BeginScene();

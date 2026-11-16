@@ -189,6 +189,13 @@ BUILD_TYPE=Release scripts/build-engine.sh z_generals
 grep -q gxTelemetry build/wasm-engine-release/GeneralsMD/*.js || {
   echo "  FAIL: telemetry seam missing from the shipped artifact"; exit 1; }
 
+echo "== D3D8 ABI interop (DXVK header <-> dx8wasm backend) =="
+# The one check that compiles a caller against DXVK's d3d8.h -- the header the engine uses -- and
+# links dx8wasm's backend. It covers the pixel-shader slots that dx8wasm once declared out of order
+# (CreatePixelShader trapped the merged engine at boot). Uses the DXVK headers the engine build above
+# fetched; it was ungated until 2026-11, and its default header path had silently gone stale.
+node scripts/m2-check.mjs
+
 echo "== capture gates (real GPU) =="
 export CAPGPU=1 GX_BUILD_DIR=build/wasm-engine-release
 
