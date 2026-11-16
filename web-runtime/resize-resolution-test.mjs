@@ -15,7 +15,7 @@
 //
 // Oracles, none of which can pass vacuously:
 //   * canvas.width/height after each viewport change -- the mechanism ran and clamped correctly
-//     (4:3..16:9 band, >= 1024x768). Wrong band arithmetic or a dead listener fails here.
+//     (4:3..16:9 band, >= the engine floor in GameDefines.h). Wrong band arithmetic or a dead listener fails here.
 //   * engine stderr "Shell::doPush() called with layoutFile='Menus/MainMenu.wnd'" (Shell.cpp's
 //     unconditional DEBUG fprintf, present in Release; the page's printErr filter drops it, so
 //     Module.printErr is wrapped) -- counts shell rebuilds. Exactly ONE per settled gesture at the
@@ -40,7 +40,7 @@
 // /usr/bin/google-chrome when present (a skirmish on SwiftShader is too slow to be a fair test).
 // Usage: node web-runtime/resize-resolution-test.mjs        (shots in $OUT, default /tmp/resize-resolution)
 import { spawn } from 'node:child_process';
-import { mkdirSync, existsSync } from 'node:fs';
+import { mkdirSync, existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -230,6 +230,7 @@ const A = await openPage(PORT);
   await sleep(10000);   // shell map + menu settle; the boot's own MainMenu push lands here
 }
 console.log(`  boot: ${A.mainMenuPushes()} MainMenu push(es) during boot (expected 1)`);
+await revealMenu(A.page);
 await A.page.screenshot({ path: join(OUT, 'A0-menu-boot.png') });
 {
   const r = await waitMenuVisible(A);
@@ -237,6 +238,16 @@ await A.page.screenshot({ path: join(OUT, 'A0-menu-boot.png') });
   check(r.ok !== false, 'A0 menu-visibility oracle calibrates on the boot screenshot (SOLO PLAY interior is flat dark)', r.why);
   if (r.ok === null) console.log(`  note: menu-visibility oracle inconclusive -- ${r.why}`);
   else console.log(`  menu oracle: ${r.why}`);
+}
+// The main menu boots hidden and reveals on the first pointer movement of more than 20 px
+// (MainMenu.cpp, as in the original game). Before the 2026-11 upstream merge it was already showing at
+// boot here; afterwards it waits for that movement, so the boot-time checks supply it, the way a
+// player's first mouse move does. Sweeps the left side of the canvas, away from the menu panel.
+async function revealMenu(page) {
+  const b = await page.evaluate(() => { const r = document.getElementById('canvas').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+  await page.mouse.move(b.x + b.w * 0.15, b.y + b.h * 0.5);
+  await page.mouse.move(b.x + b.w * 0.30, b.y + b.h * 0.6, { steps: 6 });
+  await sleep(3000);   // the reveal transition
 }
 const checkMenu = async (st, label) => {
   const r = await waitMenuVisible(st);
@@ -271,16 +282,21 @@ const checkMenu = async (st, label) => {
   await checkMenu(A, 'A2');
 }
 
-// A3: ultrawide clamps to the 16:9 ceiling (h*16/9); tiny clamps up to the engine's floor, which in
-// this fork is DEFAULT_DISPLAY_WIDTH x DEFAULT_DISPLAY_HEIGHT = 1024x768 (Core GameDefines.h), not
-// the original game's 800x600
+// A3: ultrawide clamps to the 16:9 ceiling (h*16/9); tiny clamps up to the engine's floor,
+// DEFAULT_DISPLAY_WIDTH x DEFAULT_DISPLAY_HEIGHT in Core GameDefines.h. Read from the header, not
+// hardcoded: the fork carried 1024x768 until the 2026-11 upstream merge restored the original
+// game's 800x600, and a hardcoded copy turned that into a false failure.
+const gameDefines = readFileSync(join(repo, 'engine', 'GeneralsX', 'Core', 'GameEngine', 'Include', 'Common', 'GameDefines.h'), 'utf8');
+const FLOOR_W = Number((gameDefines.match(/#define\s+DEFAULT_DISPLAY_WIDTH\s+(\d+)/) || [])[1]);
+const FLOOR_H = Number((gameDefines.match(/#define\s+DEFAULT_DISPLAY_HEIGHT\s+(\d+)/) || [])[1]);
+if (!(FLOOR_W > 0 && FLOOR_H > 0)) { console.error('could not read DEFAULT_DISPLAY_WIDTH/HEIGHT from GameDefines.h'); process.exit(2); }
 {
   await A.page.setViewportSize({ width: 2560, height: 1080 });
   const g = await A.waitBacking(1920, 1080);
   check(g.bw === 1920 && g.bh === 1080, 'A3 ultrawide 2560x1080 -> 1920x1080 (16:9 ceiling, never stretched)', `backing ${g.bw}x${g.bh}`);
   await A.page.setViewportSize({ width: 600, height: 400 });
-  const t = await A.waitBacking(1024, 768);
-  check(t.bw === 1024 && t.bh === 768, 'A3 tiny 600x400 -> 1024x768 (engine floor; CSS scales the canvas down)', `backing ${t.bw}x${t.bh}`);
+  const t = await A.waitBacking(FLOOR_W, FLOOR_H);
+  check(t.bw === FLOOR_W && t.bh === FLOOR_H, `A3 tiny 600x400 -> ${FLOOR_W}x${FLOOR_H} (engine floor; CSS scales the canvas down)`, `backing ${t.bw}x${t.bh}`);
   await checkMenu(A, 'A3');
 }
 
@@ -383,6 +399,7 @@ console.log(`\nA6. ultrawide boot on :${PORT}`);
     // viewport (black behind the menu, HUD misplaced) -- the 2026-08-28 21:9 report. Two oracles
     // that cannot pass on that failure: the SOLO PLAY fill (menu drawn at the right place) and the
     // 3D shell map actually showing through the left half of the canvas (not black).
+    await revealMenu(page6);
     const st6 = { page: page6, geom: () => page6.evaluate(() => { const cv = document.getElementById('canvas'); return { bw: cv.width, bh: cv.height }; }) };
     const r = await waitMenuVisible(st6);
     if (menuOracleArmed) check(r.ok === true, 'A6 the main menu is visible at its clamped position', r.why);

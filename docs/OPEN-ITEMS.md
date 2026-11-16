@@ -579,26 +579,39 @@ required: with DWARF present, emsdk 6.0.2's `wasm-opt --safe-heap` aborts on an 
 `wasm-debug.cpp`; names are kept, so stacks still read as C++ functions. Capture with
 `web-runtime/_capcrash.mjs`, but note it truncates console lines to 300 chars, which cuts stacks.
 
-## UP. Engine is 360 commits behind upstream (fbraz3/GeneralsX main) ⏸️ (measured 2026-09-24, deferred)
+## UP. Engine merged with upstream (fbraz3/GeneralsX main, 711 commits) — **DONE 2026-11-16** ✅
 
-`wasm-build` forked from upstream on 2026-07-11. Since then upstream took 360 commits (323 non-merge):
-weekly syncs of TheSuperHackers/GeneralsGameCode (146 fixes — save/load versioning, replay, a LAN
-room hang, INI errors, crater determinism; 57 `unify`/refactor moves of shared files into `Core/`;
-14 perf — particle batching, pathfinder, ScriptEngine) plus fbraz3's own NGMP, Steam menu, MSVC
-build and release pipeline. A trial merge (throwaway worktree, discarded): **14 files conflict, 21
-hunks** — `dx8renderer.cpp` (4), `GameEngine.cpp`, `MainMenu.cpp`, `render2dsentence.cpp`,
-`GameWindowManager.cpp` (2 each), single hunks in `udp.cpp`, `LANAPI.cpp` (WebUDP seam),
-`GlobalData.h`, `GameClient.cpp`, `Recorder.cpp`, `GameState.cpp`, `StdBIGFileSystem.cpp`,
-`W3DMainMenu.cpp`, `bittype.h`. The `Direct3DCreate8` swap in `dx8wrapper.cpp` merges clean. The
-auto-merged remainder is 1,898 files (+63k/−73k) from the `unify` moves and the Miles/Bink
-runtime-loader refactor, so the real cost is the rebuild and re-verification, not the hunks.
+Merged on engine branch `merge/upstream-2026-11`: 20 files / 32 hunks conflicted, each resolved keeping
+upstream's change and our `__EMSCRIPTEN__` behaviour (the merge commit lists them). What the merge
+then needed, each found by building or by the smoke and GPU gates rather than by reading:
+- **NGMP (GeneralsOnline) is off on the web**: it needs libcurl and native sockets. Its headers are
+  included by always-built online menus, so they compile without curl, and `NGMP_Disabled.cpp`
+  supplies loud-aborting link stubs for the unreachable online menus.
+- **GameMath's FP-exception flags** are defined as 0 on Emscripten (wasm has none; only raised/tested).
+- **glibc's `__forced_unwind` catch** is desktop-Linux only.
+- **Archive precedence**: upstream folded `StdBIGFileSystem` into `BIGFileSystem`; our ZH-over-base
+  two-pass load is ported as a web-only early pass (the ZH shell map and logo render).
+- **dx8wasm ABI bug exposed**: upstream's new post-processing is the first caller of
+  `CreatePixelShader`, which trapped ("function signature mismatch") because dx8wasm declared the
+  pixel-shader trio in the wrong vtable order. Fixed in dx8wasm (`scripts/abi-order.mjs` gate).
+  Post-processing now declines when its copy shader could not be created instead of drawing black.
+- **Intro refactor (#2267) and `-file`**: the Intro read its flags before `-file` turned the movies
+  off (stuck forever behind the never-ending web logo movie); it now reads them when it advances.
+  A `-file` launch must not show the shell when the intro ends, and must clear `m_breakTheMovie`
+  that `MainMenu` normally clears — otherwise the match runs behind a black screen.
+- **lifecycle-test** starves at 100x now: the cheaper merged frame no longer dropped below 75% at 50x.
 
-**Plan, when picked up:** merge on a new engine branch (keep `wasm-build` as the v0.1.0 release
-point); resolve the 21 hunks; full Emscripten rebuild; `ci.sh`, `CI_HEAVY=1`, the MP lobby tests
-and the LLM-general wire tests; only then fast-forward `wasm-build`. Budget a session. Cherry-picking
-only the fixes is not cheaper: most sit on top of the `unify` moves.
+- **The engine's minimum resolution** is the original 800x600 again (`DEFAULT_DISPLAY_WIDTH/HEIGHT`;
+  the fork had 1024x768). `resize-resolution-test` reads it from `GameDefines.h` now.
 
----
+Behaviour change to watch ⚠️: the main menu now stays hidden until the first pointer movement of
+more than 20 px, as in the original game; before the merge it was already showing at boot. Cause not
+identified (upstream rewrote SDL3Mouse's coordinate scaling; clicks map correctly, every click gate
+passes). Players move the mouse at once and touch devices get the wake nudge, so the boot checks in
+`resize-resolution-test` now supply that movement.
+
+Still worth knowing: upstream removed the `references/fbraz3-dxvk` submodule, which the bring-up
+`m2_interop` proof defaulted to.
 
 ## CMP. A parallel browser port exists upstream: `feat/wasm-browser-prototype` ⚠️ (compared 2026-09-24)
 
