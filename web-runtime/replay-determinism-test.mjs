@@ -532,6 +532,22 @@ async function runPlayback() {
     })();
   })();`;
 
+  // Downscale + luma stddev of the game canvas (same technique as options-roundtrip-test.mjs).
+  const SAMPLE_EXPR = `(() => { try {
+          const c = document.querySelector('canvas');
+          if (!c || !c.width || !c.height) return 'ERR:no usable canvas';
+          const g = document.createElement('canvas'); g.width = 160; g.height = 100;
+          const ctx = g.getContext('2d');
+          ctx.drawImage(c, 0, 0, c.width, c.height, 0, 0, 160, 100);
+          const d = ctx.getImageData(0, 0, 160, 100).data;
+          let n = 0, s = 0, s2 = 0;
+          for (let i = 0; i < d.length; i += 4) {
+            const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+            n++; s += y; s2 += y * y;
+          }
+          return 'OK:' + Math.sqrt(Math.max(0, s2 / n - (s / n) ** 2)).toFixed(2);
+        } catch (e) { return 'ERR:' + e.message; } })()`;
+  const SAMPLE_EVERY_MS = Number(process.env.SAMPLE_EVERY_MS || 10000);
   let playbackLogs = [];
   let finalPng = null;
   let canvasStdDev = null;
@@ -540,7 +556,31 @@ async function runPlayback() {
     await withDeadline(withSession('about:blank', async ({ send, sessionId, logs, screenshot }) => {
       await send('Page.addScriptToEvaluateOnNewDocument', { source: injectSource }, sessionId);
       await send('Page.navigate', { url: playSrv.url }, sessionId);
-      await sleep(PLAYBACK_WAIT_MS);
+      // Sample the canvas THROUGHOUT the wait and keep the busiest frame, not one sample at the
+      // end: a fast playback finishes well inside PLAYBACK_WAIT_MS and the shell moves on to the
+      // post-game score screen, which is mostly black (measured stddev 4.84, 1 run in 3 failing
+      // with a perfectly good replay). The question this signal answers is "was anything drawn
+      // during playback", so the maximum over the run is the right reduction.
+      const samples = [];
+      const sampleNow = async () => {
+        const r = await send('Runtime.evaluate', { expression: SAMPLE_EXPR, returnByValue: true }, sessionId);
+        const v = r?.result?.value ?? 'ERR:no result';
+        samples.push(v);
+        if (v.startsWith('OK:')) {
+          const x = Number(v.slice(3));
+          if (canvasStdDev === null || x > canvasStdDev) {
+            canvasStdDev = x;
+            try { finalPng = await screenshot(); } catch {}
+          }
+        } else canvasSampleErr = v;
+      };
+      const waitEnd = Date.now() + PLAYBACK_WAIT_MS;
+      while (Date.now() < waitEnd) {
+        await sleep(Math.min(SAMPLE_EVERY_MS, Math.max(0, waitEnd - Date.now())));
+        await sampleNow();
+      }
+      console.error(`replay-determinism-test.mjs: [playback] luma stddev samples: ${samples.join(' ')}`);
+      if (canvasStdDev !== null) canvasSampleErr = null;
       playbackLogs = logs.slice();
       // frame.logic/frame.client tick from pure frame-pacing (GameEngine.cpp:canUpdateGameLogic()
       // -> canUpdateRegularGameLogic()) regardless of whether any game or replay is actually in
@@ -559,27 +599,6 @@ async function runPlayback() {
       // static but non-uniform error dialog would also pass it), and is documented as such
       // below, but a "replay.crc_compared >= 2" pass AND a near-uniform canvas would itself be
       // worth investigating (mismatched signals), so both are kept rather than dropping this one.
-      const sample = await send('Runtime.evaluate', {
-        expression: `(() => { try {
-          const c = document.querySelector('canvas');
-          if (!c || !c.width || !c.height) return 'ERR:no usable canvas';
-          const g = document.createElement('canvas'); g.width = 160; g.height = 100;
-          const ctx = g.getContext('2d');
-          ctx.drawImage(c, 0, 0, c.width, c.height, 0, 0, 160, 100);
-          const d = ctx.getImageData(0, 0, 160, 100).data;
-          let n = 0, s = 0, s2 = 0;
-          for (let i = 0; i < d.length; i += 4) {
-            const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-            n++; s += y; s2 += y * y;
-          }
-          return 'OK:' + Math.sqrt(Math.max(0, s2 / n - (s / n) ** 2)).toFixed(2);
-        } catch (e) { return 'ERR:' + e.message; } })()`,
-        returnByValue: true,
-      }, sessionId);
-      const sv = sample?.result?.value ?? 'ERR:no result';
-      if (sv.startsWith('OK:')) canvasStdDev = Number(sv.slice(3));
-      else canvasSampleErr = sv;
-      try { finalPng = await screenshot(); } catch {}
     }, { gpu: !!process.env.CAPGPU, windowSize: [1280, 800] }), PLAYBACK_WAIT_MS + 60000, '[playback] withSession');
   } finally {
     await stopServer(playSrv);
@@ -628,7 +647,7 @@ async function runPlayback() {
   // primary evidence.
   assert.ok(canvasStdDev !== null && canvasStdDev > 5,
     `[playback] canvas luma stddev=${canvasStdDev} (sample: ${canvasSampleErr ?? 'ok'}) -- the ` +
-    `rendered frame is near-uniform. See /tmp/replay-determinism-playback.png. This is a weak ` +
+    `rendered frame stayed near-uniform for the whole playback (busiest sample saved to /tmp/replay-determinism-playback.png). This is a weak ` +
     `signal, not proof of playback -- see the report.`);
 
   const playLines = gxotelLines(playbackLogs);
