@@ -85,7 +85,7 @@ echo "== harness dependencies =="
 # is explicit about that half, so this only guards the package half.
 if [ ! -d web-runtime/node_modules/playwright ]; then
   echo "  FAIL: harness dependencies not installed. Run:"
-  echo "    (cd web-runtime && npm ci && npx playwright install chromium)"
+  echo "    (cd web-runtime && npm ci && npx playwright install chromium firefox)"
   exit 1
 fi
 echo "  ok"
@@ -313,6 +313,10 @@ N=2 node web-runtime/mp-lobby-n.mjs
 # the proxied path. Self-contained (starts its own server on the shrunk bundle). It canNOT test a
 # genuinely hidden tab -- headless Chrome will not hide one; that half is MANUAL-TESTS.md T4.
 node web-runtime/lifecycle-test.mjs
+# Firefox: every other gate drives Chromium, so a Gecko-only regression would ship unseen. Boots
+# the Release tree into a skirmish in Playwright Firefox and asserts COI/WebGL2/OffscreenCanvas,
+# 30 Hz logic and a drawn frame. Needs `npx playwright install firefox` (see the prereq hint above).
+node web-runtime/firefox-smoke-test.mjs
 # Needs the built engine above: it drives a replay and asserts on the telemetry stream,
 # including tel.dropped. Without it in this list the drop-count gate -- the thing that lets a
 # "zero records of X" claim be honest -- was only ever run by hand.

@@ -120,6 +120,59 @@ function gxNormalizeRoomKey(s) {
   return clean.slice(0, 4) + '-' + clean.slice(4);
 }
 
+// ── Host code: a short, human-checkable form of the host's certificate fingerprint ──
+//
+// The invite link carries the full fingerprint; a code is what people can read aloud or paste in
+// chat. 10 characters of the room-key alphabet = the fingerprint's first 50 bits, so forging a host
+// with someone's code means generating ~2^49 certificates. Written XXXXX-XXXXX.
+const GX_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function gxHostCode(fp) {
+  fp = gxNormalizeFp(fp);
+  if (!fp) return null;
+  const hex = fp.replace(/:/g, '').slice(0, 13);              // 52 bits; we use the first 50
+  let bits = '';
+  for (const h of hex) bits += parseInt(h, 16).toString(2).padStart(4, '0');
+  let code = '';
+  for (let i = 0; i < 10; i++) code += GX_CODE_ALPHABET[parseInt(bits.slice(i * 5, i * 5 + 5), 2)];
+  return code.slice(0, 5) + '-' + code.slice(5);
+}
+function gxNormalizeHostCode(s) {
+  const clean = String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (clean.length !== 10 || [...clean].some((ch) => !GX_CODE_ALPHABET.includes(ch))) return null;
+  return clean.slice(0, 5) + '-' + clean.slice(5);
+}
+
+// Whatever a joiner pasted or typed -> { room, hfp, code } (any may be null).
+// Accepts: a room key ("WXYZ-2345"); a room key and a host code in either order, with any
+// separators ("WXYZ-2345 K7QMX-2RPWD", "WXYZ2345K7QMX2RPWD"); or an invite link, absolute or just its
+// query ("https://host/GeneralsMD/?room=…&hfp=…", "?room=…&hc=…").
+function gxParseJoinInput(text) {
+  const out = { room: null, hfp: null, code: null };
+  const t = String(text || '').trim();
+  if (!t) return out;
+  const q = t.indexOf('?');
+  if (q >= 0 || /[=&]/.test(t)) {
+    try {
+      const u = new URLSearchParams(q >= 0 ? t.slice(q + 1).split('#')[0] : t);
+      out.room = gxNormalizeRoomKey(u.get('room') || '');
+      out.hfp = gxNormalizeFp(u.get('hfp') || '');
+      out.code = gxNormalizeHostCode(u.get('hc') || '');
+      if (out.room) return out;
+    } catch {}
+  }
+  const tokens = t.toUpperCase().split(/[^A-Z0-9-]+/).map((x) => x.replace(/-/g, '')).filter(Boolean);
+  for (const tok of tokens) {
+    if (!out.room && tok.length === 8) out.room = gxNormalizeRoomKey(tok);
+    else if (!out.code && tok.length === 10) out.code = gxNormalizeHostCode(tok);
+  }
+  if (!out.room) {                                     // one run of 18: key then code
+    const all = t.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (all.length === 18) { out.room = gxNormalizeRoomKey(all.slice(0, 8)); out.code = gxNormalizeHostCode(all.slice(8)); }
+    else if (all.length === 8) out.room = gxNormalizeRoomKey(all);
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Minimal MQTT 3.1.1 over WebSocket (CONNECT/SUBSCRIBE/PUBLISH/PING only)
 // ---------------------------------------------------------------------------
@@ -394,6 +447,7 @@ class GxRtcPeer {
     this.onMsg = null;  // (dataOrObj) - binary frames arrive as ArrayBuffer
     this.cert = null;      // RTCCertificate to present (the tab's identity), set before start()
     this.expectFp = null;  // fingerprint the far end must present, or null to accept any
+    this.acceptFp = null;  // optional predicate a first fingerprint must satisfy (a host code)
     this.remoteFp = null;  // fingerprint of the remote description actually applied
     this.fpRejects = 0;    // remote descriptions refused for presenting another certificate
     this.onDead = null; // keepalive misses / ICE failed — candidate for reconnect
@@ -578,7 +632,7 @@ class GxRtcPeer {
         // so refusing a description with the wrong one is what makes this channel authentic.
         const fps = gxSdpFingerprints(msg.sdp && msg.sdp.sdp);
         const fp = fps.length && fps.every((f) => f === fps[0]) ? fps[0] : null;
-        if (this.expectFp && fp !== this.expectFp) {
+        if ((this.expectFp && fp !== this.expectFp) || (!this.expectFp && this.acceptFp && !this.acceptFp(fp))) {
           this.fpRejects++;
           console.warn('[rtc] refused ' + msg.t + ' from ' + this.rid + ': it presents another certificate');
           return;
@@ -645,4 +699,7 @@ window.GxRtcPeer = GxRtcPeer;
 window.gxGenRoomKey = gxGenRoomKey;
 window.gxNormalizeRoomKey = gxNormalizeRoomKey;
 window.gxNormalizeFp = gxNormalizeFp;
+window.gxHostCode = gxHostCode;
+window.gxNormalizeHostCode = gxNormalizeHostCode;
+window.gxParseJoinInput = gxParseJoinInput;
 window.gxMpIdentity = gxMpIdentity;

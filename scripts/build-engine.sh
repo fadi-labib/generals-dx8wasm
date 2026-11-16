@@ -17,24 +17,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Locate the SDK if the caller has not sourced it. The previous one-liner --
-#   command -v emcc || source "$HOME/emsdk/emsdk_env.sh" >/dev/null 2>&1
-# -- failed *silently*: this checkout's emsdk is the sibling ../emsdk, not ~/emsdk, so the source
-# errored, the 2>&1 ate the message, and `set -e` then aborted the whole script on the failed ||
-# list. Exit 1, zero output, indistinguishable from a build that did nothing. Try the likely
-# locations, then insist -- loudly. `if ...; then` keeps the probes exempt from `set -e`.
-if ! command -v emcc >/dev/null 2>&1; then
-  for env_sh in "${EMSDK:-}/emsdk_env.sh" ../emsdk/emsdk_env.sh "$HOME/emsdk/emsdk_env.sh"; do
-    if [ -f "$env_sh" ] && source "$env_sh" >/dev/null 2>&1; then break; fi
-  done
-fi
-for tool in emcc emcmake embuilder; do
-  if ! command -v "$tool" >/dev/null 2>&1; then
-    echo "error: $tool is not on PATH. Source the SDK first:" >&2
-    echo "       source \"\${EMSDK:-<path-to>/emsdk}/emsdk_env.sh\"" >&2
-    exit 1
-  fi
-done
+# Put the SDK on PATH if the caller has not sourced it (see scripts/emsdk-env.sh).
+source scripts/emsdk-env.sh
 
 BUILD_TYPE="${BUILD_TYPE:-Debug}"
 case "$BUILD_TYPE" in

@@ -17,6 +17,9 @@
 //   5. forged welcome - an attacker answers a joiner's join with a welcome AND a real WebRTC offer;
 //                       a joiner holding the invite link's host fingerprint refuses it and commits
 //                       to the real host
+//   6. host code      - the same race against a joiner holding only the 10-character host code: it
+//                       commits to the real host; a wrong code commits to nobody; names arrive as
+//                       labels; an unverified join says so and shows the code to compare
 //
 // Usage: node web-runtime/mp-trust-test.mjs      (PORT defaults to 8134)
 import { spawn } from 'node:child_process';
@@ -85,7 +88,7 @@ const sendRaw = (p, viaVip, srcIP, dstIP) => p.evaluate(({ via, src, dst, port }
 
 // ---- room ----
 const H = await newPeer(), A = await newPeer(), B = await newPeer();
-const key = await H.page.evaluate(async () => { const k = window.gxGenRoomKey(); await window.gxLobby.host(k); return k; });
+const key = await H.page.evaluate(async () => { const k = window.gxGenRoomKey(); await window.gxLobby.host(k, { name: 'Alice' }); return k; });
 const hfp = await H.page.evaluate(() => window.gxLobby.myFp);
 console.log(`host certificate ${hfp && hfp.slice(0, 23)}…`);
 await A.page.evaluate(({ k, f }) => window.gxLobby.join(k, f), { k: key, f: hfp });
@@ -177,7 +180,7 @@ console.log('\n5. forged welcome against an invite-link joiner');
 {
   const M = await newPeer();
   const realHostSig = await H.page.evaluate(() => window.gxLobby.sig.myId);
-  await M.page.evaluate(async ({ k, hs }) => {
+  await M.page.evaluate(async ({ k }) => {
     const sig = new GxSignaling();
     await sig.init(k, (m) => {
       const p = window.__evil;
@@ -201,7 +204,7 @@ console.log('\n5. forged welcome against an invite-link joiner');
       p.start();
     });
     window.__evilSig = sig.myId;
-  }, { k: key, hs: realHostSig });
+  }, { k: key });
   await M.page.waitForTimeout(1500);
   // Hold the real host back 5 s so the attacker is guaranteed to reach C first. Without that this
   // section is a race the host usually wins, and it would pass even with the fingerprint check
@@ -228,6 +231,79 @@ console.log('\n5. forged welcome against an invite-link joiner');
   check(cHost !== evilSig, 'C never treated the attacker as its host');
   await H.page.evaluate(() => window.__restoreJoin());
   await C.ctx.close(); await M.ctx.close();
+}
+
+console.log('\n6. host code, names, and the unverified path');
+{
+  const hostCode = await H.page.evaluate(() => window.gxLobby.hostCode);
+  check(/^[A-Z2-9]{5}-[A-Z2-9]{5}$/.test(hostCode || ''), `the host has a 10-character code (${hostCode})`);
+  const parsed = await H.page.evaluate(({ k, c, f }) => [
+    window.gxParseJoinInput(k), window.gxParseJoinInput(k + ' ' + c), window.gxParseJoinInput(c.toLowerCase() + ' / ' + k.toLowerCase()),
+    window.gxParseJoinInput('https://example.test/GeneralsMD/?room=' + k + '&hfp=' + f.replace(/:/g, '')),
+  ], { k: key, c: hostCode, f: hfp });
+  check(parsed[0].room === key && !parsed[0].code, 'parser: a bare room key');
+  check(parsed[1].room === key && parsed[1].code === hostCode, 'parser: room key + host code');
+  check(parsed[2].room === key && parsed[2].code === hostCode, 'parser: code first, lower case, any separator');
+  check(parsed[3].room === key && parsed[3].hfp === hfp, 'parser: a pasted invite link');
+
+  // The forged-host race again, against a joiner that has only the code.
+  const realHostSig = await H.page.evaluate(() => window.gxLobby.sig.myId);
+  const M = await newPeer();
+  await M.page.evaluate(async ({ k }) => {
+    const sig = new GxSignaling();
+    await sig.init(k, (m) => { const p = window.__evil; if (p && m._from === p.rid && (m.t === 'answer' || m.t === 'ice')) p.signal(m); });
+    sig.mqtt.subscribe(`p2pt/${k}/req`, (t, m) => {
+      if (!m || m.t !== 'join' || m._from === sig.myId) return;
+      // A welcome under the forger's OWN id: a self-consistent rival host whose channel really
+      // opens, so only the code check stands between it and the joiner. (Sent in the real host's
+      // name instead, the joiner's candidate would point at the real host and the forger's offer
+      // would never match it -- a race the forger cannot win, which tests nothing about the code.)
+      sig.mqtt.publish(`p2pt/${k}/to/${m._from}`, { t: 'welcome', hostId: sig.myId, _from: sig.myId });
+      const p = new GxRtcPeer(sig, m._from, true, { ordered: false, maxPacketLifeTime: 150 });
+      window.__evil = p;
+      p.onOpen = () => { let n = 0; const t = setInterval(() => { if (++n > 40) return clearInterval(t); p.send({ t: 'assign', vip: 0x0a4d0063, seq: 900000 + n, name: 'Alice' }); }, 250); };
+      p.start();
+    });
+  }, { k: key });
+  await M.page.waitForTimeout(1500);
+  await H.page.evaluate(() => {
+    const orig = window.gxLobby._onJoin.bind(window.gxLobby);
+    window.gxLobby._onJoin = (...a) => setTimeout(() => orig(...a), 5000);
+    window.__restoreJoin = () => { window.gxLobby._onJoin = orig; };
+  });
+  const D = await newPeer();
+  await D.page.evaluate(({ k, c }) => window.gxLobby.join(k, { code: c }, { name: 'Bob' }), { k: key, c: hostCode });
+  const dJoined = await until(async () => (await vipOf(D.page)) !== 0, 40000);
+  const dState = await D.page.evaluate(() => ({ host: window.gxLobby.hostSig, by: window.gxLobby.hostVerifiedBy, name: window.gxLobby.hostName, vip: window.gxNet.myVip >>> 0 }));
+  check(dJoined && dState.host === realHostSig && dState.vip !== 0x0a4d0063, 'a code-only joiner committed to the real host despite the forged host');
+  check(dState.by === 'code', `it reports the host as verified by the code (${dState.by})`);
+  check(dState.name === 'Alice', `it shows the host's name (${dState.name})`);
+  const bobSeen = await until(async () => H.page.evaluate(() => [...window.gxLobby.names.values()].includes('Bob')), 10000);
+  check(bobSeen, 'the host shows the joiner\'s name');
+  await H.page.evaluate(() => window.__restoreJoin());
+  await D.ctx.close(); await M.ctx.close();
+
+  // A wrong code must commit to nobody, even with the real host answering.
+  const W = await newPeer();
+  const wrong = hostCode.replace(/^./, (ch) => (ch === 'A' ? 'B' : 'A'));
+  await W.page.evaluate(({ k, c }) => window.gxLobby.join(k, { code: c }), { k: key, c: wrong });
+  await W.page.waitForTimeout(15000);
+  check((await vipOf(W.page)) === 0 && !(await W.page.evaluate(() => window.gxLobby.hostSig)), 'a joiner with a wrong code connected to no host');
+  await W.ctx.close();
+
+  // A link fingerprint and a typed code that name different hosts: refused, not silently resolved.
+  const X = await newPeer();
+  const xErr = await X.page.evaluate(({ k, f, c }) => window.gxLobby.join(k, { hfp: f, code: c }).then(() => null, (e) => e.message), { k: key, f: hfp, c: wrong });
+  check(!!xErr && /different hosts/.test(xErr), `a link and a code that disagree are refused (${xErr && xErr.slice(0, 60)})`);
+  await X.ctx.close();
+
+  // No link, no code: still joins, says so, and shows the code to compare out of band.
+  const U = await newPeer();
+  await U.page.evaluate((k) => window.gxLobby.join(k), key);
+  const uJoined = await until(async () => (await vipOf(U.page)) !== 0, 40000);
+  const uState = await U.page.evaluate(() => ({ by: window.gxLobby.hostVerifiedBy, code: window.gxLobby.hostCode }));
+  check(uJoined && uState.by === null && uState.code === hostCode, `an unverified join is labelled unverified and shows the real host code (${uState.code})`);
+  await U.ctx.close();
 }
 
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: mp-trust — ${failures.length} failing check(s)`);

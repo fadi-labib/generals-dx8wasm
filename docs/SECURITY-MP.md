@@ -58,18 +58,36 @@ for a channel that has opened with the expected one.
   resent, because the game channel drops anything older than 150 ms), carry each peer's fingerprint,
   are sent only after the introduced peer's channel opened, and a `meet` over signaling is ignored.
   No secret ever crosses signaling.
+- **Host code (the no-link path).** The host's status line and the MP bar show a 10-character code,
+  e.g. `TD8UQ-YA67M`: the first 50 bits of its certificate fingerprint in a 32-letter alphabet with no
+  0/O/1/I (`gxHostCode`). A joiner who types the room key **and** that code (any order, any case, any
+  separator, or pasted inside an invite link: `gxParseJoinInput`) commits only to a candidate whose
+  certificate hashes to it (`GxRtcPeer.acceptFp`), the same way the link's full fingerprint pins it.
+  Read over a phone or a chat, the code is the out-of-band check a link otherwise provides.
+  50 bits makes forging one a 2^50 certificate search per targeted host, far beyond a lobby session;
+  the link keeps the full 256-bit fingerprint, and the status line keeps the two apart ("verified by
+  the invite link" / "by the host code"). A link and a typed code that name different hosts refuse the
+  join rather than letting either win silently; a code outranks a host pinned by an earlier visit; and
+  the "verified by" label is computed from the certificate that actually opened, not from what was
+  asked for. Names (`?hn=`, the MP bar's name box) are display only,
+  sent over the verified channel and never used for trust.
 
 Gate: `web-runtime/mp-trust-test.mjs` (CI_HEAVY, beside `mp-mesh-n`) pairs each attack with the honest
 action it imitates; with the fingerprint check removed, 10 of its 24 checks fail (the test's attacker
 speaks the protocol, including `assign`). `mp-test`, `mp-mesh-n`,
 `mp-loss-test`, `static-broker-test` and `mp-lobby-n` (a live 2-engine match) pass on the new lobby.
+Section 6 (2026-11-16) covers the host code: a code-only joiner commits to the real host past a rival
+host (a self-consistent one, answering under its own id, 5 s sooner), a wrong code connects to no host,
+and an unverified join is labelled so and shows the code to compare. With the `acceptFp` check
+removed, 3 of section 6's checks fail (the joiner takes the rival; a wrong code connects).
 
 ## Residual risk
 
 - **A room key typed by hand has no host fingerprint**, so the joiner trusts the first host channel
   that opens (trust on first use; the status line says the host is unverified) and pins it for
-  reconnects. A key holder racing the real host can win that one join. Opening the host's invite link
-  closes it.
+  reconnects. A key holder racing the real host can win that one join. Opening the host's invite link,
+  or typing the host code next to the key, closes it; without either, the status line shows the
+  host's code with "NOT verified: check this code with the host".
 - **Joins are re-announced** every 3 s for up to a minute, because a single join published before the
   host is listening is otherwise lost; the host ignores repeats.
 - **Signaling is still unauthenticated**, so a key holder can disrupt (not hijack) a handshake by

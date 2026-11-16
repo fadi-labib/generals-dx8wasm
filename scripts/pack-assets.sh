@@ -5,8 +5,8 @@
 # at runtime. The archives are your own retail game data - never committed.
 #   GENERALS_DATA=/path/to/GeneralsZH scripts/pack-assets.sh
 set -euo pipefail
-command -v emcc >/dev/null 2>&1 || source "$HOME/emsdk/emsdk_env.sh" >/dev/null 2>&1
 cd "$(dirname "$0")/.."
+source scripts/emsdk-env.sh
 DATA="${GENERALS_DATA:-$HOME/GeneralsX/GeneralsZH}"
 # GX_OUT_DIR overrides where assets.{data,js} land. Needed to hold two bundles side by side —
 # the asset-shrink work has to compare an original-audio CONTROL against a transcoded EXPERIMENT,
