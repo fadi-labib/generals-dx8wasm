@@ -601,6 +601,15 @@ then needed, each found by building or by the smoke and GPU gates rather than by
   that `MainMenu` normally clears — otherwise the match runs behind a black screen.
 - **lifecycle-test** starves at 100x now: the cheaper merged frame no longer dropped below 75% at 50x.
 
+- **The engine's minimum resolution** is the original 800x600 again (`DEFAULT_DISPLAY_WIDTH/HEIGHT`;
+  the fork had 1024x768). `resize-resolution-test` reads it from `GameDefines.h` now.
+
+Behaviour change to watch ⚠️: the main menu now stays hidden until the first pointer movement of
+more than 20 px, as in the original game; before the merge it was already showing at boot. Cause not
+identified (upstream rewrote SDL3Mouse's coordinate scaling; clicks map correctly, every click gate
+passes). Players move the mouse at once and touch devices get the wake nudge, so the boot checks in
+`resize-resolution-test` now supply that movement.
+
 Still worth knowing: upstream removed the `references/fbraz3-dxvk` submodule, which the bring-up
 `m2_interop` proof defaulted to.
 
