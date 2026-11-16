@@ -41,7 +41,11 @@ the mesh up before opening the in-game LAN screen.
 ```
 
 1. **Overlay = transport rendezvous.** Host generates/enters a room key and clicks
-   **Host**; the other player enters the same key and clicks **Join**. When the
+   **Host**, then **Copy invite** (a link carrying the room, the host's certificate fingerprint and
+   name) or reads out the room key and the **host code** shown next to it (`XXXXX-XXXXX`). The other
+   player opens the link, or pastes/types the room key and code (any order or case; the key alone also
+   works but is marked *NOT verified*) into the same box and clicks **Join**. Both can set a name; the
+   bar then shows "Connected to NAME · host code … — verified by the invite link / host code". When the
    status reads `MP: peers 1`, the WebRTC mesh is up and `window.gxNet` is live.
 2. **In-game LAN lobby = the match.** Both players navigate **MULTIPLAYER →
    NETWORK**. The host clicks **CREATE GAME**; the joiner sees it in the Games list,

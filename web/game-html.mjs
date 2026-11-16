@@ -237,9 +237,11 @@ canvas{display:block;width:100vw;height:100vh;background:#000;outline:none;
 #mpbar:hover #mptoggle,#mpbar.peers #mptoggle{opacity:1}
 #mpbar.peers #mptoggle{color:#5d8}
 #mpwrap{display:flex;gap:5px;align-items:center}
-#mpkey{width:88px;text-transform:uppercase;font:12px monospace}
+#mpkey{width:170px;font:12px monospace}
+#mpname{width:84px;font:12px system-ui}
+#mpinfo{font:11px monospace;opacity:.9;white-space:nowrap}
 #mpbar button{font:12px system-ui;cursor:pointer}
-#mpstat{opacity:.85;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mpstat{opacity:.85;max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #gxaboutbtn{position:fixed;bottom:6px;right:6px;z-index:10;width:22px;height:22px;border-radius:50%;border:1px solid #fff6;
   background:#000a;color:#fff;font:italic 13px Georgia,serif;cursor:pointer;opacity:.55}
 #gxaboutbtn:hover{opacity:1}
@@ -256,9 +258,12 @@ ${aboutPanel}
 <div id=mpbar class=collapsed>
   <button id=mptoggle title="Multiplayer (host/join by room key)">MP &#9662;</button>
   <span id=mpwrap>
-    <input id=mpkey placeholder="ROOM-KEY" maxlength=9 autocomplete=off spellcheck=false>
-    <button id=mphost>Host</button><button id=mpjoin>Join</button>
+    <input id=mpname placeholder="Your name" maxlength=24 autocomplete=off spellcheck=false title="Shown to the other players (a label, not verified)">
+    <input id=mpkey placeholder="ROOM-KEY [HOST-CODE] or invite link" autocomplete=off spellcheck=false
+      title="Room key alone; room key plus the host's code (verified); or the host's invite link (verified)">
+    <button id=mphost>Host</button><button id=mpjoin>Join</button><button id=mpcopy hidden title="Copy the invite link">Copy invite</button>
     <span id=mpstat>idle</span>
+    <span id=mpinfo></span>
   </span>
 </div>
 <script>
@@ -553,39 +558,65 @@ ${controlTag}${brokerTag}<script src="${mpPrefix}lobby.js"></script>
   })();
   function ready(){
     if(!window.gxLobby||!window.gxGenRoomKey){ return setTimeout(ready,150); }
-    gxLobby.onStatus=function(t){ stat.textContent=t; };
-    // Turn the ⚔ MP button green + show the peer count once browsers are linked.
-    gxLobby.onPeers=function(n){ stat.textContent='peers '+n; bar.classList.toggle('peers', n>0); };
-    // Stamp the room into the address bar so the current URL is a shareable invite link. A host's
-    // link also carries its certificate fingerprint (hfp): a joiner who opens it accepts only that
-    // host, which is what stops anyone else holding the room key from posing as it
-    // (docs/SECURITY-MP.md). hfp is public, not a secret; it only has to arrive unaltered.
-    function shareable(k, fp){
-      var q='?room='+k+(fp?'&hfp='+String(fp).replace(/:/g,''):'');
-      try{ history.replaceState(null,'',location.pathname+q); }catch(e){}
+    var nameIn=document.getElementById('mpname'), info=document.getElementById('mpinfo'), copyBtn=document.getElementById('mpcopy');
+    try{ nameIn.value=localStorage.getItem('gx-mp-name')||''; }catch(e){}
+    nameIn.onchange=function(){ try{ localStorage.setItem('gx-mp-name', nameIn.value.trim()); }catch(e){} };
+    // Who we are connected to, and how it was verified: the host code is the thing to compare;
+    // names are labels anyone can type (docs/SECURITY-MP.md).
+    function showInfo(){
+      var L=gxLobby, code=L.hostCode;
+      if (L.role==='host' && code) info.textContent='host code '+code+(L.myName?' · '+L.myName:'');
+      else if (L.role==='join' && L.hostSig && code)
+        info.textContent=(L.hostName?L.hostName+' · ':'')+'code '+code+(L.hostVerifiedBy?' ✓ '+L.hostVerifiedBy:' ⚠ unverified');
+      else info.textContent='';
     }
-    function linkFp(k){
+    gxLobby.onStatus=function(t){ stat.textContent=t; showInfo(); };
+    // Turn the ⚔ MP button green + show the peer count once browsers are linked.
+    gxLobby.onPeers=function(n){ stat.textContent='peers '+n; bar.classList.toggle('peers', n>0); showInfo(); };
+    // Stamp the room into the address bar so the current URL is a shareable invite link. A host's
+    // link also carries its certificate fingerprint (hfp) and, as a label, its name (hn): a joiner who
+    // opens it accepts only that host (docs/SECURITY-MP.md). hfp is public, not a secret; it only
+    // has to arrive unaltered. The host code is the same check in a form people can read out.
+    function inviteQuery(k, fp, hn){
+      return '?room='+k+(fp?'&hfp='+String(fp).replace(/:/g,''):'')+(hn?'&hn='+encodeURIComponent(hn):'');
+    }
+    function shareable(k, fp, hn){ try{ history.replaceState(null,'',location.pathname+inviteQuery(k, fp, hn)); }catch(e){} }
+    function linkParams(k){
       try{ var u=new URLSearchParams(location.search);
-           return gxNormalizeRoomKey(u.get('room')||'')===k ? u.get('hfp') : null; }catch(e){ return null; }
+           if (gxNormalizeRoomKey(u.get('room')||'')!==k) return {};
+           return { hfp: u.get('hfp'), code: u.get('hc'), hn: u.get('hn') }; }catch(e){ return {}; }
     }
     document.getElementById('mphost').onclick=function(){
-      var k=gxNormalizeRoomKey(key.value)||gxGenRoomKey(); key.value=k; shareable(k);
+      var k=gxParseJoinInput(key.value).room||gxGenRoomKey(), nm=nameIn.value.trim(); key.value=k; shareable(k);
       stat.textContent='hosting '+k+'…';
-      gxLobby.host(k).then(function(){ shareable(k, gxLobby.myFp); stat.textContent='hosting '+k+' — share this page URL'; },
-                           function(e){ stat.textContent=''+e; });
+      gxLobby.host(k, { name: nm }).then(function(){
+        shareable(k, gxLobby.myFp, nm); copyBtn.hidden=false;
+        stat.textContent='hosting '+k+' — share the invite, or the room key and host code'; showInfo();
+      }, function(e){ stat.textContent=''+e; });
+    };
+    copyBtn.onclick=function(){
+      var url=location.origin+location.pathname+inviteQuery(gxLobby.key, gxLobby.myFp, gxLobby.myName);
+      var done=function(){ stat.textContent='invite copied — or tell them: room '+gxLobby.key+', code '+gxLobby.hostCode; };
+      try{ navigator.clipboard.writeText(url).then(done, function(){ key.value=url; key.select(); done(); }); }
+      catch(e){ key.value=url; key.select(); done(); }
     };
     document.getElementById('mpjoin').onclick=function(){
-      var k=gxNormalizeRoomKey(key.value);
-      if(!k){ stat.textContent='enter a XXXX-XXXX key'; return; }
-      var hfp=linkFp(k);
-      shareable(k, hfp); stat.textContent='joining '+k+'…'; gxLobby.join(k, hfp).catch(function(e){stat.textContent=''+e;});
+      var p=gxParseJoinInput(key.value);
+      if(!p.room){ stat.textContent='enter a room key (XXXX-XXXX), optionally with the host code, or paste an invite link'; return; }
+      var lp=linkParams(p.room), hfp=p.hfp||lp.hfp||null, code=p.code||lp.code||null;
+      shareable(p.room, hfp); stat.textContent='joining '+p.room+'…';
+      gxLobby.join(p.room, { hfp: hfp, code: code }, { name: nameIn.value.trim() }).catch(function(e){stat.textContent=''+e;});
     };
-    // Shareable invite: opening the game with ?room=XXXX-XXXX pre-fills the key and opens the
-    // MP bar, so a shared link is one click ('Join') from entering the host's room.
+    // Shareable invite: opening the game with ?room=… pre-fills the room (and a host code given as
+    // &hc=) and opens the MP bar, so a shared link is one click ('Join') from the host's room.
     try {
-      var rp = new URLSearchParams(location.search).get('room');
-      var rk = rp && gxNormalizeRoomKey(rp);
-      if (rk) { key.value = rk; bar.classList.remove('collapsed'); stat.textContent = 'click Join to enter '+rk; }
+      var u0 = new URLSearchParams(location.search), rk = gxNormalizeRoomKey(u0.get('room')||'');
+      if (rk) {
+        var hc = gxNormalizeHostCode(u0.get('hc')||''), hn = (u0.get('hn')||'').slice(0,24);
+        key.value = rk + (hc ? ' ' + hc : '');
+        bar.classList.remove('collapsed');
+        stat.textContent = 'click Join to enter '+rk+(hn?' (host: '+hn+')':'')+(u0.get('hfp')||hc?' — host will be verified':'');
+      }
     } catch(e){}
   }
   ready();

@@ -29,8 +29,11 @@
 //     from that certificate: the claim is checked, the new channel must open with it, and only
 //     then does it replace the old one;
 //   - introductions carry each peer's fingerprint and ride the host's verified DataChannel.
-// Without an hfp (a room key typed by hand) the first host channel to open wins: trust on first
-// use, said so in the status line, and pinned for later reconnects.
+// The joiner can also verify with a HOST CODE (gxHostCode: 10 characters of the fingerprint, short
+// enough to read out or paste), which is checked the same way. Without either, the first host
+// channel to open wins: trust on first use, pinned for reconnects, and the status line shows the
+// host's code so people can compare it by other means. Names (host and players) are labels shown
+// next to codes; they are never what is verified.
 //
 // Rendezvous handshake (over MQTT topics p2pt/{key}/...):
 //   joiner --broadcast--> {t:'join', fp}             (host listens on /req)
@@ -73,7 +76,12 @@ class GxLobby {
     this._introduced = new Set(); // host: joiners already introduced to the mesh
     this.identity = null;         // { cert, fp } (gxMpIdentity)
     this.expectHostFp = null;     // joiner: the host certificate we will accept
+    this.expectHostCode = null;   // joiner: or the host code it must produce (gxHostCode)
     this.hostFpFromLink = false;  // joiner: expectHostFp came from the invite link
+    this.hostVerifiedBy = null;   // joiner, once committed: 'link' | 'code' | null (trust on first use)
+    this.myName = '';             // display name sent to the other side (a label, never verified)
+    this.hostName = '';           // joiner: the committed host's name
+    this.names = new Map();       // host: vip -> joiner's name
     this.hostSig = null;          // joiner: the committed host's signaling id
     this._ctlSeq = 1;
     this._announceTimer = null;
@@ -84,6 +92,12 @@ class GxLobby {
   }
 
   get myFp() { return this.identity ? this.identity.fp : null; }
+  // The host's code: our own when hosting, the committed (or expected) host's when joining.
+  get hostCode() {
+    if (this.role === 'host') return gxHostCode(this.myFp);
+    return this.expectHostFp ? gxHostCode(this.expectHostFp) : this.expectHostCode;
+  }
+  _cleanName(n) { return String(n || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 24); }
 
   _status(t) { console.log('[lobby]', t); if (this.onStatus) this.onStatus(t); }
   _peersChanged() {
@@ -95,9 +109,10 @@ class GxLobby {
 
   // ── Public: host / join / leave ─────────────────────────────────────────────
 
-  async host(roomKey) {
+  async host(roomKey, opts) {
     this.role = 'host';
     this.key = roomKey;
+    this.myName = this._cleanName(opts && opts.name);
     gxNet.reset();
     gxNet.setSelf(gxVip(1), true, 0);
     this.identity = await gxMpIdentity();
@@ -105,15 +120,21 @@ class GxLobby {
     await this.sig.init(roomKey, (m) => this._onSignal(m));
     this._saveIdentity();
     this._startQuality();
-    this._status('Room ' + roomKey + ' created. Your IP 10.77.0.1. Waiting for players…');
+    this._status('Room ' + roomKey + ' created. Host code ' + this.hostCode + '. Waiting for players…');
   }
 
-  // hostFp: the host's certificate fingerprint from the invite link (?hfp=), or nothing.
-  async join(roomKey, hostFp) {
+  // verify: the host's fingerprint (string, from an invite link), or { hfp, code } -- either may be
+  // absent. opts.name: our display name.
+  async join(roomKey, verify, opts) {
     this.role = 'join';
     this.key = roomKey;
     this.hostSig = null;
-    this.expectHostFp = gxNormalizeFp(hostFp);
+    this.hostVerifiedBy = null;
+    this.hostName = '';
+    this.myName = this._cleanName(opts && opts.name);
+    const v = typeof verify === 'string' ? { hfp: verify } : (verify || {});
+    this.expectHostFp = gxNormalizeFp(v.hfp);
+    this.expectHostCode = this.expectHostFp ? null : gxNormalizeHostCode(v.code);
     this.hostFpFromLink = !!this.expectHostFp;
     gxNet.reset();
     this.identity = await gxMpIdentity();
@@ -126,12 +147,12 @@ class GxLobby {
     // Reconnect path: if this tab already had a vip in this room, ask for it back. The host
     // gives it only to the certificate that held it, which this tab still has.
     if (saved && saved.key === roomKey && saved.role === 'join' && saved.vip) {
-      this._announce({ t: 'rejoin', vip: saved.vip, fp: this.myFp });
+      this._announce({ t: 'rejoin', vip: saved.vip, fp: this.myFp, name: this.myName });
       this._status('Reconnecting to room ' + roomKey + '…');
     } else {
-      this._announce({ t: 'join', fp: this.myFp });
-      this._status('Connecting to room ' + roomKey + '…' + (this.expectHostFp ? ''
-        : ' (host unverified: open the host\'s invite link to verify it)'));
+      this._announce({ t: 'join', fp: this.myFp, name: this.myName });
+      this._status('Connecting to room ' + roomKey + '…' + (this.expectHostFp || this.expectHostCode ? ''
+        : ' (host unverified: use the invite link or the host code to verify it)'));
     }
     this._startQuality();
   }
@@ -161,6 +182,7 @@ class GxLobby {
     for (const r of this.reserved.values()) clearTimeout(r.timer);
     this.reserved.clear();
     this.fps.clear();
+    this.names.clear();
     this._introduced.clear();
     this.hostSig = null;
     this.expectHostFp = null;
@@ -194,8 +216,8 @@ class GxLobby {
     const from = m._from;
     if (!from) return;
     switch (m.t) {
-      case 'join':    if (this.role === 'host') this._onJoin(from, 0, m.fp); break;
-      case 'rejoin':  if (this.role === 'host') this._onJoin(from, (m.vip >>> 0) || 0, m.fp); break;
+      case 'join':    if (this.role === 'host') this._onJoin(from, 0, m.fp, m.name); break;
+      case 'rejoin':  if (this.role === 'host') this._onJoin(from, (m.vip >>> 0) || 0, m.fp, m.name); break;
       case 'welcome': if (this.role === 'join') this._onWelcome(m, from); break;
       // 'meet' over signaling is ignored on purpose: it arrives only on the host channel.
       case 'offer':
@@ -205,7 +227,7 @@ class GxLobby {
   }
 
   // Host: a joiner announced itself → assign (or restore) a vip, welcome, dial.
-  _onJoin(joinerSig, wantVip, fp) {
+  _onJoin(joinerSig, wantVip, fp, name) {
     if (this.peersBySig.has(joinerSig)) return;   // already connecting
     let unproven = 0;
     for (const e of this.peersBySig.values()) if (e.pending || !e.peer._open) unproven++;
@@ -240,6 +262,7 @@ class GxLobby {
     // over the channel once it opens ({t:'assign'}).
     this.sig.sendTo(joinerSig, { t: 'welcome', hostId: this.sig.myId });
     const peer = this._makePeer(joinerSig, vip, true, fp, pending);
+    this.peersBySig.get(joinerSig).name = this._cleanName(name);
     peer.start();
     // Mesh introductions wait for this channel to open (see _introduce), so the fingerprint they
     // pass on has been proved by DTLS rather than merely claimed in signaling.
@@ -284,6 +307,10 @@ class GxLobby {
     if (m.hostId && m.hostId !== from) return;
     if (this.hostSig || this.peersBySig.has(from)) return;   // committed already, or a duplicate
     const peer = this._makePeer(from, gxVip(1), false, this.expectHostFp, { hostCandidate: true });
+    if (!this.expectHostFp && this.expectHostCode) {
+      const want = this.expectHostCode;
+      peer.acceptFp = (fp) => gxHostCode(fp) === want;   // checked before the description applies
+    }
     peer.start();
     this._flushPending(from);
   }
@@ -291,7 +318,7 @@ class GxLobby {
   // Joiner: a candidate host channel opened and sent {t:'assign', vip} over it. The vip is believed
   // only because it arrived on a channel that proved the expected certificate (or, with no invite
   // link, the first one to do so).
-  _commitHost(sigId, entry, vip) {
+  _commitHost(sigId, entry, vip, name) {
     const fp = entry.peer.remoteFp;
     for (const [sid, e] of [...this.peersBySig]) {
       if (sid !== sigId && e.pending && e.pending.hostCandidate) {
@@ -302,14 +329,19 @@ class GxLobby {
     entry.pending = null;
     entry.fp = fp;                                          // re-dials must reach this same host
     this.hostSig = sigId;
-    if (!this.expectHostFp && fp) this.expectHostFp = fp;   // trust on first use, then pinned
+    this.hostVerifiedBy = this.hostFpFromLink ? 'link' : (this.expectHostCode ? 'code' : null);
+    this.hostName = this._cleanName(name);
+    if (!this.expectHostFp && fp) this.expectHostFp = fp;   // pinned for reconnects (code or TOFU)
     gxNet.setSelf(vip, false, gxVip(1));
     gxNet.addPeer(gxVip(1), entry.peer);
     gxNet.meshEpoch++;
     this._saveIdentity();
     this._peersChanged();
-    this._status('Connected. Your IP ' + gxVipToString(vip) + '. ' +
-      (this.hostFpFromLink ? 'Host verified by the invite link.' : 'Host not verified (no invite link).'));
+    const who = this.hostName ? this.hostName + ' · ' : '';
+    this._status('Connected to ' + who + 'host code ' + gxHostCode(fp) + ' — ' +
+      (this.hostVerifiedBy === 'link' ? 'verified by the invite link.'
+        : this.hostVerifiedBy === 'code' ? 'verified by the host code.'
+        : 'NOT verified: check this code with the host.'));
   }
 
   // Joiner: the host (over its verified channel) introduced other joiners — dial them directly.
@@ -372,11 +404,13 @@ class GxLobby {
         const r = this.reserved.get(vip);
         if (r) { clearTimeout(r.timer); this.reserved.delete(vip); }
         if (peer.remoteFp) this.fps.set(vip, peer.remoteFp);   // proved by DTLS
-        this._sendCtl(sigId, { t: 'assign', vip: vip });       // the address, over the verified channel
+        if (entry.name) this.names.set(vip, entry.name);
+        this._sendCtl(sigId, { t: 'assign', vip: vip, name: this.myName });   // over the verified channel
         this._introduce(sigId, vip);
       }
       gxNet.meshEpoch++;                            // force an instant LAN re-announce
-      this._status('Channel to ' + gxVipToString(vip) + ' open.');
+      const nm = this.role === 'host' ? this.names.get(vip) : '';
+      this._status('Channel to ' + gxVipToString(vip) + (nm ? ' (' + nm + ')' : '') + ' open.');
       this._peersChanged();
     };
     peer.onDead = () => this._onPeerDead(sigId, vip, initiator);
@@ -512,7 +546,7 @@ class GxLobby {
       if (!v || v === gxVip(1)) return;
       e.peer.send({ t: 'ack', seq: m.seq });
       e.seen.add(m.seq);
-      this._commitHost(sigId, e, v);
+      this._commitHost(sigId, e, v, m.name);
       return;
     }
     // Everything else only from the committed host, over its own verified channel.
