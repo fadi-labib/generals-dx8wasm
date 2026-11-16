@@ -65,7 +65,7 @@ everything into memory, and no phone has run either yet.
 | **Emscripten SDK** | **pinned to the version in [`../dx8wasm/.emscripten-version`](../dx8wasm/.emscripten-version)** — `scripts/ci.sh` hard-fails on any other. See below |
 | **CMake + Ninja** | |
 | **Node.js** | 20+ (dev server and test harnesses) |
-| **Chrome or Edge** | required — `SharedArrayBuffer` for threads, and the folder picker for browser-side asset import |
+| **Chrome or Edge** | recommended — the folder picker for browser-side asset import is Chromium-only. Firefox boots and plays the packed build (gated in CI since 2026-11-16) |
 | **dx8wasm SDK** | checked out as a sibling directory, or point `-DDX8WASM_DIR=` at it |
 | **Your Zero Hour install** | the `.big` archives — see below |
 
@@ -322,6 +322,9 @@ Appended to the game's URL — handy for testing without rebuilding.
 | | |
 |---|---|
 | `?room=XXXX-XXXX` | Pre-fill a multiplayer room code and open the MP bar; a shared link is one click from joining |
+| `&hfp=…` | The host's certificate fingerprint, added by **Copy invite**: the joiner connects only to that host |
+| `&hc=XXXXX-XXXXX` | A host code instead of a fingerprint (same check, shorter, readable aloud) |
+| `&hn=Name` | The host's display name, shown before joining (a label only, never used for trust) |
 | `?touch=1` / `?touch=0` | Force touch controls on or off (they enable themselves only on touch devices) |
 | `?touchdebug=1` | Overlay naming each recognised gesture — use this when reporting touch problems |
 
@@ -329,8 +332,17 @@ Appended to the game's URL — handy for testing without rebuilding.
 
 ## Multiplayer
 
-LAN play carried over WebRTC. One player hosts and shares a room code — or just the URL, which
-contains it — and the others join.
+LAN play carried over WebRTC. One player hosts; the others join with whatever is easiest:
+
+- **the invite link** (**Copy invite** in the MP bar) — one click, and the host is verified;
+- **the room key and the host code** read out or pasted (`ABCD-EFGH TD8UQ-YA67M`, any order or case)
+  — also verified;
+- **the room key alone** — joins, but the bar says *NOT verified* and shows the host's code so you can
+  compare it with the host.
+
+All three go in the same box. Set a name and the bar shows who you are connected to, e.g.
+"Connected to Alice · host code TD8UQ-YA67M — verified by the host code". Why this matters:
+[`docs/SECURITY-MP.md`](docs/SECURITY-MP.md).
 
 - **Same machine, several tabs** — works out of the box; the dev server runs its own signaling
   relay.
@@ -447,8 +459,10 @@ shouldn't happen — check you're serving the tree you actually built (`GX_BUILD
 import (Option B) calls `showDirectoryPicker`, which Firefox and Safari lack **by vendor
 decision** — both have published standards positions against letting a page open local folders —
 so the import wizard can never work there and says so up front. Everything else the game needs
-(`SharedArrayBuffer`, OPFS, WebGL2) those browsers do have, so the packed-bundle path (Option A)
-is merely **untested**, not impossible. Why it stays this way — and what a fix would cost — is in
+(`SharedArrayBuffer`, OPFS, WebGL2) those browsers do have. **Firefox, measured 2026-11-16:** the
+packed build boots into a skirmish and runs it at full speed, gated by
+`web-runtime/firefox-smoke-test.mjs`; audio, input, saves and multiplayer there are still untested.
+Safari is untested. Why it stays this way — and what a fix would cost — is in
 [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md) §4f.
 
 ---

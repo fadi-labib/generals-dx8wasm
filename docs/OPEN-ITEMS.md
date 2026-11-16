@@ -599,6 +599,9 @@ then needed, each found by building or by the smoke and GPU gates rather than by
   `CreatePixelShader`, which trapped ("function signature mismatch") because dx8wasm declared the
   pixel-shader trio in the wrong vtable order. Fixed in dx8wasm (`scripts/abi-order.mjs` gate).
   Post-processing now declines when its copy shader could not be created instead of drawing black.
+  On WebGL2 every post-process shader fails to create (`hr=0x8876086c`, seen in Chrome and Firefox),
+  so the GeneralsX Options post-processing toggles (bloom, FXAA, tone map) do nothing on the web.
+  Cosmetic; porting them means dx8wasm pixel-shader support beyond D3D8 1.x.
 - **Intro refactor (#2267) and `-file`**: the Intro read its flags before `-file` turned the movies
   off (stuck forever behind the never-ending web logo movie); it now reads them when it advances.
   A `-file` launch must not show the shell when the intro ends, and must clear `m_breakTheMovie`
