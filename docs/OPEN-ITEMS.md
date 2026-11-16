@@ -333,8 +333,11 @@ player's identity; peers refuse an SDP presenting any other, which DTLS then enf
 to their channel, a slot is reclaimed only by the certificate that held it (and replaced only once the
 new channel opens), the invite link pins the host's certificate so a forged welcome cannot take a
 joiner over, and introductions ride the verified host channel. Gate `web-runtime/mp-trust-test.mjs`.
-**Still open:** a room key typed by hand has no host fingerprint, so that join trusts the first host
-to answer. Details: [`SECURITY-MP.md`](SECURITY-MP.md). The original entry follows.
+**Added 2026-11-16:** a 10-character **host code** (`XXXXX-XXXXX`, from the fingerprint) and display
+names. Join with the invite link, or the room key plus the host code, and the host is verified;
+the MP bar takes any of these in one box and shows who you are connected to and how it was verified.
+**Still open:** a room key typed *alone* has no host fingerprint, so that join trusts the first host
+to answer (and says so, showing the code to compare). Details: [`SECURITY-MP.md`](SECURITY-MP.md). The original entry follows.
 
 
 A 2026-08-29 review found the WebRTC transport trusts connected peers by message content: the packet
@@ -550,7 +553,8 @@ Before moving to a later version:
   `engine/GeneralsX/cmake/emscripten.cmake`) and read that first; `user-data-test.mjs` is the gate.
 - **7.0.0 moves to libc++ 23**, which drops many transitive includes. Expect missing-include build
   errors across the engine (stopgap `-D_LIBCPP_KEEP_TRANSITIVE_INCLUDES_LLVM23`), a rebuild of the
-  from-source FFmpeg, and a re-check of the `std::__libcpp_atomic_wait` stub in `cmake/dx8.cmake`.
+  from-source FFmpeg. (The `std::__libcpp_atomic_wait` stub this list used to name is gone: it only
+  covered the §4e mismatch, fixed 2026-11-16.)
 
 If a version bump is wanted for the CVE fix alone, 6.0.12 is the newest that avoids both.
 
@@ -600,15 +604,26 @@ then needed, each found by building or by the smoke and GPU gates rather than by
   A `-file` launch must not show the shell when the intro ends, and must clear `m_breakTheMovie`
   that `MainMenu` normally clears — otherwise the match runs behind a black screen.
 - **lifecycle-test** starves at 100x now: the cheaper merged frame no longer dropped below 75% at 50x.
+- **replay-determinism-test failed 1 run in 3** (2026-11-16) on its "near-uniform canvas" check, with
+  a good replay. The recording is ~4,325 logic frames and playback reaches 4,250-4,330 frames in the
+  same 150 s window, so a run that boots a little faster plays to the end and is sampled on the dark
+  post-game screen (stddev 4.84). The canvas is now sampled every 10 s through playback and the
+  busiest frame is kept (the question is "was anything drawn", so max is the right reduction); 8
+  back-to-back runs: every CRC check passed in every run that reached it.
 
 - **The engine's minimum resolution** is the original 800x600 again (`DEFAULT_DISPLAY_WIDTH/HEIGHT`;
   the fork had 1024x768). `resize-resolution-test` reads it from `GameDefines.h` now.
 
-Behaviour change to watch ⚠️: the main menu now stays hidden until the first pointer movement of
-more than 20 px, as in the original game; before the merge it was already showing at boot. Cause not
-identified (upstream rewrote SDL3Mouse's coordinate scaling; clicks map correctly, every click gate
-passes). Players move the mouse at once and touch devices get the wake nudge, so the boot checks in
-`resize-resolution-test` now supply that movement.
+Main menu at boot ✅ (2026-11-16): after the merge the menu stayed hidden until the first pointer
+movement of more than 20 px or a key. That is the original game's first-run path in `MainMenuInit`
+(`FirstTimeRunningTheGame`: fade the shell map in, wait for input); before the merge an incidental
+second `MainMenuInit` took the other branch and showed it at frame 1. On the web, `MainMenuUpdate` now
+plays the same reveal itself once the fade-in finishes (at most ~3 s), so the menu is up at boot
+with no input; native builds are unchanged. The `revealMenu` movement in `resize-resolution-test`
+is now harmless redundancy. Found on the way: upstream's `generalsx.big` (GeneralsX's own UI,
+including the GENERALSX main-menu button and its options screen) was built but never shipped to the
+browser. It is now embedded at `/generalsx.big` and mounted in a third, last pass so it overrides
+the base and ZH archives as on desktop.
 
 Still worth knowing: upstream removed the `references/fbraz3-dxvk` submodule, which the bring-up
 `m2_interop` proof defaulted to.
@@ -1345,12 +1360,19 @@ else was still in the middle of creating.**
   and never covered ninja's implicit reconfigure when a `CMakeLists.txt` changes. It is 0.01s warm,
   so it now runs unconditionally.
 
-- ⚠️ **Still open — a libc++ signature mismatch survives the link.** Not a regression from the
-  above; present in the green build. `_ZNSt3__223__libcpp_atomic_monitorEPVKv` is `(i32) -> i32` in
-  `libz_gameengine.a(FileSystem.cpp.o)` and `(i32) -> i64` in `libc++-mt-legacyexcept.a`. `wasm-ld`
-  only warns, so it links and rides into `std::atomic` wait/notify. The two obvious explanations
-  are both ruled out: that file has no atomics, and it *is* compiled with `-pthread`. Nothing yet
-  shows it misbehaving at runtime.
+- ✅ **The libc++ signature mismatch that survived the link — fixed 2026-11-16.**
+  `_ZNSt3__223__libcpp_atomic_monitorEPVKv` was `(i32) -> i32` in the engine and `(i32) -> i64` in
+  `libc++-mt-legacyexcept.a`. Cause: `cmake/gamespy.cmake` set `__linux__` **PUBLIC** on the GameSpy
+  libraries, so it reached 816 of 1405 engine TUs, and libc++'s `<__atomic/contention_t.h>` picks a
+  32-bit `__cxx_contention_t` only `#if defined(__linux__)` -- the library itself was built without
+  it, so 64-bit. (Not atomics in FileSystem.cpp, not `-pthread`: both were ruled out earlier; the
+  define was the variable.) `__linux__` is now PRIVATE to the GameSpy .c files; its public headers
+  only use it to derive `_UNIX`/`_LINUX`, which stay PUBLIC. The engine sites that had been taking
+  their Linux branch on the web keep doing so explicitly (`|| defined(__EMSCRIPTEN__)`): the
+  version-based EXE CRC in `GlobalData.cpp` (multiplayer/replay CRC), `endian_compat.h`,
+  `memory_compat.h`, `ReplaySimulation.cpp`, the NGMP client id. The `__libcpp_atomic_wait(…, int32_t)`
+  stub in `cmake/dx8.cmake` existed only to satisfy the 32-bit side and is removed; the link is clean
+  of both.
 
 - **Never run two builds against one `$BD`.** Two concurrent configures produced three identical
   `fatal: could not open '.../glm-src/.git/objects/pack/tmp_pack_*' for reading` failures, because
@@ -1390,8 +1412,14 @@ conflated:
 - **WebGL2, Web Audio, IndexedDB** — standard everywhere.
 
 So the **packed-bundle path (Option A) has no known reason not to boot in Firefox** — it is a
-plain HTTP fetch plus the above. Nobody has tried. Until someone does, per this file's own
-rule, "works in Firefox" must not be claimed either.
+plain HTTP fetch plus the above. **Tried 2026-11-16 ✅:** Playwright Firefox 153 (headless, real GPU)
+is crossOriginIsolated, has WebGL2 on the page and on an OffscreenCanvas, boots the Release build
+into a skirmish in ~15 s and runs it at 30 logic frames/s with terrain, base and HUD drawn. The only
+Gecko-specific console line is one `beginQuery: Bad target 0x88bf`: dx8wasm's GPU-timer probe
+asking for `EXT_disjoint_timer_query_webgl2`, which Firefox does not expose; the probe takes that one
+error and turns itself off, by design. Gate: `web-runtime/firefox-smoke-test.mjs` (CI_HEAVY). That is
+a boot-and-render gate, not the full matrix: audio, input, saves and multiplayer in Firefox are still
+untested, and the BYO folder import above is still Chromium-only.
 
 **Why this stays parked rather than fixed.** The import step is one API call away from
 portable — `<input type="file" webkitdirectory>` (which Firefox and Safari support despite the
@@ -1412,9 +1440,7 @@ import actually needs. Two touchpoints: the probe (`byo-assets.js:311`) and the 
   burned by oracle drift six times (`HARNESS-TRAPS.md`). Adopting a browser is a commitment,
   not a patch.
 
-- [ ] Cheap first step if ever revisited: one `CAPGPU=1 cap-shot` of the packed-bundle build in
-      Firefox — answers "does the engine even boot there" in minutes, and turns the ⚠️ above
-      into a fact either way.
+- [x] Cheap first step: does the engine even boot in Firefox? Yes (above, 2026-11-16).
 
 ---
 
