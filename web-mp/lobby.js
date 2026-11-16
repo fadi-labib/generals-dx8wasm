@@ -133,8 +133,15 @@ class GxLobby {
     this.hostName = '';
     this.myName = this._cleanName(opts && opts.name);
     const v = typeof verify === 'string' ? { hfp: verify } : (verify || {});
-    this.expectHostFp = gxNormalizeFp(v.hfp);
-    this.expectHostCode = this.expectHostFp ? null : gxNormalizeHostCode(v.code);
+    const vFp = gxNormalizeFp(v.hfp), vCode = gxNormalizeHostCode(v.code);
+    // A link's fingerprint and a code the player typed must name the same host. Silently letting
+    // one win would enforce a check the player cannot see (a doctored link over a code read out by
+    // the real host), so a disagreement refuses the join instead.
+    if (vFp && vCode && gxHostCode(vFp) !== vCode)
+      throw new Error('the invite link and the host code ' + vCode + ' name different hosts -- ' +
+        'ask the host for a fresh link or join with the room key and code only');
+    this.expectHostFp = vFp;
+    this.expectHostCode = this.expectHostFp ? null : vCode;
     this.hostFpFromLink = !!this.expectHostFp;
     gxNet.reset();
     this.identity = await gxMpIdentity();
@@ -142,7 +149,9 @@ class GxLobby {
     await this.sig.init(roomKey, (m) => this._onSignal(m));
     const saved = this._loadIdentity();
     // A reload reconnects to the host this tab already verified (or trusted first).
-    if (!this.expectHostFp && saved && saved.key === roomKey && saved.hostFp)
+    // A typed code outranks that pin: if they disagree the pin is dropped and the code enforced.
+    if (!this.expectHostFp && saved && saved.key === roomKey && saved.hostFp &&
+        (!this.expectHostCode || gxHostCode(gxNormalizeFp(saved.hostFp)) === this.expectHostCode))
       this.expectHostFp = gxNormalizeFp(saved.hostFp);
     // Reconnect path: if this tab already had a vip in this room, ask for it back. The host
     // gives it only to the certificate that held it, which this tab still has.
@@ -329,7 +338,9 @@ class GxLobby {
     entry.pending = null;
     entry.fp = fp;                                          // re-dials must reach this same host
     this.hostSig = sigId;
-    this.hostVerifiedBy = this.hostFpFromLink ? 'link' : (this.expectHostCode ? 'code' : null);
+    // Label what was actually checked against THIS channel's certificate, not what was asked for.
+    this.hostVerifiedBy = this.hostFpFromLink && fp === this.expectHostFp ? 'link'
+      : (this.expectHostCode && fp && gxHostCode(fp) === this.expectHostCode ? 'code' : null);
     this.hostName = this._cleanName(name);
     if (!this.expectHostFp && fp) this.expectHostFp = fp;   // pinned for reconnects (code or TOFU)
     gxNet.setSelf(vip, false, gxVip(1));

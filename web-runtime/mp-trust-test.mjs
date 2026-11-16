@@ -291,6 +291,12 @@ console.log('\n6. host code, names, and the unverified path');
   check((await vipOf(W.page)) === 0 && !(await W.page.evaluate(() => window.gxLobby.hostSig)), 'a joiner with a wrong code connected to no host');
   await W.ctx.close();
 
+  // A link fingerprint and a typed code that name different hosts: refused, not silently resolved.
+  const X = await newPeer();
+  const xErr = await X.page.evaluate(({ k, f, c }) => window.gxLobby.join(k, { hfp: f, code: c }).then(() => null, (e) => e.message), { k: key, f: hfp, c: wrong });
+  check(!!xErr && /different hosts/.test(xErr), `a link and a code that disagree are refused (${xErr && xErr.slice(0, 60)})`);
+  await X.ctx.close();
+
   // No link, no code: still joins, says so, and shows the code to compare out of band.
   const U = await newPeer();
   await U.page.evaluate((k) => window.gxLobby.join(k), key);

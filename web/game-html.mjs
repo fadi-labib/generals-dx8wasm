@@ -603,7 +603,10 @@ ${controlTag}${brokerTag}<script src="${mpPrefix}lobby.js"></script>
     document.getElementById('mpjoin').onclick=function(){
       var p=gxParseJoinInput(key.value);
       if(!p.room){ stat.textContent='enter a room key (XXXX-XXXX), optionally with the host code, or paste an invite link'; return; }
-      var lp=linkParams(p.room), hfp=p.hfp||lp.hfp||null, code=p.code||lp.code||null;
+      // A fingerprint from the page URL applies only when it agrees with any code in the box: a code
+      // the player typed is never overridden by a hidden one (and lobby.join refuses a disagreement).
+      var lp=linkParams(p.room), lfp=lp.hfp&&gxNormalizeFp(lp.hfp);
+      var hfp=p.hfp||(lfp&&(!p.code||gxHostCode(lfp)===p.code)?lfp:null), code=p.code||lp.code||null;
       shareable(p.room, hfp); stat.textContent='joining '+p.room+'…';
       gxLobby.join(p.room, { hfp: hfp, code: code }, { name: nameIn.value.trim() }).catch(function(e){stat.textContent=''+e;});
     };
@@ -612,10 +615,12 @@ ${controlTag}${brokerTag}<script src="${mpPrefix}lobby.js"></script>
     try {
       var u0 = new URLSearchParams(location.search), rk = gxNormalizeRoomKey(u0.get('room')||'');
       if (rk) {
-        var hc = gxNormalizeHostCode(u0.get('hc')||''), hn = (u0.get('hn')||'').slice(0,24);
+        // Show the code the link will actually ENFORCE: derived from its fingerprint when it has one.
+        var lfp = gxNormalizeFp(u0.get('hfp')||'');
+        var hc = lfp ? gxHostCode(lfp) : gxNormalizeHostCode(u0.get('hc')||''), hn = (u0.get('hn')||'').slice(0,24);
         key.value = rk + (hc ? ' ' + hc : '');
         bar.classList.remove('collapsed');
-        stat.textContent = 'click Join to enter '+rk+(hn?' (host: '+hn+')':'')+(u0.get('hfp')||hc?' — host will be verified':'');
+        stat.textContent = 'click Join to enter '+rk+(hn?' (host: '+hn+')':'')+(hc?' — host code '+hc+' will be verified':'');
       }
     } catch(e){}
   }

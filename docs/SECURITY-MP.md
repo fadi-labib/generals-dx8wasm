@@ -65,7 +65,11 @@ for a channel that has opened with the expected one.
   certificate hashes to it (`GxRtcPeer.acceptFp`), the same way the link's full fingerprint pins it.
   Read over a phone or a chat, the code is the out-of-band check a link otherwise provides.
   50 bits makes forging one a 2^50 certificate search per targeted host, far beyond a lobby session;
-  the link keeps the full 256-bit fingerprint. Names (`?hn=`, the MP bar's name box) are display only,
+  the link keeps the full 256-bit fingerprint, and the status line keeps the two apart ("verified by
+  the invite link" / "by the host code"). A link and a typed code that name different hosts refuse the
+  join rather than letting either win silently; a code outranks a host pinned by an earlier visit; and
+  the "verified by" label is computed from the certificate that actually opened, not from what was
+  asked for. Names (`?hn=`, the MP bar's name box) are display only,
   sent over the verified channel and never used for trust.
 
 Gate: `web-runtime/mp-trust-test.mjs` (CI_HEAVY, beside `mp-mesh-n`) pairs each attack with the honest
