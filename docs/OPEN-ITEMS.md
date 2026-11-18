@@ -314,7 +314,10 @@ Not covered by that: a real OS window and mouse, the BYO import flow before boot
   coverage, backing vs CSS size and the engine gauges.
 These lines exist only in that tab today; field telemetry (below) would keep them.
 
-**Field telemetry (proposed, not built).** The page already produces OTel-shaped telemetry (~120
+**Field telemetry (planned, deferred: [`superpowers/plans/2026-11-18-field-telemetry-dataset.md`](superpowers/plans/2026-11-18-field-telemetry-dataset.md)).**
+The owner wants the raw stream and replays kept long term for model training. That plan replaces the
+summary-only sketch below with gzipped raw batches → relay → Cloudflare R2 → a monthly local archive.
+Earlier sketch: The page already produces OTel-shaped telemetry (~120
 records/s: frame spans, the click-hop counters, `gui.*` gauges) but keeps it in-tab
 (`window.gxTelemetryBuffer`, console). Shipping a *summary* — watchdog verdicts, errors, gauges
 every 10 s, session/build/browser attributes, never raw spans — through a small Vercel function
