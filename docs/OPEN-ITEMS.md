@@ -284,6 +284,44 @@ ANGLE's documented per-platform defaults. **Neither has been run.**
 
 ---
 
+## 0p. v0.2.0: cursor moves but clicks do nothing, reported live — not reproduced ⚠️ (2026-11-18)
+
+**Report (owner, generals.fadilabib.com, v0.2.0):** "after starting the game, the mouse was moving
+but not clicking." Where exactly (menu / match / right after the BYO wizard), browser, OS,
+fullscreen, and whether it recovered: **not yet known**.
+
+**What changed in input since v0.1.0:** the upstream merge rewrote `SDL3Mouse::scaleMouseCoordinates`
+(it recomputes the aspect-fit rectangle in SDL logical coordinates instead of using our
+`getViewportRect` pixels); the web now reveals the main menu without waiting for motion (engine
+#4); `touch-controls.js` swallows native touch/pen pointer events (mouse untouched); the MP bar
+gained a name box and a join box.
+
+**Ruled out headlessly, 2026-11-18, Release build `a52b8e7c9`, real-GPU Chrome:**
+- clicking the auto-revealed main menu with no prior motion opens SOLO PLAY;
+- in a skirmish, a click reaches every hop (`input.sdl_left_down`, `input.wm_left_down`,
+  `input.wm_left_down_used` all 1);
+- at device-pixel ratios 1.25, 1.5 and 2, SOLO PLAY is hit where it is drawn (the coordinate
+  rewrite was the main suspect);
+- the canvas holds focus throughout.
+Not covered by that: a real OS window and mouse, the BYO import flow before boot, fullscreen.
+
+**When it happens again, before reloading:** DevTools Console, click a few times, wait 3 s, filter
+`gxinput`. The page watchdog (`web/game-html.mjs`) names the hop that lost the click:
+- `clicks reach the page but not SDL` -> browser focus/pointer routing (page side);
+- `... in-game input is disabled with no menu up (the §0o dead state)` -> §0o again;
+- `the GUI swallowed every click with no menu up` -> stale modal/captor in the engine GUI;
+- `mouse idle while sim runs -> {...}` -> its JSON has focus, fullscreen, pointer lock, canvas
+  coverage, backing vs CSS size and the engine gauges.
+These lines exist only in that tab today; field telemetry (below) would keep them.
+
+**Field telemetry (proposed, not built).** The page already produces OTel-shaped telemetry (~120
+records/s: frame spans, the click-hop counters, `gui.*` gauges) but keeps it in-tab
+(`window.gxTelemetryBuffer`, console). Shipping a *summary* — watchdog verdicts, errors, gauges
+every 10 s, session/build/browser attributes, never raw spans — through a small Vercel function
+that holds the ingest token and rate-limits, to a free OTLP backend, would have caught this report
+with its verdict. Needs: an anonymous session id only, no IPs kept, disclosed in the About panel
+with an opt-out (EU visitors).
+
 ## 0o. Mouse stops having any effect while the game keeps running — root cause found, fixed 2026-09-03 ✅ (shipped in v0.1.0; one plain-play occurrence unexplained ⚠️)
 
 Player repro (2026-09-03, live site): in a skirmish, ESC -> Options -> ESC; "the cursor still moved
