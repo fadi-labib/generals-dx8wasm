@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Options-persistence / detail-level boot test.
 //
 // Reproduces "change Detail in the Options menu, reload, come back to an empty screen with

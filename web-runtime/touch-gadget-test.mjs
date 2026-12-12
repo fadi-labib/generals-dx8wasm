@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Track A's gate, touch edition: does a synthetic TOUCH tap activate a real shell gadget?
 //
 // web-runtime/touch-test.mjs (this repo) already proves web/touch-controls.js

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Unit test for web/byo-manifest.js. Uses a real OPFS directory as the asset dir — no engine,
 // no game data. verify() is the load-bearing part: it must catch a missing file and a TRUNCATED
 // one, because those are the two failures OPFS actually produces (eviction, interrupted write).

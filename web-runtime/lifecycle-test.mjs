@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // What the engine does when the browser stops feeding it frames (the backgrounded-tab question).
 //
 // OPEN-ITEMS §1b carried two untested claims:

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Unit test for GXByo.probeCapabilities() — wizard step 1. Runs against a page served WITH
 // COOP/COEP (so crossOriginIsolated is true) and again WITHOUT them, because the second case
 // is the one that must be caught before the wizard promises anything.

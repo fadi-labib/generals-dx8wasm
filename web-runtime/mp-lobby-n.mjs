@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // D3: N players through the LOBBY GUI into a live match, with oracles that cannot pass vacuously.
 //
 // OPEN-ITEMS §3's last multiplayer gap: "the transport is proven; driving four instances through the

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // OPEN-ITEMS §0o -- "the mouse stops doing anything mid-match" -- reproduced by the player on
 // 2026-09-03 as: ESC (quit menu) -> Options -> ESC, after which the hardware cursor still moves but
 // no click has any effect and clicking does not recover. This drives exactly that on a real skirmish

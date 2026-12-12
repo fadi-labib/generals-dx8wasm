@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Verify WebGL context-loss handling end to end.
 //
 // Browsers revoke the WebGL context at will, and mobile browsers do it routinely when a tab

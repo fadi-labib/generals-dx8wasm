@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Track A's gate: drive Main Menu -> Options -> change a setting -> Back, entirely
 // headlessly, and assert it from evidence rather than from a human looking at a PNG.
 //

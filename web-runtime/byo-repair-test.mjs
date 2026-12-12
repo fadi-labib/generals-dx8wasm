@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The repair screen: what the player is offered when the boot check finds drift. Three branches
 // matter and all three are forced here -- required data missing (repair or reinstall, no
 // play-anyway), optional data missing (play-anyway allowed), and the folder no longer reachable

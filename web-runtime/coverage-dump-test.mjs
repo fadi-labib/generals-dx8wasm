@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Measure which D3D8 tokens a real playthrough actually asks for that this SDK does not
 // implement, instead of guessing from CONFORMANCE.md's curated feature list.
 //
@@ -512,7 +512,7 @@ independent samples of three different workloads.**
   return out;
 }
 
-// Several measured tokens have no entry in d3d8.h at all — that d3d8.h is a clean-room,
+// Several measured tokens have no entry in d3d8.h at all — that d3d8.h is an independently written,
 // partial reimplementation, so a token the game actively sets can legitimately be absent
 // from it. This is itself a result (the SDK's header is missing names for tokens the game
 // exercises), not a gap in this measurement's own work, so it gets its own section rather
@@ -555,7 +555,7 @@ function writeGapDoc(results, nameTable, ranAt) {
   const haveAny = results.map((r) => r.name);
   const skipped = SCENARIOS.map((s) => s.name).filter((n) => !haveAny.includes(n));
 
-  let out = `<!-- SPDX-License-Identifier: GPL-3.0-only -->
+  let out = `<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # D3D8 gap, as measured from a real playthrough
 
 This replaces guessing which of the SDK's known gaps (second texture stage,
@@ -636,7 +636,7 @@ REGEN_ONLY=1 node web-runtime/coverage-dump-test.mjs
 
 ## Tokens with no name in \`d3d8.h\`
 
-d3d8.h is this SDK's own clean-room, partial reimplementation of the D3D8 API surface — it
+d3d8.h is this SDK's own independently written, partial reimplementation of the D3D8 API surface — it
 only names the tokens the SDK has occasion to reference, so a token the game actively sets
 can legitimately have no entry in it. Its \`D3DRENDERSTATETYPE\` list stops at 148 and resumes
 at 168, which is why the two most interesting values below (153, 164) are absent from it.

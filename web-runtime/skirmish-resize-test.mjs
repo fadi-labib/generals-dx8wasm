@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // A skirmish started THROUGH THE MENU survives a resize. This closes the gap resize-resolution-test
 // cannot: its match half boots with `-file <map>`, which sets TheGlobalData->m_initialFile, and
 // Shell::showShellMap() returns early whenever that is set -- so the pass-3 regression's actual

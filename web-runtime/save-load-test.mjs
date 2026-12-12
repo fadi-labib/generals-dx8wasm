@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Task D1: the save/load UI round-trip, driven headlessly.
 //
 // What this closes: `user-data-test.mjs` already proves the STORAGE half — write to /gxuser,

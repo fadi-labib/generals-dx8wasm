@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Real-GPU headless. Capture the FULL console from page load, let the unattended
 // -file skirmish run until it crashes to black, and dump every error chronologically
 // so the FIRST fatal error (the primary crash) is visible before the proxy_async cascade.

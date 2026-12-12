@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // On-demand OPFS reads must be the DEFAULT (spec D1) with ?opfs=0 as the escape hatch — the
 // wizard tells the player their data stays on disk, and that is only true on this path.
 //

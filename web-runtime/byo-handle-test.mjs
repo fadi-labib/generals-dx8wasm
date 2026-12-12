@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Unit test for web/byo-handle.js — persisting the picked folder in IndexedDB so a repair can
 // re-import three files instead of two gigabytes. FileSystemDirectoryHandles are
 // structured-cloneable in Chromium, which is the whole reason this is possible.

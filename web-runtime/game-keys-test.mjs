@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // web/game-keys.js: do game keyboard shortcuts stay in the game instead of triggering the
 // browser's own accelerators?
 //

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Fast unit test for the local MQTT-over-WebSocket broker (web-mp/local-broker.mjs).
 // Boots serve-game.mjs, opens the page (signaling.js loads), and drives two
 // GxMqttClient instances through the LOCAL broker only: subscribe + publish +

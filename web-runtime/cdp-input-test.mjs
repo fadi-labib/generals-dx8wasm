@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // clickAt() must emit the hover nudge that the window manager needs before a press.
 // Sequence contract: two mouseMoved (offset then exact), then pressed, then released.
 //

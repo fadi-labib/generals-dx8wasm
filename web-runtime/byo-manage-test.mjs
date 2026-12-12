@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The Manage screen: change what is installed, delete everything, and run the deep contents
 // check.
 //

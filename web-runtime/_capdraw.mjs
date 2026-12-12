@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Real-GPU headless. Capture GXDRAW draw-state diag lines from page load, after the
 // game reaches in-game render. Move the mouse so the software cursor draws.
 import { chromium } from 'playwright';

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The machine oracle that replaces "boot a skirmish and *listen*".
 //
 // Why this exists: the asset shrink (docs/ASSET-SIZE.md) hinges on one question — can a file

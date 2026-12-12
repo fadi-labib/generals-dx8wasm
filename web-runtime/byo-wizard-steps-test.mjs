@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Content tests for wizard steps 0-2. probeCapabilities and scanFolder are stubbed so each
 // branch can be forced -- the point is what the screen SAYS and whether it lets the player past,
 // not whether the real probe works (byo-probe-test covers that).

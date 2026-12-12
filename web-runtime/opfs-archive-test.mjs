@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Gate the on-demand OPFS archive path on evidence, not on the game booting.
 //
 // The load-bearing assertion is opfs.read.count > 0 with opfs.read.bytes in the hundreds of

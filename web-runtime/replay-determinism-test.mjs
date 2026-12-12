@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Determinism gate: a replay recorded by this build must replay identically in it.
 //
 // The engine already CRCs the simulation and, during -replay playback, compares it against

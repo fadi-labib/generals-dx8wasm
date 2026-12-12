@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Multiplayer trust: a room member can no longer speak as another player, take another player's
 // slot, or redirect traffic with a forged introduction (docs/SECURITY-MP.md gaps 1-3).
 //

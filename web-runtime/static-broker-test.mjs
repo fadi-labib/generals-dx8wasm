@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Does a STATIC export actually rendezvous through a broker you run?
 //
 // OPEN-ITEMS §3 carried this as a loose end: the private on-origin signaling relay only exists

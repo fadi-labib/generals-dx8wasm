@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // ⚠️ THIS IS A VIEWER, NOT A TEST. No assertions, unconditional process.exit(0) (GT-20).
 //
 // And it earns its keep exactly as a viewer: first execution 2026-08-07 captured the MENU rather
@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 const ENG = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 8127;
 // /tmp, matching mp-2p.mjs and scratch-capture.mjs. The old default pointed into an agent
-// scratch dir (~/.claude-dev/jobs/<id>/), which existed for one run on one machine.
+// scratch dir (<agent-scratch>/jobs/<id>/), which existed for one run on one machine.
 const OUT = process.env.OUT || '/tmp/vid';
 const START = Number(process.env.START || 56000);   // first shot after asset load
 const SHOTS = Number(process.env.SHOTS || 12);

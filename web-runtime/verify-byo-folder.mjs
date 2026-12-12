@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Prove the BYO wizard can read a game folder — without a human at the folder picker.
 //
 // The trick is byo-scan-test's: navigator.storage.getDirectory() hands back a

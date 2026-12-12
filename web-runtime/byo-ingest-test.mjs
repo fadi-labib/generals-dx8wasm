@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Unit test for GXByo.ingest(). Asserts on what landed in OPFS and on the manifest that was
 // written -- NOT on "it did not throw". The selection must actually change what is copied;
 // otherwise the wizard's whole size promise is decoration.
