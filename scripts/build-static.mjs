@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Emit a self-contained static site (dist/) that runs GeneralsX wasm on ANY static host
 // (GitHub Pages, itch.io, object storage) — no server code required. A bundled COI service
 // worker injects the COOP/COEP headers that pthreads/SharedArrayBuffer need, so the game
@@ -10,6 +10,8 @@
 //   COPY_ASSETS=1 node scripts/build-static.mjs -> dist/ deployable as-is (copies the multi-GB bundle)
 //   BYO=1 node scripts/build-static.mjs         -> ships no game data; players import their own install
 //   BROKER=wss://host/mqtt [BROKER_ONLY=1]      -> MP signaling through a broker you run
+//   TURN_URLS=turn:h:3478,turns:h:5349 TURN_USERNAME=u TURN_CREDENTIAL=c [STUN_URLS=stun:h:3478]
+//                                               -> MP relay through a TURN server you run (replaces the shared public one)
 //   npx serve dist  (or any static server)      -> open /GeneralsMD/
 //
 // BYO=1 is the preferred deployment: licensing-safe and it removes the multi-GB download.
@@ -17,7 +19,7 @@ import { writeFileSync, mkdirSync, copyFileSync, existsSync, symlinkSync, rmSync
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execSync } from 'node:child_process';
-import { gameHtml } from '../web/game-html.mjs';
+import { gameHtml, parseIceEnv } from '../web/game-html.mjs';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 // Build stamp for the page's About panel: the three repos the served wasm is built from, plus the
@@ -81,13 +83,39 @@ if (brokerUrl) {
   console.error('BROKER_ONLY=1 without BROKER would leave the page with no broker at all'); process.exit(1);
 } else {
   console.warn('no BROKER set — MP signaling will use the free PUBLIC brokers (shared, rate-limited).');
+  console.warn('  fine for testing; for a public launch run your own.');
   console.warn('  run your own: node web-mp/broker-server.mjs, then BROKER=wss://…/mqtt when building.');
 }
+
+// ICE servers. By default the page uses public STUN plus the SHARED free "Open Relay" TURN with
+// PUBLIC credentials (web-mp/signaling.js): fine to try things, but best effort, shared by everyone
+// who uses it, and a dependency you do not control. TURN_URLS (+ TURN_USERNAME, TURN_CREDENTIAL)
+// bakes your own relay in INSTEAD of it; STUN_URLS replaces the public STUN list.
+//   TURN_URLS=turn:turn.example.com:3478,turns:turn.example.com:5349 TURN_USERNAME=u TURN_CREDENTIAL=c
+// SECURITY: these values are written into the page's JavaScript, so every visitor can read the
+// credential and use your relay with it (bandwidth abuse, relaying other traffic). A static
+// credential suits a private group or a trial. For a public launch, mint short-lived credentials
+// per visitor from your TURN provider's API (not implemented here).
+let ice;
+try { ice = parseIceEnv(process.env); } catch (e) { console.error(e.message); process.exit(1); }
+const usingOwnTurn = ice.turnUrls.length > 0;
+if (usingOwnTurn) {
+  console.log(`TURN: ${ice.turnUrls.join(', ')} (the shared public Open Relay is NOT included)`);
+  console.warn('  !  the TURN username/credential is baked into the page JS: anyone can read and reuse it.');
+  console.warn('  !  fine for a private group; for a public launch use short-lived credentials from your TURN provider.');
+} else {
+  console.warn('no TURN_URLS set — MP relay will use the SHARED public Open Relay TURN (public credentials, best effort).');
+  console.warn('  fine for testing; for a public launch run your own (coturn or a provider) and set');
+  console.warn('  TURN_URLS=turn:…  TURN_USERNAME=…  TURN_CREDENTIAL=… when building.');
+}
+if (ice.stunUrls.length) console.log(`STUN: ${ice.stunUrls.join(', ')} (replaces the default public STUN servers)`);
+if (brokerUrl && !brokerOnly)
+  console.warn('  note: BROKER without BROKER_ONLY keeps the public MQTT brokers as fallback (third parties see room keys).');
 
 // Static page: MP scripts under a copied mp/ dir, COI service worker, broker per the above.
 writeFileSync(join(out, 'index.html'),
   gameHtml({ arguments: engineArgs, mpPrefix: 'mp/', localBroker: false, coiServiceWorker: true,
-    byoAssets: byo, brokerUrl, brokerOnly, build: buildStamp }));
+    byoAssets: byo, brokerUrl, brokerOnly, build: buildStamp, ...ice }));
 console.log(`  build stamp: game ${buildStamp.game}, engine ${buildStamp.engine}, dx8wasm ${buildStamp.sdk}, ${buildStamp.date}`);
 
 // Root redirect: the game lives at /GeneralsMD/, and the deployment's ROOT URL is the first
@@ -113,7 +141,7 @@ copyFileSync(join(repo, 'web', 'gl-backend.js'), join(out, 'gl-backend.js'));
 // tabs mid-match instead of assigning a control group.
 copyFileSync(join(repo, 'web', 'game-keys.js'), join(out, 'game-keys.js'));
 // The game's own icon as the browser-tab favicon, from the GPL-3.0 engine tree. EA open-sourced
-// Generals and Zero Hour under GPL v3 and this project is GPL-3.0-only, so this art ships with us --
+// Generals and Zero Hour under GPL v3 and this project is GPL-3.0-or-later, so this art ships with us --
 // unlike anything from the player's retail install, which is read-only source data and is never
 // redistributed. Missing submodule is a warning, not a failure: a favicon is cosmetic, and the
 // engine wasm has already failed louder by then if the submodule really is absent.

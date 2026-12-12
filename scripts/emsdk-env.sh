@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Sourced (not run) by the build scripts, from the repo root: put the Emscripten SDK on PATH.
 #
 # The old one-liner -- command -v emcc || source "$HOME/emsdk/emsdk_env.sh" >/dev/null 2>&1 --

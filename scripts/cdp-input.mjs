@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Reusable CDP input for the headless harnesses.
 //
 // Why clickAt() is not just press+release: GameWindowManager forwards click messages

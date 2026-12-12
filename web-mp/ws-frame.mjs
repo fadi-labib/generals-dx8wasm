@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // GeneralsX Web - server-side WebSocket framing (RFC 6455), no dependencies.
 //
 // Shared by the two on-origin WebSocket endpoints, web-mp/local-broker.mjs (/mqtt) and

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Build a stand-in "Zero Hour install" folder so the BYO first-run wizard can be walked end to
 // end on a machine with no retail game data.
 //

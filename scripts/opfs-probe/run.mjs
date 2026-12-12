@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Build, serve and run scripts/opfs-probe/probe.cpp in headless Chrome, then print what the
 // engine thread reported. See probe.cpp's header for what is being asked and why.
 //

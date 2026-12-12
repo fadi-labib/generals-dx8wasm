@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Page-side telemetry sink. dx8wasm's dx8wasm_tel_pump() calls window.gxTelemetry once
 // a second with a chunk of NDJSON. We keep it in a bounded in-page buffer (so a live
 // tab can be inspected from DevTools) and echo each line to the console with a stable

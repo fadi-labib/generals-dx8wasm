@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // M2 regression: build + run the ABI-interop harness (engine-side TU on DXVK's
 // d3d8.h, driving dx8wasm's implementation) and assert the cleared pixel. Green
 // means the DXVK-header <-> dx8wasm-backend vtable interop holds.

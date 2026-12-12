@@ -9,7 +9,9 @@
 // plain object storage) cannot set response headers. This service worker injects them on the
 // client so the game runs cross-origin-isolated on ANY static host.
 //
-// Adapted from the well-known coi-serviceworker (gzuidhof, MIT). Include it from index.html
+// Adapted from coi-serviceworker (https://github.com/gzuidhof/coi-serviceworker), MIT License,
+// Copyright (c) 2021 Guido Zuidhof. The MIT permission notice is reproduced in
+// THIRD_PARTY_LICENSES.md at the repository root. Include it from index.html
 // with <script src="coi-serviceworker.js"></script> BEFORE loading the engine; on first load
 // it registers itself and reloads the page once so it can control all subsequent requests.
 

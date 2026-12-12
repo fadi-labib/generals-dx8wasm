@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The install manifest, and the boot-time check that reads it.
 //
 // What this replaces: hasAssets() used to test for the presence of a single marker file

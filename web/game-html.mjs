@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Single source of truth for the GeneralsX wasm game page, shared by the dev server
 // (scripts/serve-game.mjs) and the static-host export (scripts/build-static.mjs).
 //
@@ -13,6 +13,9 @@
 //                      work on static hosts that can't send COOP/COEP headers.
 //   logTags          - engine stderr tags (e.g. ['BRIDGE']) whose literal "[TAG]" lines are
 //                      forwarded to the console alongside errors/warnings. Dev server only.
+//   brokerUrl/brokerOnly - bake an MQTT signaling broker you run into the page (build-static.mjs BROKER=).
+//   turnUrls/turnUsername/turnCredential/stunUrls - bake your own ICE servers into the page
+//                      (build-static.mjs TURN_URLS= etc.; see parseIceEnv below).
 //   controlChannel   - true: load the LLM-general control client (control.js, window.gxControl)
 //                      before the engine. Dev server only; the static export never drives a bot.
 // Asset-bundle prefetch: halves the peak memory of the download.
@@ -105,6 +108,36 @@ const assetPrefetchScript = `<script>
 })();
 </script>`;
 
+// Validate the ICE options; returns { stun?: [...], turn?: {urls, username, credential} } or null
+// when nothing is set (defaults stay). Throws on a malformed value so a typo fails the build instead
+// of shipping a page that silently has no relay.
+function parseIceOpts({ turnUrls, turnUsername, turnCredential, stunUrls }) {
+  const out = {};
+  if (stunUrls.length) {
+    for (const u of stunUrls)
+      if (!/^stuns?:[^\s,]+$/.test(u)) throw new Error(`STUN URL must look like stun:host:port, got ${JSON.stringify(u)}`);
+    out.stun = stunUrls;
+  }
+  if (turnUrls.length) {
+    for (const u of turnUrls)
+      if (!/^turns?:[^\s,]+$/.test(u)) throw new Error(`TURN URL must look like turn:host:port or turns:host:port, got ${JSON.stringify(u)}`);
+    if (!turnUsername || !turnCredential)
+      throw new Error('TURN_URLS needs TURN_USERNAME and TURN_CREDENTIAL (a TURN relay refuses unauthenticated use)');
+    out.turn = { urls: turnUrls, username: turnUsername, credential: turnCredential };
+  } else if (turnUsername || turnCredential) {
+    throw new Error('TURN_USERNAME / TURN_CREDENTIAL set without TURN_URLS');
+  }
+  return out.stun || out.turn ? out : null;
+}
+
+// ICE options from the environment, shared by scripts/build-static.mjs and scripts/serve-game.mjs:
+//   TURN_URLS=turn:host:3478,turns:host:5349  TURN_USERNAME=u  TURN_CREDENTIAL=c  [STUN_URLS=stun:host:3478]
+export function parseIceEnv(env = process.env) {
+  const list = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
+  return { turnUrls: list(env.TURN_URLS), turnUsername: env.TURN_USERNAME || '',
+    turnCredential: env.TURN_CREDENTIAL || '', stunUrls: list(env.STUN_URLS) };
+}
+
 export function gameHtml(opts = {}) {
   const {
     arguments: argList = [],
@@ -114,6 +147,10 @@ export function gameHtml(opts = {}) {
     byoAssets = false,
     brokerUrl = '',
     brokerOnly = false,
+    turnUrls = [],        // ICE: your own TURN server(s) (turn:/turns: URLs); replaces the shared public relay
+    turnUsername = '',
+    turnCredential = '',
+    stunUrls = [],        // ICE: STUN server(s) replacing the default public ones (optional)
     build = null,   // { game, engine, sdk, date } short hashes + ISO date, stamped by build-static.mjs; absent on the dev server
     logTags = [],
     controlChannel = false,
@@ -179,9 +216,24 @@ export function gameHtml(opts = {}) {
       : `<script>try{window.gxNetConfig.mqttBrokers.unshift(${u});}catch(e){}</script>\n`;
   }
 
+  // ICE servers, same idea as the broker above. The defaults in web-mp/signaling.js are public STUN
+  // plus the SHARED free "Open Relay" TURN with public credentials. Setting turnUrls REPLACES that
+  // TURN entry (it is not kept as a fallback: the point is to stop depending on it); stunUrls
+  // replaces the default STUN list. Note for operators: a TURN username/credential written here is
+  // in the page JS, so everyone who loads the page can read it and can use your relay with it
+  // (bandwidth abuse). Fine for a small private group; for a public launch issue short-lived
+  // credentials from your TURN provider's API instead (not implemented here).
+  const iceCfg = parseIceOpts({ turnUrls, turnUsername, turnCredential, stunUrls });
+  const iceTag = iceCfg
+    ? `<script>try{(function(c,n){var s=c.iceServers.filter(function(e){var u=[].concat(e.urls)[0]||'';` +
+      `return /^turns?:/.test(u)?!n.turn:!n.stun;});` +
+      `if(n.stun)s.unshift({urls:n.stun});if(n.turn)s.push(n.turn);c.iceServers=s;})` +
+      `(window.gxNetConfig,${JSON.stringify(iceCfg).replace(/</g, '\\u003c')});}catch(e){}</script>\n`
+    : '';
+
   // favicon.ico is the game's own icon, taken from the GPL-3.0 engine tree
   // (engine/GeneralsX/GeneralsMD/Code/Main/Generals.ico) -- EA open-sourced Generals and Zero Hour
-  // under GPL v3 in 2025, and this project is GPL-3.0-only, so that art ships with us. It is NOT
+  // under GPL v3 in 2025, and this project is GPL-3.0-or-later, so that art ships with us. It is NOT
   // from the player's retail install: THAT is read-only source data and never redistributed.
   // Browsers request /favicon.ico unprompted, so the link tag is belt-and-braces for the BYO build
   // where the page lives under /GeneralsMD/ rather than at the site root.
@@ -210,10 +262,13 @@ export function gameHtml(opts = {}) {
 <div id=gxabout hidden>
   <div class=gxrow><b>GeneralsX built for Web</b> — by Fadi Labib, <a href="https://fadilabib.com" target=_blank rel=noopener>fadilabib.com</a></div>
   <div class=gxrow>A modified version of <a href="https://github.com/fbraz3/GeneralsX" target=_blank rel=noopener>GeneralsX</a>, the cross-platform port of EA's GPL-3.0 <i>Command &amp; Conquer: Generals — Zero Hour</i> source, compiled to WebAssembly.</div>
-  <div class=gxrow>Free software, <b>GPL-3.0</b>. Source of everything this page runs:
+  <div class=gxrow>Free software, <b>GPL-3.0-or-later</b>. Source of everything this page runs:
     <a href="https://github.com/fadi-labib/generals-dx8wasm" target=_blank rel=noopener>generals-dx8wasm</a> (this site),
     <a href="https://github.com/fadi-labib/GeneralsX/tree/wasm-build" target=_blank rel=noopener>GeneralsX wasm-build</a> (the engine),
     <a href="https://github.com/fadi-labib/dx8wasm" target=_blank rel=noopener>dx8wasm</a> (DirectX 8 on WebGL2).</div>
+  <div class=gxrow><a href="https://github.com/fadi-labib/generals-dx8wasm/blob/main/docs/PRIVACY.md" target=_blank rel=noopener>Privacy</a>
+    (what this page stores and which servers multiplayer contacts) ·
+    <a href="https://github.com/fadi-labib/generals-dx8wasm/issues/new/choose" target=_blank rel=noopener>Report a bug</a></div>
   <div class=gxrow>Not affiliated with or endorsed by Electronic Arts. "Command &amp; Conquer" is an EA trademark. No game assets are distributed: you bring your own copy of the game.</div>
   ${stamp}
   ${manageRow}<div class=gxrow><button id=gxaboutclose>Close</button></div>
@@ -236,16 +291,22 @@ canvas{display:block;width:100vw;height:100vh;background:#000;outline:none;
 #mptoggle{font:12px system-ui;cursor:pointer;background:none;border:0;color:#fff;opacity:.65;padding:0}
 #mpbar:hover #mptoggle,#mpbar.peers #mptoggle{opacity:1}
 #mpbar.peers #mptoggle{color:#5d8}
-#mpwrap{display:flex;gap:5px;align-items:center}
+#mpwrap{display:flex;gap:5px;align-items:center;flex-wrap:wrap;justify-content:flex-end;max-width:min(640px,calc(100vw - 40px))}
 #mpkey{width:170px;font:12px monospace}
 #mpname{width:84px;font:12px system-ui}
-#mpinfo{font:11px monospace;opacity:.9;white-space:nowrap}
+#mpinfo{font:11px monospace;opacity:.9;flex-basis:100%;text-align:right}
+#mpinfo:empty{display:none}
+#mpinfo.mpok{color:#7be39a}
+#mpinfo.mpwarn{opacity:1;color:#1a1000;background:#ffb020;font-weight:700;padding:2px 6px;border-radius:4px}
+#mpinfo.mpbad{opacity:1;color:#fff;background:#b3261e;font-weight:700;padding:2px 6px;border-radius:4px}
 #mpbar button{font:12px system-ui;cursor:pointer}
 #mpstat{opacity:.85;max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#gxaboutbtn{position:fixed;bottom:6px;right:6px;z-index:10;width:22px;height:22px;border-radius:50%;border:1px solid #fff6;
+/* z-index 100/101: above the first-run wizard (#gxw-root, 60) so source links and privacy info are
+   reachable before the wizard is finished */
+#gxaboutbtn{position:fixed;bottom:6px;right:6px;z-index:100;width:22px;height:22px;border-radius:50%;border:1px solid #fff6;
   background:#000a;color:#fff;font:italic 13px Georgia,serif;cursor:pointer;opacity:.55}
 #gxaboutbtn:hover{opacity:1}
-#gxabout{position:fixed;right:6px;bottom:34px;z-index:11;max-width:min(520px,calc(100vw - 24px));background:#0b0f17f2;color:#dfe6f2;
+#gxabout{position:fixed;right:6px;bottom:34px;z-index:101;max-width:min(520px,calc(100vw - 24px));background:#0b0f17f2;color:#dfe6f2;
   font:13px/1.45 system-ui,sans-serif;padding:12px 14px;border-radius:8px;border:1px solid #fff3;box-shadow:0 10px 30px #0008}
 #gxabout a{color:#8fc1ff}#gxabout code{font:12px monospace;color:#cbd5e1}#gxabout .gxrow{margin:0 0 8px}#gxabout .gxrow:last-child{margin:0}
 #gxabout button{font:12px system-ui;cursor:pointer}</style>
@@ -468,15 +529,22 @@ window.gxContextLost = function(){
     try { console.warn('[gxinput] ' + kind + ' -> ' + JSON.stringify(detail)); } catch (e) {}
   }
   var prev = { page: 0, sdl: 0, wm: 0, used: 0 };
+  var prevWin = { page: 0, sdl: 0, wm: 0, used: 0 };
   setInterval(function () {
     ingestHops();
     var d = { page: pageClicks - prev.page, sdl: hops.sdl - prev.sdl, wm: hops.wm - prev.wm, used: hops.used - prev.used };
     prev = { page: pageClicks, sdl: hops.sdl, wm: hops.wm, used: hops.used };
+    // The page counts a click the instant it happens; the engine's hop counters arrive in 1 Hz
+    // telemetry batches. Judged inside one 2 s window, clicks made late in the window always look
+    // lost ({page:2, sdl:0} fired 5-14 times per soak run with every press accounted for once the
+    // counters settled). So "page but not SDL" is judged one window late: the PREVIOUS window's
+    // clicks against what SDL reported in that window and this one.
+    var lag = prevWin; prevWin = d;
+    if (lag.page >= 2 && lag.sdl + d.sdl === 0) verdict('clicks reach the page but not SDL', { clicks: lag, next: d, engine: engineState(), hasFocus: document.hasFocus(), active: document.activeElement && document.activeElement.tagName });
     if (!d.page && !d.sdl) return;                       // nothing was clicked in this window
     var eng = engineState();
     var noMenu = eng['gui.quit_menu_visible'] === 0 && eng['gui.options_open'] === 0;
-    if (d.page >= 2 && d.sdl === 0) verdict('clicks reach the page but not SDL', { clicks: d, engine: eng, hasFocus: document.hasFocus(), active: document.activeElement && document.activeElement.tagName });
-    else if (d.sdl > 0 && eng['gui.input_enabled'] === 0 && noMenu) verdict('clicks reach the engine but in-game input is disabled with no menu up (the §0o dead state)', { clicks: d, engine: eng });
+    if (d.sdl > 0 && eng['gui.input_enabled'] === 0 && noMenu) verdict('clicks reach the engine but in-game input is disabled with no menu up (the §0o dead state)', { clicks: d, engine: eng });
     else if (d.sdl > 0 && d.wm > 0 && d.used === d.wm && noMenu && eng['gui.modal'] !== 1) verdict('the GUI swallowed every click with no menu up (stale modal/captor?)', { clicks: d, engine: eng });
   }, 2000);
   // Watchdog: once a second, if the game is still simulating (logic.frame advancing) but no pointer
@@ -529,7 +597,7 @@ var Module={canvas:document.getElementById('canvas'), arguments:${mapArg},
      so WebUDP.cpp's MAIN_THREAD_EM_ASM(gxNet.bind/send/recv) resolve during LAN play. -->
 <script src="${mpPrefix}netbridge.js"></script>
 <script src="${mpPrefix}signaling.js"></script>
-${controlTag}${brokerTag}<script src="${mpPrefix}lobby.js"></script>
+${controlTag}${brokerTag}${iceTag}<script src="${mpPrefix}lobby.js"></script>
 <script>
 (function(){
   var stat=document.getElementById('mpstat'), key=document.getElementById('mpkey');
@@ -562,17 +630,30 @@ ${controlTag}${brokerTag}<script src="${mpPrefix}lobby.js"></script>
     try{ nameIn.value=localStorage.getItem('gx-mp-name')||''; }catch(e){}
     nameIn.onchange=function(){ try{ localStorage.setItem('gx-mp-name', nameIn.value.trim()); }catch(e){} };
     // Who we are connected to, and how it was verified: the host code is the thing to compare;
-    // names are labels anyone can type (docs/SECURITY-MP.md).
+    // names are labels anyone can type (docs/SECURITY-MP.md). #mpinfo is the PERSISTENT line: unlike
+    // the status text it is never replaced by progress messages, so the verification state stays on
+    // screen for the whole session. The peer count sits beside it. An unverified host is styled
+    // apart (amber, bold) and says what to do about it.
+    var peerCount=0;
     function showInfo(){
-      var L=gxLobby, code=L.hostCode;
-      if (L.role==='host' && code) info.textContent='host code '+code+(L.myName?' · '+L.myName:'');
-      else if (L.role==='join' && L.hostSig && code)
-        info.textContent=(L.hostName?L.hostName+' · ':'')+'code '+code+(L.hostVerifiedBy?' ✓ '+L.hostVerifiedBy:' ⚠ unverified');
-      else info.textContent='';
+      var L=gxLobby, code=L.hostCode, t='', cls='', pc=peerCount>0?' · peers '+peerCount:'';
+      if (L.role==='host' && code) t='host code '+code+(L.myName?' · '+L.myName:'')+pc;
+      else if (L.role==='join' && L.hostSig && code) {
+        t=(L.hostName?'connected to '+L.hostName+' · ':'connected · ')+'host code '+code;
+        if (L.hostVerifiedBy) { t+=' ✓ verified by '+(L.hostVerifiedBy==='link'?'invite link':'host code'); cls='mpok'; }
+        else { t+=' ⚠ NOT verified: compare this code with the host'; cls='mpwarn'; }
+        t+=pc;
+      }
+      else if (L.role==='join' && L.joinProblem==='mismatch') { t='⚠ no host matches code '+code+': check it with the host'; cls='mpbad'; }
+      else if (L.role==='join' && code) t='waiting for a host with code '+code;
+      info.textContent=t; info.className=cls;
+      info.title=t;
     }
-    gxLobby.onStatus=function(t){ stat.textContent=t; showInfo(); };
-    // Turn the ⚔ MP button green + show the peer count once browsers are linked.
-    gxLobby.onPeers=function(n){ stat.textContent='peers '+n; bar.classList.toggle('peers', n>0); showInfo(); };
+    function setStat(t){ stat.textContent=t; stat.title=t; }
+    gxLobby.onStatus=function(t){ setStat(t); showInfo(); };
+    // Turn the ⚔ MP button green once browsers are linked; the count goes in #mpinfo, so it does
+    // not erase the connected/verified message the status line carries.
+    gxLobby.onPeers=function(n){ peerCount=n; bar.classList.toggle('peers', n>0); showInfo(); };
     // Stamp the room into the address bar so the current URL is a shareable invite link. A host's
     // link also carries its certificate fingerprint (hfp) and, as a label, its name (hn): a joiner who
     // opens it accepts only that host (docs/SECURITY-MP.md). hfp is public, not a secret; it only
@@ -588,27 +669,30 @@ ${controlTag}${brokerTag}<script src="${mpPrefix}lobby.js"></script>
     }
     document.getElementById('mphost').onclick=function(){
       var k=gxParseJoinInput(key.value).room||gxGenRoomKey(), nm=nameIn.value.trim(); key.value=k; shareable(k);
-      stat.textContent='hosting '+k+'…';
+      // Not "hosting" yet: the host code is the fingerprint of the tab's certificate, which exists
+      // only once host() has made it. Announcing hosting (or offering Copy invite) before that
+      // would show a room with no code to hand out.
+      setStat('starting room '+k+'…');
       gxLobby.host(k, { name: nm }).then(function(){
-        shareable(k, gxLobby.myFp, nm); copyBtn.hidden=false;
-        stat.textContent='hosting '+k+' — share the invite, or the room key and host code'; showInfo();
-      }, function(e){ stat.textContent=''+e; });
+        shareable(k, gxLobby.myFp, nm); copyBtn.hidden=false; showInfo();
+        setStat('hosting '+k+' — share the invite, or the room key and host code');
+      }, function(e){ setStat(''+e); });
     };
     copyBtn.onclick=function(){
       var url=location.origin+location.pathname+inviteQuery(gxLobby.key, gxLobby.myFp, gxLobby.myName);
-      var done=function(){ stat.textContent='invite copied — or tell them: room '+gxLobby.key+', code '+gxLobby.hostCode; };
+      var done=function(){ setStat('invite copied — or tell them: room '+gxLobby.key+', code '+gxLobby.hostCode); };
       try{ navigator.clipboard.writeText(url).then(done, function(){ key.value=url; key.select(); done(); }); }
       catch(e){ key.value=url; key.select(); done(); }
     };
     document.getElementById('mpjoin').onclick=function(){
       var p=gxParseJoinInput(key.value);
-      if(!p.room){ stat.textContent='enter a room key (XXXX-XXXX), optionally with the host code, or paste an invite link'; return; }
+      if(!p.room){ setStat('enter a room key (XXXX-XXXX), optionally with the host code, or paste an invite link'); return; }
       // A fingerprint from the page URL applies only when it agrees with any code in the box: a code
       // the player typed is never overridden by a hidden one (and lobby.join refuses a disagreement).
       var lp=linkParams(p.room), lfp=lp.hfp&&gxNormalizeFp(lp.hfp);
       var hfp=p.hfp||(lfp&&(!p.code||gxHostCode(lfp)===p.code)?lfp:null), code=p.code||lp.code||null;
-      shareable(p.room, hfp); stat.textContent='joining '+p.room+'…';
-      gxLobby.join(p.room, { hfp: hfp, code: code }, { name: nameIn.value.trim() }).catch(function(e){stat.textContent=''+e;});
+      shareable(p.room, hfp); setStat('joining '+p.room+'…');
+      gxLobby.join(p.room, { hfp: hfp, code: code }, { name: nameIn.value.trim() }).catch(function(e){setStat(''+e);});
     };
     // Shareable invite: opening the game with ?room=… pre-fills the room (and a host code given as
     // &hc=) and opens the MP bar, so a shared link is one click ('Join') from the host's room.
@@ -620,7 +704,7 @@ ${controlTag}${brokerTag}<script src="${mpPrefix}lobby.js"></script>
         var hc = lfp ? gxHostCode(lfp) : gxNormalizeHostCode(u0.get('hc')||''), hn = (u0.get('hn')||'').slice(0,24);
         key.value = rk + (hc ? ' ' + hc : '');
         bar.classList.remove('collapsed');
-        stat.textContent = 'click Join to enter '+rk+(hn?' (host: '+hn+')':'')+(hc?' — host code '+hc+' will be verified':'');
+        setStat('click Join to enter '+rk+(hn?' (host: '+hn+')':'')+(hc?' — host code '+hc+' will be verified':''));
       }
     } catch(e){}
   }

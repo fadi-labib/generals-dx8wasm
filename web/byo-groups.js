@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Which archive belongs to which group, and what the presets select.
 //
 // This is the single source of truth the wizard's size arithmetic and the manifest both read.

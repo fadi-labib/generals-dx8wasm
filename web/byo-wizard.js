@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The first-run wizard: a step machine plus its chrome. Step CONTENT lives in the step objects
 // (see byo-wizard-steps.js); this file only knows how to show one of them at a time, gate Next,
 // and resolve run()'s promise when the flow ends.

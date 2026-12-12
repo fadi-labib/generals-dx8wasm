@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // GeneralsX Web - multiplayer lobby (room rendezvous → WebRTC mesh → gxNet).
 //
 // Wires the signaling layer (GxSignaling over MQTT) and WebRTC peers
@@ -62,6 +62,8 @@ const GX_ANNOUNCE_FOR_MS = 60000;
 // attacker one MQTT publish but the host a peer connection; the game itself takes 8 players, and a
 // genuine joiner re-announces, so a refused join is retried rather than lost.
 const GX_MAX_UNPROVEN = 8;
+// Joiner that named a host (code or link): after this long with no host verified, say why not.
+const GX_VERIFY_REPORT_MS = 15000;
 
 class GxLobby {
   constructor() {
@@ -83,6 +85,9 @@ class GxLobby {
     this.hostName = '';           // joiner: the committed host's name
     this.names = new Map();       // host: vip -> joiner's name
     this.hostSig = null;          // joiner: the committed host's signaling id
+    this.joinProblem = null;      // joiner with a code/link: 'mismatch' (a host answered, wrong certificate) | 'silent' (nothing in time) | null
+    this._hostRejects = 0;        // joiner: candidate-host descriptions refused for not matching the expected host
+    this._verifyTimer = null;
     this._ctlSeq = 1;
     this._announceTimer = null;
     this.onStatus = null;         // (text) UI callback
@@ -131,6 +136,9 @@ class GxLobby {
     this.hostSig = null;
     this.hostVerifiedBy = null;
     this.hostName = '';
+    this.joinProblem = null;
+    this._hostRejects = 0;
+    this._clearVerifyTimer();
     this.myName = this._cleanName(opts && opts.name);
     const v = typeof verify === 'string' ? { hfp: verify } : (verify || {});
     const vFp = gxNormalizeFp(v.hfp), vCode = gxNormalizeHostCode(v.code);
@@ -164,6 +172,41 @@ class GxLobby {
         : ' (host unverified: use the invite link or the host code to verify it)'));
     }
     this._startQuality();
+    // A join that asked for a particular host (code or link) and has verified nothing after this long
+    // says so, instead of sitting on "Connecting..." forever. Never relaxes the check: it only reports.
+    if (vFp || vCode) this._verifyTimer = setTimeout(() => this._verifyTimeout(roomKey), GX_VERIFY_REPORT_MS);
+  }
+
+  _clearVerifyTimer() { if (this._verifyTimer) { clearTimeout(this._verifyTimer); this._verifyTimer = null; } }
+
+  // What a join with a host code / link tells the player when it cannot find that host.
+  _noMatchText() {
+    const code = this.hostCode;
+    return 'No host in room ' + this.key + ' matches ' + (this.hostFpFromLink ? 'the invite link (host code ' + code + ')' : 'host code ' + code) +
+      '. Check the code with the host, or join with the room key only.';
+  }
+
+  // A candidate host presented a certificate other than the one expected (GxRtcPeer refused its
+  // description; the connection is never made). Someone in the room answered, so the room exists
+  // and the code or link is what does not fit.
+  _onHostMismatch(sigId) {
+    if (this.role !== 'join' || this.hostSig) return;
+    this._hostRejects++;
+    this.joinProblem = 'mismatch';
+    this._status(this._noMatchText());
+  }
+
+  _verifyTimeout(roomKey) {
+    this._verifyTimer = null;
+    if (this.role !== 'join' || this.key !== roomKey || this.hostSig) return;
+    if (this._hostRejects) {
+      this.joinProblem = 'mismatch';
+      this._status(this._noMatchText());
+    } else {
+      this.joinProblem = 'silent';
+      this._status('No host has answered in room ' + roomKey + ' yet. Check the room key and that the host is online. ' +
+        'Still waiting for the host with ' + (this.hostFpFromLink ? 'the invite link (host code ' + this.hostCode + ')' : 'host code ' + this.hostCode) + '.');
+    }
   }
 
   // Joiner: broadcast a join/rejoin now and again every GX_ANNOUNCE_EVERY_MS until a host is
@@ -183,6 +226,8 @@ class GxLobby {
 
   leave() {
     this._stopQuality();
+    this._clearVerifyTimer();
+    this.joinProblem = null;
     if (this._announceTimer) { clearInterval(this._announceTimer); this._announceTimer = null; }
     for (const { peer, vip, pending } of this.peersBySig.values()) {
       try { peer.destroy(); } catch {}
@@ -320,6 +365,7 @@ class GxLobby {
       const want = this.expectHostCode;
       peer.acceptFp = (fp) => gxHostCode(fp) === want;   // checked before the description applies
     }
+    if (this.expectHostFp || this.expectHostCode) peer.onFpReject = () => this._onHostMismatch(from);
     peer.start();
     this._flushPending(from);
   }
@@ -338,6 +384,8 @@ class GxLobby {
     entry.pending = null;
     entry.fp = fp;                                          // re-dials must reach this same host
     this.hostSig = sigId;
+    this._clearVerifyTimer();
+    this.joinProblem = null;
     // Label what was actually checked against THIS channel's certificate, not what was asked for.
     this.hostVerifiedBy = this.hostFpFromLink && fp === this.expectHostFp ? 'link'
       : (this.expectHostCode && fp && gxHostCode(fp) === this.expectHostCode ? 'code' : null);

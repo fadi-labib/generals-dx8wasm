@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Read and write Westwood/EA BIGF archives (Generals / Zero Hour .big files).
 
 Why this exists: the asset shrink (docs/ASSET-SIZE.md) needs to re-encode the contents of

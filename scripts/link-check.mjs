@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // M3.6 regression: build the Zero Hour wasm target and assert the artifact links.
 // Green means the whole GeneralsX engine compiles + links against dx8wasm under
 // Emscripten. Running the binary is a later plan.

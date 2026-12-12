@@ -1,15 +1,15 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // GeneralsX Web - serverless P2P signaling.
 //
-// Ported from the author's battle-tested tunnel project
-// (https://github.com/Lolendor/localhost): a minimal MQTT 3.1.1 client over
-// public WebSocket brokers with automatic broker failover, used purely as a
-// signaling rendezvous. Players share a short room key (XXXX-XXXX); SDP
+// Design inspired by the WebRTC + MQTT signaling approach of
+// https://github.com/Lolendor/localhost.
+// A minimal MQTT 3.1.1 client over public WebSocket brokers with automatic
+// broker failover, used purely as a signaling rendezvous. Players share a short room key (XXXX-XXXX); SDP
 // offers/answers and trickle ICE flow over topics derived from the key:
 //     p2pt/{key}/req         - broadcast (join requests / host discovery)
 //     p2pt/{key}/to/{peer}   - unicast
 // After the WebRTC DataChannels connect, the brokers are out of the loop -
-// all game traffic is P2P (or via the TURN relays from ice.json).
+// all game traffic is P2P (or via the TURN relay in gxNetConfig.iceServers).
 //
 // Used by Phase 5 multiplayer (the WebUDP bridge). No backend required.
 //
@@ -17,7 +17,13 @@
 
 'use strict';
 
-// Filled by loader.js from ice.json (with these as fallback defaults).
+// ICE servers and MQTT brokers. These are the defaults: public STUN, the SHARED free "Open Relay"
+// TURN (public credentials, best effort) and three free public MQTT brokers. A static build can
+// replace them at build time (scripts/build-static.mjs: BROKER / BROKER_ONLY, TURN_URLS /
+// TURN_USERNAME / TURN_CREDENTIAL / STUN_URLS); the page then edits this object right after this
+// file loads (see web/game-html.mjs). A TURN credential baked in that way is readable by every
+// visitor and can be abused to relay other traffic; for a public launch use short-lived
+// credentials from your TURN provider's API instead.
 window.gxNetConfig = window.gxNetConfig || {
   iceServers: [
     { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
@@ -450,6 +456,7 @@ class GxRtcPeer {
     this.acceptFp = null;  // optional predicate a first fingerprint must satisfy (a host code)
     this.remoteFp = null;  // fingerprint of the remote description actually applied
     this.fpRejects = 0;    // remote descriptions refused for presenting another certificate
+    this.onFpReject = null; // (fp) called on each such refusal, so the UI can say a peer answered but did not match
     this.onDead = null; // keepalive misses / ICE failed — candidate for reconnect
     this.onRtt = null;  // (ms) smoothed RTT updates
     // stats
@@ -635,6 +642,7 @@ class GxRtcPeer {
         if ((this.expectFp && fp !== this.expectFp) || (!this.expectFp && this.acceptFp && !this.acceptFp(fp))) {
           this.fpRejects++;
           console.warn('[rtc] refused ' + msg.t + ' from ' + this.rid + ': it presents another certificate');
+          if (this.onFpReject) { try { this.onFpReject(fp); } catch (e) { console.warn('[rtc]', e); } }
           return;
         }
         if (!fp) { this.fpRejects++; return; }   // no usable fingerprint: nothing to hold it to

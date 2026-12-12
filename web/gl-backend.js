@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Which graphics backend did the browser actually give us, and is it the slow one?
 //
 // WHY THIS EXISTS. Chrome does not talk to the GPU directly; it goes through ANGLE, which

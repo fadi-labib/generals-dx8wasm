@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Guardrails for the Generals web port. Fast checks always; the capture gates need a
 # real GPU and a built engine, so they run only with CI_HEAVY=1 (locally or on a
 # self-hosted runner). Hosted runners have no GPU and cannot build a 3.5 GB-heap wasm
@@ -300,6 +300,17 @@ node web-runtime/mp-trust-test.mjs
 # that broker -- witnessed twice, by the mesh forming with public brokers removed and by the
 # broker's own topic log. Self-contained: it starts its own broker and static server.
 node web-runtime/static-broker-test.mjs
+# The multiplayer bar as a player drives it (real clicks/typing on Host, Join, Copy invite): host
+# code + invite URL on the clipboard, then joiners by invite link / room+code / key only / wrong
+# code / empty box, with the visible status ("verified by ...", "NOT verified") as the oracle.
+# Transport only (no engine boot); serves the game page through serve-game.mjs.
+node web-runtime/mp-bar-e2e-test.mjs
+# Deploy smoke of the static export: serves dist/ with NO COOP/COEP and checks the root redirect
+# keeps the invite query, COI + SharedArrayBuffer, the wasm (200/magic/md5), the About build stamp
+# and EA text, GitHub source links, and the BYO wizard. The main repo link is 404 while the repo
+# is private, hence ALLOW_PRIVATE_SOURCE=1 (drop it once public). Run it read-only against a live
+# site with SITE_URL=https://.../ instead.
+ALLOW_PRIVATE_SOURCE=1 node web-runtime/site-smoke-test.mjs
 # Lossy-but-open links: injects loss at the signaling layer and walks the whole recovery ladder
 # (keepalive death -> ICE restart -> re-dial). Guards the fix that stopped a 30%-loss link from
 # being torn down while it was still delivering traffic. Transport only, starts its own server.
@@ -426,6 +437,18 @@ GX_BUILD_DIR=build/wasm-engine node web-runtime/skirmish-resize-test.mjs
 # after every step; scenario B (a browser resize while Options is open) used to leave the match
 # paused, input disabled and no menu on screen -- every click dead.
 GX_BUILD_DIR=build/wasm-engine node web-runtime/esc-options-input-test.mjs
+# OPEN-ITEMS §0p ("the cursor moves but clicks do nothing", not reproduced) and §0o: five skirmishes
+# back to back in ONE page, menu -> SOLO PLAY -> SKIRMISH -> START -> play 60 s -> ESC -> EXIT -> YES
+# -> score screen -> main menu, all through the GUI with CDP-native input. Fails on a logic.frame
+# stall in any ticking phase, a menu transition past its deadline, any lost left press (page vs
+# input.sdl_left_down vs input.wm_left_down, settled per round), a state-based [gxinput] watchdog
+# verdict, a dirty gui.*/logic.paused state back at the menu, a crash or context loss, and on
+# pathological growth round after round (heap high-water > 40 MB/round, renderer RSS > 150 MB/round,
+# fps halved). ~9 min on the Release engine the export above selects. ROUNDS=30 for a long soak.
+# What it caught on 2026-12-12: the v0.2.0 engine (a52b8e7c9) leaked ~213 MB of heap per skirmish
+# (515 -> 3077 MB of the fixed 3584 MB over 12 rounds), a real per-match leak. The engine merged
+# with upstream 7de069bf8 holds the heap flat (~380 MB) and passes.
+node web-runtime/skirmish-soak-test.mjs
 # The lobby's default player name on the web: a SAVED "emscripten" (the hostname the old fallback
 # persisted for every existing player) is treated as unset and replaced by GX_WEB_DEFAULT_PLAYER,
 # and leaving the lobby writes the replacement back. Read through Module.FS, not a screenshot.
