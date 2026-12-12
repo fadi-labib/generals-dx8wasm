@@ -4,8 +4,6 @@
 What the public site (https://generals.fadilabib.com) does with your data. This describes the code
 in this repository as of the date below; it is not legal advice.
 
-<!-- OWNER: legal review / Impressum decision pending -->
-
 *Last checked against the code: 2026-12-12.*
 
 ## Short version
@@ -32,10 +30,9 @@ bounded) and prints them to the browser console with the prefixes `[gxotel]` and
 sends them anywhere. They are gone when you close the tab, and they are why a bug report asks you to
 copy console lines by hand.
 
-An **opt-in gameplay-data programme is planned but not active**: nothing is collected today. The
-plan is the telemetry plan (internal, not published).
-If it is built, it will be opt-in, will be disclosed in the About panel, and this file will be
-updated before it is switched on.
+An **opt-in gameplay dataset for research, including training game-playing models, is planned but
+not active**: nothing is collected today. If it is built, it will be opt-in, will be disclosed in the
+About panel, and this file will be updated before it is switched on.
 
 ## What is stored on your computer
 
@@ -104,3 +101,5 @@ Single-player and the import wizard use none of these servers.
 
 Questions or concerns: open an issue at <https://github.com/fadi-labib/generals-dx8wasm/issues>.
 For a security problem use [`SECURITY.md`](../SECURITY.md) instead.
+
+Operator: Fadi Labib (individual, non-commercial project). Contact: GitHub issues or the security policy.

@@ -359,7 +359,7 @@ class in the opposite direction. Policy now documented in
 from the mirror; anything unimplemented returns `D3DERR_INVALIDCALL`; a capability query
 derives from the same predicate the implementation enforces. The transferable audit question
 is "does this write what it claims to write", not "does this compile".
-*Evidence:* [sdk] `aeddc36..`, an internal plan (not published),
+*Evidence:* [sdk] `aeddc36..`, an earlier plan,
 regression coverage `runtime/test/render_state_smoke.cpp` scene 4; *pointer:*
 `docs/OPEN-ITEMS.md` §0.
 

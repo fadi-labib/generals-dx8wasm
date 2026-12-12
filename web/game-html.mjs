@@ -138,6 +138,31 @@ export function parseIceEnv(env = process.env) {
     turnCredential: env.TURN_CREDENTIAL || '', stunUrls: list(env.STUN_URLS) };
 }
 
+// Link-preview metadata (Open Graph + Twitter card). Unfurlers (Reddit, Mastodon, Bluesky, Discord,
+// LinkedIn) do not run JS and many do not follow a meta refresh, so the same block goes into the
+// game page AND the site-root landing page that scripts/build-static.mjs emits. The card image is
+// original artwork (scripts/make-og-card.mjs), never game art. URLs are absolute because unfurlers
+// need them; the game page is served at /GeneralsMD/ (dist/GeneralsMD/og-card.png).
+export const SITE_URL = 'https://generals.fadilabib.com/';
+export const OG_IMAGE_URL = 'https://generals.fadilabib.com/GeneralsMD/og-card.png';
+export function socialMeta() {
+  const title = 'GeneralsX for Web';
+  const desc = 'An unofficial browser port of the Zero Hour engine (WebAssembly, WebGL2, WebRTC multiplayer) that runs from your own copy of the game data; nothing is uploaded.';
+  return `<meta name="description" content="${desc}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="${title}">
+<meta property="og:description" content="${desc}">
+<meta property="og:url" content="${SITE_URL}">
+<meta property="og:image" content="${OG_IMAGE_URL}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="GeneralsX for Web: Zero Hour's open-source engine, running in the browser">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${title}">
+<meta name="twitter:description" content="${desc}">
+<meta name="twitter:image" content="${OG_IMAGE_URL}">`;
+}
+
 export function gameHtml(opts = {}) {
   const {
     arguments: argList = [],
@@ -269,11 +294,12 @@ export function gameHtml(opts = {}) {
   <div class=gxrow><a href="https://github.com/fadi-labib/generals-dx8wasm/blob/main/docs/PRIVACY.md" target=_blank rel=noopener>Privacy</a>
     (what this page stores and which servers multiplayer contacts) ·
     <a href="https://github.com/fadi-labib/generals-dx8wasm/issues/new/choose" target=_blank rel=noopener>Report a bug</a></div>
-  <div class=gxrow>Not affiliated with or endorsed by Electronic Arts. "Command &amp; Conquer" is an EA trademark. No game assets are distributed: you bring your own copy of the game.</div>
+  <div class=gxrow>EA has not endorsed and does not support this product. Not affiliated with or endorsed by Electronic Arts. "Command &amp; Conquer" is an EA trademark. No game assets are distributed: you bring your own copy of the game.</div>
   ${stamp}
   ${manageRow}<div class=gxrow><button id=gxaboutclose>Close</button></div>
 </div>`;
   return `<!doctype html><meta charset=utf-8><title>GeneralsX - Zero Hour in the browser</title>
+${socialMeta()}
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b0f17">
 <link rel="icon" href="favicon.ico">

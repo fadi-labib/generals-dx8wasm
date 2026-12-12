@@ -36,6 +36,10 @@ terms ([`LICENSE`](LICENSE)). New source files carry `SPDX-License-Identifier: G
 fast checks enforce it). Do not paste in code you do not have the right to relicense under the GPL,
 and do not paste in code from the retail game's closed components.
 
+## Conduct
+
+Participation is governed by the [Code of Conduct](CODE_OF_CONDUCT.md) (Contributor Covenant 2.1).
+
 ## Security
 
 Report vulnerabilities privately, see [`SECURITY.md`](SECURITY.md).

@@ -26,7 +26,7 @@ structural change: upstream now has its own browser port, and its hooks had to b
   12 rounds). Not present after the upstream merge. Found by `skirmish-soak-test.mjs`, which was
   written to chase the §0p click report and did not reproduce that.
 - **The click watchdog raised false alarms** (instant page counts against 1 Hz engine counters).
-  Judging one window late reduced them (4 per soak run, from 5 to 14) but did not remove them.
+  Judging one window late reduced them (false alarms per soak run fell from 5-14 to 4) but did not remove them.
 - **The first-run wizard covered the About button**, so a new visitor could not reach the source
   links. Fixed.
 - **The "NOT verified" warning in the multiplayer bar was overwritten within a quarter second**
@@ -50,4 +50,4 @@ structural change: upstream now has its own browser port, and its hooks had to b
 - Windows, macOS and low-end hardware have not been measured (§0d).
 - The page's JS heap grew 45 to 60 MB per soak round on both engines; cause not separated from the
   harness's own DevTools connection.
-- GitHub Actions does not run (account billing); `CI_HEAVY=1 scripts/ci.sh` locally is the evidence.
+- GitHub Actions runs the fast path (`scripts/ci.sh` without `CI_HEAVY`: guardrails and engine-free suites) on every push and pull request since the repo became public on 2026-12-12, and it is green on `main`. It does not build the engine or run the GPU and multiplayer gates; `CI_HEAVY=1 scripts/ci.sh` run locally before a release is the evidence for those.

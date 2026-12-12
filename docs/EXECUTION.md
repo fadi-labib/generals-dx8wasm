@@ -1,7 +1,7 @@
 # Execution plan
 
 Concrete, ordered milestones to get **GeneralsX** (submodule `engine/GeneralsX`,
-human-authored `fbraz3/GeneralsX`) rendering in the browser via **dx8wasm**. Each
+`fbraz3/GeneralsX`) rendering in the browser via **dx8wasm**. Each
 milestone has a checkable deliverable. We work top-down; most graphics work lands
 in the dx8wasm SDK (sibling repo), driven by its coverage layer.
 
@@ -50,8 +50,7 @@ Added a `wasm` CMake preset + toolchain (`scripts/build-engine.sh`) and a
 `dx8.cmake` wasm branch that compiles the dx8wasm backend sources into
 `dx8wasm_backend` and points `d3d8lib` at it. `dx8wrapper.cpp` binds
 `Direct3DCreate8` as a statically-linked symbol (no `dlopen`) under
-`__EMSCRIPTEN__`. Bottom-up checkpoints M3.1–M3.6 (see the plan under
-the internal plans, not published). Entry point is the engine's existing `SDL3Main.cpp`
+`__EMSCRIPTEN__`. Bottom-up checkpoints M3.1–M3.6 (an earlier plan covered them). Entry point is the engine's existing `SDL3Main.cpp`
 (selected when not `WIN32`) — no separate `WebMain` was needed. GeneralsMD (ZH)
 only; tools/tests/SagePatch off; audio via MiniAudio; FFmpeg/fontconfig/SDL3_image
 deferred. **Deliverable met**: the engine configures **and** every library compiles.

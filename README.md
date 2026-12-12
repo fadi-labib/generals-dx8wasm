@@ -1,9 +1,14 @@
-# Command & Conquer Generals: Zero Hour — in the browser
+# GeneralsX for Web
+
+An unofficial browser port of the open-source engine of Command & Conquer Generals: Zero Hour.
 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 [![Latest tag](https://img.shields.io/github/v/tag/fadi-labib/generals-dx8wasm?label=release)](https://github.com/fadi-labib/generals-dx8wasm/tags)
-[![CI](https://img.shields.io/github/actions/workflow/status/fadi-labib/generals-dx8wasm/ci.yml?branch=main&label=CI)](https://github.com/fadi-labib/generals-dx8wasm/actions/workflows/ci.yml)
+[![fast checks](https://img.shields.io/github/actions/workflow/status/fadi-labib/generals-dx8wasm/ci.yml?branch=main&label=fast%20checks)](https://github.com/fadi-labib/generals-dx8wasm/actions/workflows/ci.yml)
 [![Play in browser](https://img.shields.io/badge/play-generals.fadilabib.com-green.svg)](https://generals.fadilabib.com)
+
+The GitHub check covers lint-level guardrails and engine-free tests only. Engine, GPU and multiplayer
+gates run locally (`CI_HEAVY=1 scripts/ci.sh`); see [Testing](#testing).
 
 The Zero Hour engine running in a browser tab: WebAssembly engine, WebGL2 renderer, real audio,
 LAN multiplayer over WebRTC. You bring your own copy of the game data.
@@ -17,7 +22,9 @@ reimplementation of the D3D8 subset the engine uses. Everything web-specific sit
 **No game data is included.** You supply your own retail Zero Hour install, see
 [Assets](#assets-bring-your-own).
 
-> **Disclaimer.** Not affiliated with or endorsed by Electronic Arts. See
+> **Disclaimer.** EA has not endorsed and does not support this product. Not affiliated with
+> Electronic Arts. "Command & Conquer", "Generals" and "Zero Hour" are trademarks of Electronic Arts
+> Inc., used here only to name the game this engine runs. See
 > [Disclaimer and legal](#disclaimer-and-legal).
 
 ---
@@ -75,7 +82,17 @@ This project is three public repositories, all GPL-3.0:
 | [fadi-labib/GeneralsX](https://github.com/fadi-labib/GeneralsX/tree/wasm-build) (`wasm-build` branch) | the engine fork, a submodule here. Upstream: [fbraz3/GeneralsX](https://github.com/fbraz3/GeneralsX), itself derived from EA's GPL-3.0 source release and [TheSuperHackers](https://github.com/TheSuperHackers) |
 | [fadi-labib/dx8wasm](https://github.com/fadi-labib/dx8wasm) | the DirectX 8 to WebGL2 SDK |
 
-Contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md).
+Contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md). Conduct: [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
+
+### Related work
+
+Upstream GeneralsX also ships its own browser build at [play.generalsx.org](https://play.generalsx.org/)
+(WebGPU renderer, single-player, your own game data; checked 2026-12-13), and other people have built
+browser ports of Zero Hour too. This project is a separate port with different choices: a Direct3D 8
+translation layer to WebGL2 (dx8wasm), its own WebRTC multiplayer, an import wizard that reads your own
+install in the browser, and an optional MCP server so a language model can command a skirmish. A dated
+side-by-side of the two designs is in [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md) §CMP. Upstream
+GeneralsX is merged here regularly, and fixes should flow both ways.
 
 ---
 
@@ -109,7 +126,7 @@ Verified either in a live tab or by a real-GPU headless capture:
 - **Boots to the shell menu** with the correct Zero Hour backdrop
 - **Skirmish** against AI opponents — 147 maps, all factions, selectable difficulty
 - **Campaign missions** — single-player, with their own scripts and objectives
-- **Multiplayer** — LAN over WebRTC, room-code invite links, 4-player transport verified
+- **Multiplayer** — LAN over WebRTC, room-code invite links; 2 to 4 instances in live matches on one machine verified, two people on different home networks not yet (see [Multiplayer](#multiplayer))
 - **Audio** — music, SFX, unit voices (OpenAL + FFmpeg)
 - **Saved games, replays and settings persist** across reloads (IndexedDB)
 - **Authentic mouse cursors** and smooth text
@@ -433,6 +450,13 @@ All three go in the same box. Set a name and the bar shows who you are connected
   `TURN_USERNAME` / `TURN_CREDENTIAL` / `STUN_URLS` for the relay (see the tables above; a TURN
   credential in a static page is visible to every visitor).
 
+**What is tested.** Multi-tab and multi-context transport, the lobby GUI into live 2 to 4 instance
+matches on one machine, recovery from lossy links, and the trust model
+([`docs/SECURITY-MP.md`](docs/SECURITY-MP.md)). **Not verified yet:** a match between two people on
+different home networks. Internet play relies on free public signaling brokers and a shared public
+relay, so connections can fail under load; same-network play and invite links are the most reliable
+path. If you try it across networks, reports are welcome, whether it worked or not.
+
 Details in [`docs/MULTIPLAYER.md`](docs/MULTIPLAYER.md).
 
 ---
@@ -571,7 +595,8 @@ is preserved in `bringup/` (`node scripts/serve.mjs`).
 
 ## Disclaimer and legal
 
-- **Not affiliated with or endorsed by Electronic Arts.** "Command & Conquer", "Generals" and
+- **EA has not endorsed and does not support this product.** Not affiliated with or endorsed by
+  Electronic Arts. "Command & Conquer", "Generals" and
   "Zero Hour" are trademarks of Electronic Arts Inc. This is an independent, unofficial project.
 - **No game assets are distributed.** The site and this repo contain no `.big` archives, movies,
   or other EA content. You bring your own copy; the import wizard copies it into your own browser's
@@ -582,8 +607,6 @@ is preserved in `bringup/` (`node scripts/serve.mjs`).
   additional terms (in `LICENSE.md` of the engine tree) apply to it: modified versions must be
   marked as such and not presented as the original.
 - This is a modified version, and the page says so in its About (i) panel.
-
-<!-- OWNER: legal review / Impressum decision pending -->
 
 ## Licence
 

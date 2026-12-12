@@ -31,9 +31,9 @@ Plus, on **every later boot**: read the manifest, verify the install against it 
 route to one of four outcomes — boot, repair, first-run wizard, or *adopt* a pre-wizard install.
 
 **Design decisions** are in
-the internal design spec (not published)
+an earlier design spec
 (D1–D7). The **implementation plan** and its 18 tasks are in
-the internal plan (not published).
+an earlier plan.
 
 ### The three claims the feature refuses to make
 

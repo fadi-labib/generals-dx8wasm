@@ -214,7 +214,7 @@ observed completing end to end** — it should be run before the next claim that
   is a relative path, so it survived the `/home/` sweep, but it encodes the same assumption: that the
   filesystem around the repo has a particular shape. Left as-is — it works here and vendoring or
   submoduling it is a larger decision — but it is the next instance of this class.
-- **Markdown was not swept.** The internal plans (not published) and the dated `RESULTS-*` files still contain
+- **Markdown was not swept.** The earlier plans and the dated `RESULTS-*` files still contain
   an old absolute checkout path (missing a directory level). Those are historical
   records of what was run at the time and are left alone deliberately. The **live** operational docs
   were corrected — `MANUAL-TESTS.md`, `MULTIPLAYER.md`, `VIDEO.md`, `SESSION-RECORD-2026-08.md` — since

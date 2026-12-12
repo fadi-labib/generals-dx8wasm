@@ -1,6 +1,6 @@
 # Results — 2026-07-21: Web roadmap autonomous execution (session 2)
 
-Executing the approved web roadmap (internal design spec, not published)
+Executing the approved web roadmap
 autonomously: commit + verify each change, log to docs + memory. This note records what
 landed, how it was verified, and the two verification walls that bound headless autonomy.
 

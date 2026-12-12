@@ -141,8 +141,7 @@ sorts after its base `<name>.big`, ZH now wins for every shared file, matching r
 **Verified (headless):** map cache **55 → 147** maps; `ShellMapMD` found; `m_shellMapOn`
 stays TRUE (backdrop gate passes); game still boots cleanly (no regression from the broader
 ZH-wins change). Full method + gotchas in memory `generals-dx8wasm-mapcache-precedence`.
-This is sub-project **A** of the web roadmap
-(internal design spec, not published); it also unblocks the map picker
+This is sub-project **A** of the web roadmap; it also unblocks the map picker
 (C) and MP lobby map list (E). Whether the shell map *visually renders* (vs merely being
 gate-enabled) is tracked under roadmap sub-project **B**.
 

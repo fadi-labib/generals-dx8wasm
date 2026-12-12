@@ -2,8 +2,8 @@
 
 What changed between release v0.1.0 (September) and v0.2.0 (deployed 2026-11-16), as merged PRs,
 in the order the work happened. Every item below was gated by `CI_HEAVY=1 scripts/ci.sh` locally.
-GitHub Actions did not run for any of it (the account's billing blocked job start), so the local
-heavy run is the evidence.
+GitHub Actions did not run for any of it at the time (the account's billing blocked job start), so the
+local heavy run is the evidence. From 2026-12-12 the fast path runs on GitHub again.
 
 ## 1. Cleanup and the open-items pass (2026-11-15)
 

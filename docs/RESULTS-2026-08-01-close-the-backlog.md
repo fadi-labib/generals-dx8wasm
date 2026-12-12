@@ -1,6 +1,6 @@
 # Results — close-the-backlog, Tiers A and B (2026-07-31 → 08-01)
 
-Execution record for the close-the-backlog plan (internal, not published).
+Execution record for the close-the-backlog plan.
 Tiers A and B are complete. Tier C is blocked on missing source data; Tier D was not started.
 Remaining work lives in [`OPEN-ITEMS.md`](OPEN-ITEMS.md) — this file is the narrative, not the
 backlog.

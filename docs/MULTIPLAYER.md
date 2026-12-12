@@ -1,6 +1,6 @@
 # Multiplayer (WebRTC LAN over the browser)
 
-**Status: working, machine-verified only.** A full N-player LAN match runs browser↔browser —
+**Status: working, machine-verified only; not yet verified between two people on different networks.** A full N-player LAN match runs browser↔browser —
 host creates a game, joiners discover and join it, all reach the shared game
 lobby, and `PLAY GAME` launches a clock-synced lockstep match with no misrouted
 packets. Verified headless via [`../web-runtime/mp-lobby-n.mjs`](../web-runtime/mp-lobby-n.mjs)
@@ -10,10 +10,13 @@ found to be a zero-assertion viewer stuck at the ONLINE/NETWORK submenu (`GT-20`
 deleted 2026-08-08) — the historical record is
 [RESULTS-2026-07-20-multiplayer-and-video.md](RESULTS-2026-07-20-multiplayer-and-video.md).
 
-⚠️ **A real second player is NOT verified.** Every instance above runs headless on one machine.
-No match with a second human on a second machine over a real network has ever been run — that
-needs a human and lives in [MANUAL-TESTS.md](MANUAL-TESTS.md), starting with the secure-context
-trap (a phone on `http://<LAN-IP>` can never work).
+⚠️ **What has and has not been tested.** Tested (headless, one machine): multi-tab and multi-context
+transport, the lobby GUI into live 2 to 4 instance matches, recovery from lossy links, and the trust
+model ([SECURITY-MP.md](SECURITY-MP.md)). **Not verified yet:** a match between two people on
+different home networks, or any match with a second human on a second machine over a real network.
+That needs a human and lives in [MANUAL-TESTS.md](MANUAL-TESTS.md), starting with the secure-context
+trap (a phone on `http://<LAN-IP>` can never work). If you try it, please report what happened (both
+outcomes help): <https://github.com/fadi-labib/generals-dx8wasm/issues/new/choose>.
 
 This document is the durable reference for how it works, how to use it, and how to test it.
 
