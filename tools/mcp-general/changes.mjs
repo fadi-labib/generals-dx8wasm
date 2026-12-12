@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // "Since your last look" and factual alerts, computed in the MCP server from two
 // raw engine snapshots of the same match. The first live match showed the model

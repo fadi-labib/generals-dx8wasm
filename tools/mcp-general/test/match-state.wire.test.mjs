@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict';
 import { bootGame } from './lib/game-harness.mjs';
 const g = await bootGame({ extra: '-bridge -aidifficulty hard -slowmofps 30', port: 8143 });

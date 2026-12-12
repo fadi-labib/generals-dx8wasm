@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Order-safety for `deliver()`'s "since last look" baseline (mcp-server.mjs
 // `lastLook`). Two concurrent tool calls can have their `control.send`

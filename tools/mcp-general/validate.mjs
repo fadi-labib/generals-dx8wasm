@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Validate tool arguments against the JSON Schemas in tools.mjs. The MCP SDK's low-level
 // Server does no schema checking, so without this every enum, range and length advertised by

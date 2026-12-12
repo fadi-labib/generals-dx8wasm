@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Task 10 fix round 1 (a-c) — `wait` must tolerate observe replies that have
 // no frame at all (the engine's `{ready:false, reason:'bound player not
 // found'}` shape), rather than computing NaN game seconds from `undefined -

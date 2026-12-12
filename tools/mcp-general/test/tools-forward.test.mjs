@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Task 5.3 — each MCP tool forwards the correct control-channel op.
 // Drives every tool through a real MCP client (in-memory transport) with a
 // capturing mock control, and asserts the op + args that reach control.send().

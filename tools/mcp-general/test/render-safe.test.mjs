@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Bug: the engine can answer a failed op with `{"accepted":false,"reason":
 // "exception in bridge op"}` (no `ready` field; ControlBridge.cpp ~787).
 // Before the fix, list_regions passed that reply through unchanged and

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // End-to-end wire test for the fighting skirmish-AI opponent (Task 4.3). The
 // spec's v1 "done" is "watch an MCP agent play a complete macro game AGAINST THE
 // BUILT-IN AI." The bare -file bring-up used to make slot 0 an idle human that

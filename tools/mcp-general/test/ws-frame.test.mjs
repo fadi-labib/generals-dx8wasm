@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The shared framing refuses a frame whose header claims more than WS_MAX_FRAME bytes before
 // buffering anything, and both endpoints drop that client instead of growing a buffer forever.
 import assert from 'node:assert/strict';

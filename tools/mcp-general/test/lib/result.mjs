@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The tool result's data: the last text block (compact JSON), always — never
 // structuredContent. mcp-server.mjs no longer sends structuredContent
 // (Claude Code 2.1.283 shows only structuredContent when present, hiding the

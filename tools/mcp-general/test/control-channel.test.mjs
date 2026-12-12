@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Unit test for tools/mcp-general/control-channel.mjs.
 //
 // Starts a real node:http server, attaches the control channel, then connects

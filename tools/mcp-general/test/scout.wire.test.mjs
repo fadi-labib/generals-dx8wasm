@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // End-to-end wire test for the `scout` write op (Task 3.4, spec A.5). Drives the
 // real wasm game over the WebSocket and asserts that a MOVE order (not an
 // attack-move) is issued to ONE cheap/mobile unit toward a named region.

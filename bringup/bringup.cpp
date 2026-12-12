@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // generals-dx8wasm bring-up harness. Drives the dx8wasm SDK the way the Generals
 // engine will — through the public surface ONLY: the runtime contract
 // (dx8wasm_init + input pump), the stock D3D8 API, and the compatlib (windows.h

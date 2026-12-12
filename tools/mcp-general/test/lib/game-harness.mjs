@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Boot the real game headless for a wire test: serve-game in-process with the given flags, a
 // headless Chrome on the page over CDP, console capture, wait for the match and the bridge bind.
 import { spawn } from 'node:child_process';

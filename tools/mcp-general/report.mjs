@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Plain-text report line(s) for a tool result, meant for a human or a model
 // to skim before it bothers with the JSON block. Pure function, no I/O.

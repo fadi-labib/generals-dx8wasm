@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Task 5.4 — tools/list discovery conformance (spec Appendix B).
 // Connects a real MCP client to the server over an in-memory transport pair and
 // asserts tools/list returns all nine v2 tools with a name, description, and a

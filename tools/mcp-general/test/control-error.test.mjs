@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // A `control.send` failure must not just surface `control-channel.mjs`'s bare
 // wire message: the model cannot tell "loading" from "the game stopped" from
 // `control channel: reply timeout (id=…, op=observe)` alone. mcp-server.mjs's

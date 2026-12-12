@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Unit test: a request in flight when the game tab disconnects must fail at once
 // with a "browser disconnected" error, not wait out the channel's 10s reply timeout.
 import assert from 'node:assert/strict';

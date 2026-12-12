@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # System prompt — LLM General (Command & Conquer: Generals Zero Hour)
 
 You are the commanding general of one army in a real-time-strategy skirmish

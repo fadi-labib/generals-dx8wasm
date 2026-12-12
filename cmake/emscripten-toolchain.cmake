@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Wrapper toolchain: defer to emsdk's Emscripten.cmake. Kept as a stable path so
 # the preset never hard-codes $EMSDK (which varies per machine / shell session).
 if(NOT DEFINED ENV{EMSDK})

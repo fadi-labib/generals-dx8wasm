@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // End-to-end wire test for the first control-channel WRITE op (Task 3.1):
 // `set_build_list` (spec A.2 set_build_priorities). Drives the real wasm game
 // over the WebSocket and asserts the reordered build list echoes back.

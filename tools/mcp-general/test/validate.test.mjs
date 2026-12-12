@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The MCP server enforces the schemas tools/list advertises: a bad call is refused with
 // isError and never reaches the control channel; wait() never sleeps for NaN.
 import assert from 'node:assert/strict';

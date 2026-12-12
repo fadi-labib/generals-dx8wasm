@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // GeneralsX Web - Node-side LLM control channel (server side of gxControl).
 //
 // The BROWSER (web-mp/control.js) connects TO this /control endpoint as the

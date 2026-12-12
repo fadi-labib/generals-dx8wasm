@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Unit test for web-mp/control.js poll(): a request that fits is copied into the
 // engine's buffer; one that does not is answered with an error reply (the engine
 // never retries, so dropping it would leave the caller waiting on its timeout).

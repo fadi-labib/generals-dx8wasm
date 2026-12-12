@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Task 8.1 — scripted-agent end-to-end acceptance.
 // Exercises the FULL stack the way a real LLM would: an MCP client calls the
 // MCP server's tools, which forward over the live /control WebSocket to the

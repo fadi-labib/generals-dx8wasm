@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Round B: start aliases on a map with more starts than players. A bare -file/-bridge launch
 // fills only slots 0 (USA, Player_1_Start) and 1 (China, the bridge, Player_2_Start), so on a
 // 4-start map two starts belong to nobody. Before the fix the bridge named every start except

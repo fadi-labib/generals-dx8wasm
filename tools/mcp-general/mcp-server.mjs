@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // MCP server for the LLM General. Exposes the nine v2 tools (tools.mjs) over the
 // Model Context Protocol; every tools/call validates the tool name, then

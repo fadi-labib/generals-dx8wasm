@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // build_plan mirrors the AI's build list, and a successful build_now flips exactly the
 // requested entry to queued -- the read-back no other cause can produce.
 import assert from 'node:assert/strict';

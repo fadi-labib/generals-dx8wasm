@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // observe must say ready:false until the bridge binds, then ready:true for the bound player.
 //
 // The bridge can bind very quickly (skirmish AI + -slowmofps 30 on a real GPU), so a single
