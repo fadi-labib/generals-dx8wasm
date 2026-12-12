@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # What the game needs that is NOT inside a `.big` archive
 
 **The complete list, audited 2026-08-07.** Both asset paths — the packed bundle and the BYO import —

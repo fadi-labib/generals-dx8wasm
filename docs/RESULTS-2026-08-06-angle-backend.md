@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Results — 2026-08-06: the port is 2.3× faster on ANGLE/Vulkan, and the GPU was never the limit
 
 A player reported the game "much slower overall than my other machine, which is less powerful",

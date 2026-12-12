@@ -1,0 +1,62 @@
+name: Bug report
+description: Something in the browser game is broken or behaves wrongly
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks. This site needs your own copy of Zero Hour and desktop Chrome or Edge. Please do not
+        attach game files. For security problems use the private policy instead (link on the issue
+        chooser page).
+  - type: input
+    id: build
+    attributes:
+      label: Build stamp
+      description: Click the (i) button at the bottom right of the page and copy the "Build ... engine ... dx8wasm ..." line.
+      placeholder: "Build abc1234 · engine def5678 · dx8wasm 9012abc · 2026-12-01"
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and OS
+      placeholder: "Chrome 140 on Windows 11"
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did it happen?
+      options:
+        - Main menu or options
+        - In a match (skirmish or campaign)
+        - Import wizard or game-data repair
+        - Multiplayer
+        - Loading or startup
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, what you saw instead. Does it happen every time? Did a reload fix it?
+    validations:
+      required: true
+  - type: textarea
+    id: gxinput
+    attributes:
+      label: Console lines filtered by gxinput
+      description: Only for mouse or keyboard not responding. Open DevTools (F12), Console, click a few times, wait 3 seconds, type `gxinput` in the filter box and paste the lines, before reloading.
+      render: text
+  - type: textarea
+    id: gl
+    attributes:
+      label: GPU line from the console
+      description: The console line that starts with `[gl] backend=` (vendor, backend and renderer). Useful for graphics problems.
+      render: text
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Screenshots, other console errors, multiplayer room role (host or joiner).

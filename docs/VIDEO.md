@@ -6,7 +6,7 @@
 > `Module.arguments` so nothing suppressed the intro. Real-GPU captures at 7 s, 9 s, 11 s, 12 s,
 > 16 s, 20 s and 30 s **all show the shell menu** — at 7 s with only 68 telemetry spans, so the
 > menu is up essentially at boot and there is no window in which a movie played.
-> Evidence: [`img/2026-08-06-cinematics-no-intro.png`](img/2026-08-06-cinematics-no-intro.png).
+> *(Screenshot removed: the shell menu over the shell-map background at 59 FPS, with no movie on screen.)*
 >
 > **The cause was not investigated** and is not known. Two candidates, neither ruled out: an INI
 > `PlayIntro` flag clearing `m_playIntro` (`GlobalData.cpp:450`) before
@@ -98,7 +98,7 @@ entire time the movie decoded (no page-main-thread stall).
 ## How to test (headless)
 
 ```bash
-cd ~/projects/personal/generals/generals-dx8wasm/web-runtime
+cd <repo>/web-runtime
 node video-test.mjs
 # boots with no -file so the logos/sizzle play, captures a burst of screenshots
 # across the movie window + every video/FFmpeg console line.

@@ -1,14 +1,14 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Results — buffer uploads: measured first, then fixed (2026-08-07)
 
 **Outcome: `gl.buf_upload_ms` 22.75 ms → 0.375 ms on ANGLE/OpenGL (−98.4%), 5.25 → 0.38 ms on
 ANGLE/Vulkan (−92.8%). Menu FPS 37 → 58 on the slow backend.**
 
-Plan and decision rule: [`superpowers/specs/2026-08-07-buffer-upload-investigation-design.md`](superpowers/specs/2026-08-07-buffer-upload-investigation-design.md).
+Plan and decision rule: the buffer-upload investigation design spec (internal, not published).
 
 ## The rule that shaped this session
 
-`NEXT-SESSION-2026-08-07.md` had *fix `Unlock`* at #3 and *ask why there are 67 uploads* at #4.
+The internal session notes (not published) had *fix `Unlock`* at #3 and *ask why there are 67 uploads* at #4.
 **They were swapped**, because the fix rested on a belief about what the engine locks and the
 investigation was what tested it. Fixing first would have left the measurement able only to confirm
 a decision already made.

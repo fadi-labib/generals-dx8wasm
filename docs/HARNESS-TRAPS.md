@@ -251,12 +251,12 @@ placeholder row). They cost nothing next to the ~4-minute boot they save.
   And **write down why a test is deliberately not gated** (`GT-04`) — an undocumented omission is
   indistinguishable from an oversight, and the next sweep pays to rediscover it.
 - **Never hardcode an absolute path in a harness.** Fifteen of them pinned
-  `/home/fla/projects/personal/generals-dx8wasm`, six in the `CI_HEAVY=1` list, and none could start
+  `/home/<user>/projects/generals-dx8wasm`, six in the `CI_HEAVY=1` list, and none could start
   on any other checkout (`HP-05`). Resolve from the module:
   `const ENG = join(dirname(fileURLToPath(import.meta.url)), '..')`. SPDX, author, submodule and
   syntax checks all pass straight over a wrong absolute path — **only running it elsewhere finds it**,
   and these are the gates that run least. Scratch defaults are the same trap one step worse: two
-  harnesses defaulted `OUT` into `~/.claude-dev/jobs/<id>/tmp/`, an agent scratch dir that was already
+  harnesses defaulted `OUT` into `<agent-scratch>/jobs/<id>/tmp/`, an agent scratch dir that was already
   gone on the machine that wrote it (`HP-06`). Use `/tmp/<name>`, as `mp-2p` and `scratch-capture` do.
 - **The harness suite has an install step, and it is two installs.**
   `cd web-runtime && npm ci && npx playwright install chromium chromium-headless-shell`.
@@ -320,9 +320,10 @@ placeholder row). They cost nothing next to the ~4-minute boot they save.
 
 ## 5. Repo and process
 
-- **`GH_TOKEN` overrides the keyring** and points at a work account, so personal pushes fail as
-  `Permission denied` or — worse, because it reads as a missing repo — `Repository not found`. Prefix
-  remote operations with `env -u GH_TOKEN`. Everything here is the **`fadi-labib`** account.
+- **An exported `GH_TOKEN` overrides `gh`'s stored login**, so pushes to the repos here fail as
+  `Permission denied` or — worse, because it reads as a missing repo — `Repository not found`, when
+  the token belongs to a different account. Prefix remote operations with `env -u GH_TOKEN`.
+  Everything here is the **`fadi-labib`** account.
 - **Push the submodule before its parent**, or the parent's pointer names a commit nobody can fetch.
   Order: engine → game → SDK. `ci.sh` guards a *dirty* submodule, not a *forgotten push*.
 - **A new pre-engine script must be added in TWO places, or it 404s in one build only** (`GT-03`).
@@ -369,7 +370,7 @@ placeholder row). They cost nothing next to the ~4-minute boot they save.
   is about *tracked* files — a walk descends into gitignored build output.
 - **`ffmpeg` consumes stdin** and swallows the file list inside a `while read` loop; always
   `ffmpeg -nostdin`. **Backticks inside `web/game-html.mjs`** terminate the page template literal.
-- **HARD RULE:** the retail install at `~/Desktop/Command and Conquer Generals Zero Hour/` is
+- **HARD RULE:** the retail install at `<your Zero Hour install>/` is
   **read-only source data**. Tools read from it and write to `build/asset-work/` (gitignored);
   `bigtool.py pack` refuses to write into any tree containing `Generals.exe`, `__Installer` or
   `ZH_Generals`.
@@ -388,7 +389,7 @@ placeholder row). They cost nothing next to the ~4-minute boot they save.
 | [`RESULTS-2026-08-06-hardcoded-paths.md`](RESULTS-2026-08-06-hardcoded-paths.md) | why the harness suite only ran on one machine; the install step; `HP-01`–`HP-08` |
 | [`RESULTS-2026-08-06-angle-backend.md`](RESULTS-2026-08-06-angle-backend.md) | 2.3× from Chrome's ANGLE backend; why an iGPU beat a 4080; `AB-01`–`AB-09`; every measurement from that session |
 | [`RESULTS-2026-08-07-frame-cost-and-platforms.md`](RESULTS-2026-08-07-frame-cost-and-platforms.md) | the 4× (31.5 → 7.7 ms), what is left, and what Windows/Android do and do not need |
-| [`NEXT-SESSION-2026-08-07.md`](NEXT-SESSION-2026-08-07.md) | **what to do next**, ordered, with the setup that invalidates measurements if skipped |
+| internal session notes (not published) — the 2026-08-07 hand-off | **what to do next**, ordered, with the setup that invalidates measurements if skipped |
 | [`ASSET-COMPLETENESS.md`](ASSET-COMPLETENESS.md) | everything the game needs that is NOT in a `.big` — both asset paths have shipped missing part of it |
 | [`LESSONS-2026-08-06.md`](LESSONS-2026-08-06.md) | **index** of all 34 findings from 2026-08-06 — `HP`, `GT`, `BY`, `AB` — with the ledger of what shipped |
 | [`INPUT-WALL-wasm.md`](INPUT-WALL-wasm.md) | what CDP can and cannot drive; both input defects in full |

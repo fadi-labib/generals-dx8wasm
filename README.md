@@ -1,20 +1,89 @@
 # Command & Conquer Generals: Zero Hour — in the browser
 
-The full retail game running in a browser tab: WebAssembly engine, WebGL2 renderer, real audio,
-LAN multiplayer over WebRTC.
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+[![Latest tag](https://img.shields.io/github/v/tag/fadi-labib/generals-dx8wasm?label=release)](https://github.com/fadi-labib/generals-dx8wasm/tags)
+[![CI](https://img.shields.io/github/actions/workflow/status/fadi-labib/generals-dx8wasm/ci.yml?branch=main&label=CI)](https://github.com/fadi-labib/generals-dx8wasm/actions/workflows/ci.yml)
+[![Play in browser](https://img.shields.io/badge/play-generals.fadilabib.com-green.svg)](https://generals.fadilabib.com)
+
+The Zero Hour engine running in a browser tab: WebAssembly engine, WebGL2 renderer, real audio,
+LAN multiplayer over WebRTC. You bring your own copy of the game data.
 
 The game is [GeneralsX](https://github.com/fbraz3/GeneralsX) (a cross-platform port of the
 source EA released in 2025) compiled to WebAssembly, with its DirectX 8 calls translated to
-WebGL2 by the clean-room [**dx8wasm**](../dx8wasm) SDK. Everything web-specific sits behind
+WebGL2 by the [**dx8wasm**](https://github.com/fadi-labib/dx8wasm) SDK, an independent
+reimplementation of the D3D8 subset the engine uses. Everything web-specific sits behind
 `#ifdef __EMSCRIPTEN__`, so desktop builds are untouched.
 
-**No game data is included.** You supply your own retail Zero Hour install — see
+**No game data is included.** You supply your own retail Zero Hour install, see
 [Assets](#assets-bring-your-own).
+
+> **Disclaimer.** Not affiliated with or endorsed by Electronic Arts. See
+> [Disclaimer and legal](#disclaimer-and-legal).
+
+---
+
+## Play it
+
+**https://generals.fadilabib.com**
+
+You need:
+
+- **Your own copy of Command & Conquer Generals: Zero Hour**, installed on the computer you play
+  on. On first run a wizard asks you to select the install folder and copies the files you choose
+  into private browser storage (OPFS). They are not uploaded.
+- **Desktop Chrome or Edge.** The import step needs the File System Access folder picker, which
+  only Chromium browsers provide.
+- **Disk and memory.** Measured on the retail set (14 archives, 1.11 GB) with archives read from
+  browser storage: about 807 MiB of whole-browser memory at the main menu, desktop Chrome. The
+  wizard shows the exact install size for your copy before it copies anything. Details and
+  caveats: [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md), [`docs/ASSET-SIZE.md`](docs/ASSET-SIZE.md).
+  No gameplay-length memory figure has been measured.
+
+| Browser | Status |
+|---|---|
+| Chrome, Edge (desktop) | Supported: data import, play, multiplayer |
+| Firefox (desktop) | Boots and plays a packed build (a local test gate, not run on GitHub). It cannot import game data, so **the public site does not work in Firefox**. Audio, input, saves and multiplayer there are untested |
+| Safari | Untested. It has no folder picker either, so the import wizard cannot work |
+| Phones and tablets | Unsupported. Touch controls exist but no phone has run the game. The wizard asks for a computer |
+
+The reasons are in [Troubleshooting](#troubleshooting) and
+[`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md) §4f.
+
+## Reporting a bug
+
+Open an issue: <https://github.com/fadi-labib/generals-dx8wasm/issues/new/choose>. Please include:
+
+- browser and OS;
+- the **build stamp**: click the **(i)** button at the bottom right of the page, copy the
+  "Build ... engine ... dx8wasm ..." line;
+- where it happened: menu, match, the import wizard, or multiplayer;
+- for **mouse or keyboard not responding**: open DevTools (F12), Console, click a few times, wait
+  3 seconds, filter by `gxinput` and paste those lines (the background is in
+  [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md) §0p);
+- for graphics problems: the line starting `[gl] backend=` from the Console.
+
+Security problems: see [`SECURITY.md`](SECURITY.md), not a public issue. What the site stores and
+sends: [`docs/PRIVACY.md`](docs/PRIVACY.md).
+
+## Source
+
+This project is three public repositories, all GPL-3.0:
+
+| Repo | Role |
+|---|---|
+| [fadi-labib/generals-dx8wasm](https://github.com/fadi-labib/generals-dx8wasm) | this repo: web page, multiplayer bridge, build scripts, tests, docs |
+| [fadi-labib/GeneralsX](https://github.com/fadi-labib/GeneralsX/tree/wasm-build) (`wasm-build` branch) | the engine fork, a submodule here. Upstream: [fbraz3/GeneralsX](https://github.com/fbraz3/GeneralsX), itself derived from EA's GPL-3.0 source release and [TheSuperHackers](https://github.com/TheSuperHackers) |
+| [fadi-labib/dx8wasm](https://github.com/fadi-labib/dx8wasm) | the DirectX 8 to WebGL2 SDK |
+
+Contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ---
 
 ## Contents
 
+- [Play it](#play-it)
+- [Reporting a bug](#reporting-a-bug)
+- [Source](#source)
 - [What works](#what-works)
 - [Prerequisites](#prerequisites)
 - [Quick start](#quick-start)
@@ -28,6 +97,8 @@ WebGL2 by the clean-room [**dx8wasm**](../dx8wasm) SDK. Everything web-specific 
 - [Testing](#testing)
 - [Troubleshooting](#troubleshooting)
 - [Further reading](#further-reading)
+- [Disclaimer and legal](#disclaimer-and-legal)
+- [Licence](#licence)
 
 ---
 
@@ -51,9 +122,9 @@ Gaps and unverified areas are tracked in [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.
 that need a human are in [`docs/MANUAL-TESTS.md`](docs/MANUAL-TESTS.md). The short version:
 cinematics are deprioritised, phones are limited by how the assets are *delivered* (not by the heap
 size, which was a long-standing mistake — see [Troubleshooting](#troubleshooting)), and several menus
-have never been clicked through by a human. The browser-import path can now read its archives
-**straight from storage on demand** with `?opfs=1`, which takes 1133 MiB of archive out of memory
-(whole-browser Pss 1892 → 807 MiB, measured on desktop); the packaged-bundle path still loads
+have never been clicked through by a human. The browser-import path reads its archives **straight from storage on demand**
+(the default; `?opfs=0` falls back to an in-memory copy), which takes 1133 MiB of archive out of
+memory (whole-browser Pss 1892 → 807 MiB, measured on desktop); the packaged-bundle path still loads
 everything into memory, and no phone has run either yet.
 
 ---
@@ -62,11 +133,11 @@ everything into memory, and no phone has run either yet.
 
 | | |
 |---|---|
-| **Emscripten SDK** | **pinned to the version in [`../dx8wasm/.emscripten-version`](../dx8wasm/.emscripten-version)** — `scripts/ci.sh` hard-fails on any other. See below |
+| **Emscripten SDK** | **pinned to the version in [`.emscripten-version` in dx8wasm](https://github.com/fadi-labib/dx8wasm/blob/main/.emscripten-version)** — `scripts/ci.sh` hard-fails on any other. See below |
 | **CMake + Ninja** | |
 | **Node.js** | 20+ (dev server and test harnesses) |
-| **Chrome or Edge** | recommended — the folder picker for browser-side asset import is Chromium-only. Firefox boots and plays the packed build (gated in CI since 2026-11-16) |
-| **dx8wasm SDK** | checked out as a sibling directory, or point `-DDX8WASM_DIR=` at it |
+| **Chrome or Edge** | recommended — the folder picker for browser-side asset import is Chromium-only. Firefox boots and plays the packed build (gated by `firefox-smoke-test.mjs` in the `CI_HEAVY=1` suite since 2026-11-16, not by the GitHub workflow) |
+| **dx8wasm SDK** | [fadi-labib/dx8wasm](https://github.com/fadi-labib/dx8wasm) checked out as a sibling directory (`../dx8wasm`), or point `-DDX8WASM_DIR=` at it |
 | **Your Zero Hour install** | the `.big` archives — see below |
 
 Budget ~12 GB of disk for build trees and packed assets.
@@ -300,6 +371,7 @@ console prints `[MAP] no objects in the world`, so it doesn't look like a render
 | `PORT` | `8100` | |
 | `HOST` | `127.0.0.1` | `0.0.0.0` lets other machines on your LAN connect for multiplayer |
 | `AUTO_PORT=1` | off | If the port is busy, try the next one |
+| `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL`, `STUN_URLS` | – | Same ICE overrides as `build-static.mjs` |
 
 **`scripts/pack-assets.sh`** — `GENERALS_DATA`, `IN_GAME`, `SPEECH`, `FULL_ART`, `SCRIPTS`,
 `MOVIES`, `MOVIES_DIR`; see [Assets](#option-a--pack-it-into-the-build-local-development).
@@ -312,6 +384,14 @@ console prints `[MAP] no objects in the world`, so it doesn't look like a render
 | `SKIRMISH_ONLY=1` | off | Bake `-skirmishonly` into the page |
 | `COPY_ASSETS=1` | off | Copy the real asset bundle instead of symlinking it — **required for a deployable `dist/`** |
 | `GX_BUILD_DIR` | `build/wasm-engine` | Which build tree to package |
+| `BROKER=wss://…/mqtt` | – | Prefer an MQTT signaling broker you run (`web-mp/broker-server.mjs`); the public ones stay as fallback |
+| `BROKER_ONLY=1` | off | With `BROKER`: drop the public brokers entirely |
+| `TURN_URLS` | – | Comma-separated `turn:` / `turns:` URLs of a relay you run; **replaces** the shared public Open Relay TURN. Needs `TURN_USERNAME` and `TURN_CREDENTIAL`, which end up in the page JS (visible to everyone) |
+| `TURN_USERNAME`, `TURN_CREDENTIAL` | – | Credentials for `TURN_URLS` |
+| `STUN_URLS` | public STUN | Comma-separated `stun:` URLs replacing the default public STUN servers |
+
+The build warns when it uses the default shared TURN and/or public brokers (fine for testing; run
+your own for a public launch). Details: [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md#turn--stun-for-a-static-host).
 
 ---
 
@@ -348,7 +428,10 @@ All three go in the same box. Set a name and the bar shows who you are connected
   relay.
 - **Across machines** — start with `HOST=0.0.0.0` and have others open `http://<your-ip>:8100`.
 - **Over the internet** — works through public STUN/TURN relays. A published static build falls
-  back to public signaling brokers, which are third-party services outside your control.
+  back to public signaling brokers, which are third-party services outside your control. Both are
+  defaults you can replace when building: `BROKER` / `BROKER_ONLY` for signaling, `TURN_URLS` /
+  `TURN_USERNAME` / `TURN_CREDENTIAL` / `STUN_URLS` for the relay (see the tables above; a TURN
+  credential in a static page is visible to every visitor).
 
 Details in [`docs/MULTIPLAYER.md`](docs/MULTIPLAYER.md).
 
@@ -370,8 +453,8 @@ The page carries an **About (i) panel** with the GPL-3.0 source links for the th
 wasm is built from (this one, the engine's `wasm-build`, dx8wasm), the EA non-affiliation line, and a
 **build stamp** — the three short commit hashes plus the date — that `build-static.mjs` computes.
 Verify a deploy by that stamp and by the served `GeneralsXZH.wasm`'s md5 against `dist/`, not by the
-upload tool's "done". Released builds are tagged in all three repos (`v0.1.0` / `web-v0.1.0` /
-`v0.1.0`), one triple per deployed build.
+upload tool's "done". Released builds are tagged in all three repos (this repo `vX.Y.Z`, the engine `web-vX.Y.Z`,
+dx8wasm `vX.Y.Z`; e.g. `v0.2.0` / `web-v0.2.0` / `v0.2.0`), one triple per deployed build.
 
 With `BYO=1` the entire download is the ~3.1 MB engine. **Don't** publish a non-BYO build with the
 default symlinked `assets.data`: most upload tools skip the symlink and the site 404s on boot. Use
@@ -486,7 +569,25 @@ Safari is untested. Why it stays this way — and what a fix would cost — is i
 The original bring-up harness — dx8wasm proven in isolation, before the game tree was wired in —
 is preserved in `bringup/` (`node scripts/serve.mjs`).
 
+## Disclaimer and legal
+
+- **Not affiliated with or endorsed by Electronic Arts.** "Command & Conquer", "Generals" and
+  "Zero Hour" are trademarks of Electronic Arts Inc. This is an independent, unofficial project.
+- **No game assets are distributed.** The site and this repo contain no `.big` archives, movies,
+  or other EA content. You bring your own copy; the import wizard copies it into your own browser's
+  storage and nothing is uploaded.
+- **The engine code derives from EA's GPL-3.0 source release** (2025), through
+  [fbraz3/GeneralsX](https://github.com/fbraz3/GeneralsX) and
+  [TheSuperHackers](https://github.com/TheSuperHackers), and is modified here for WebAssembly. EA's
+  additional terms (in `LICENSE.md` of the engine tree) apply to it: modified versions must be
+  marked as such and not presented as the original.
+- This is a modified version, and the page says so in its About (i) panel.
+
+<!-- OWNER: legal review / Impressum decision pending -->
+
 ## Licence
 
-GPL-3.0-only, following the GeneralsX source release. **Game data is not covered:** the `.big`
-archives and `.bik` movies are EA's proprietary content. Never redistribute them.
+GPL-3.0-or-later for this repo's own files, see [`LICENSE`](LICENSE), following the GeneralsX source
+release; the engine submodule carries its upstream `LICENSE.md` with EA's additional terms.
+**Game data is not covered:** the `.big` archives and `.bik` movies are EA's proprietary content.
+Never redistribute them.

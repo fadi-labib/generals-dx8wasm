@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Review: the LLM-general control channel (2026-09-23/24)
 
 Three review passes over the `llm-general-mcp` branch — two before its merge into `main`

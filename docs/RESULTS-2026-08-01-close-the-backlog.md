@@ -1,6 +1,6 @@
 # Results — close-the-backlog, Tiers A and B (2026-07-31 → 08-01)
 
-Execution record for [`plans/2026-07-31-close-the-backlog.md`](superpowers/plans/2026-07-31-close-the-backlog.md).
+Execution record for the close-the-backlog plan (internal, not published).
 Tiers A and B are complete. Tier C is blocked on missing source data; Tier D was not started.
 Remaining work lives in [`OPEN-ITEMS.md`](OPEN-ITEMS.md) — this file is the narrative, not the
 backlog.
@@ -91,13 +91,13 @@ under load trains people to re-run instead of investigate.
 ## Why Tier C stopped — and why that reason was wrong
 
 **Retracted the same day.** This section claimed the retail `.big` archives were "gone from this
-machine". They were not: `~/Desktop/Command and Conquer Generals Zero Hour/` is a full retail
+machine". They were not: `<your Zero Hour install>/` is a full retail
 install (4.6 GB, 53 archives, 3.28 GB of `.big`), laid out exactly as `scripts/pack-assets.sh`
 already expects — ZH archives at the root, base-game archives under `ZH_Generals/`, loose
 `Data/Scripts` present. The script needs no changes; only `GENERALS_DATA` has to point there.
 
 The original search covered `~/GeneralsX/GeneralsZH/` plus a filesystem scan that did not reach
-`~/Desktop`, and the result was written up as an absolute ("a filesystem-wide search finds no
+the folder holding the retail install, and the result was written up as an absolute ("a filesystem-wide search finds no
 `*.big`") rather than as what it was (not found in the places looked). That phrasing is what made it
 look settled enough to park a whole tier on, and it propagated into three documents and a memory
 file before anyone re-checked.
@@ -128,5 +128,5 @@ Then the `clickAt` hold experiment above, which protects all of them.
 
 `generals-dx8wasm` `685c92b` · `dx8wasm` `bc7ae37` · engine `GeneralsX` `9ee6df596` — all verified
 against their remotes with `ls-remote`, all clean. Note `engine/GeneralsX` is a **submodule**: push
-it before the game repo or the pointer bump dangles for anyone else. `GH_TOKEN` being exported
-shadows the keyring and produces misleading 404s; every remote op here ran under `env -u GH_TOKEN`.
+it before the game repo or the pointer bump dangles for anyone else. An exported `GH_TOKEN`
+shadows `gh`'s stored login and produces misleading 404s; every remote op here ran under `env -u GH_TOKEN`.

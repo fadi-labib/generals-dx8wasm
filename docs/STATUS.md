@@ -204,7 +204,7 @@ backend and runs a real, playable build.
   look and six factual `alerts`, a slim snapshot (alias-only `map.regions`, `list_regions` for the
   raw names) and a one-call loop (`wait` returns the state). Machine-verified: every wire test and a
   scripted end-to-end match (both `-control` and `-bridge`) on the real GPU
-  (`docs/superpowers/RESULTS-llm-general.md` "v2 verification", repo `e82c3cf`, engine
+  (internal results log, not published, "v2 verification", repo `e82c3cf`, engine
   `684a873a3`; E2E again at `b80bfad`), plus the engine-free unit suite (`tools/mcp-general`,
   no browser or engine needed). Three unattended
   model-driven matches (headless Claude Code, 2026-09-28): one **lost**, with `match` flipping and
@@ -244,7 +244,7 @@ Run it: `scripts/build-engine.sh z_generals` then `node scripts/serve-game.mjs` 
 open the printed URL (needs the retail `.big` data bundled once via
 `scripts/pack-assets.sh`; the data is never committed).
 
-Latest overview: **[SESSION-SUMMARY-2026-07-web-port.md](SESSION-SUMMARY-2026-07-web-port.md)**.
+Latest overview: an internal session summary (not published); this file and `OPEN-ITEMS.md` are the public record.
 Standing caveat: the `.scb` exe-CRC stays skipped on wasm (early-init MEMFS-proxy
 limitation — see [RESULTS-hud-and-slowdown.md](RESULTS-hud-and-slowdown.md)).
 

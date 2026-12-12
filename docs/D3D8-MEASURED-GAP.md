@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # D3D8 gap, as measured from a real playthrough
 
 This replaces guessing which of the SDK's known gaps (second texture stage,
@@ -86,7 +86,7 @@ REGEN_ONLY=1 node web-runtime/coverage-dump-test.mjs
 
 ## Tokens with no name in `d3d8.h`
 
-d3d8.h is this SDK's own clean-room, partial reimplementation of the D3D8 API surface — it
+d3d8.h is this SDK's own independently written, partial reimplementation of the D3D8 API surface — it
 only names the tokens the SDK has occasion to reference, so a token the game actively sets
 can legitimately have no entry in it. Its `D3DRENDERSTATETYPE` list stops at 148 and resumes
 at 168, which is why the two most interesting values below (153, 164) are absent from it.

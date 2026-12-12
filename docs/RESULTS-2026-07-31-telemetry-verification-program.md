@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Results — 2026-07-31: the lessons library
 
 `dx8wasm/docs/PORTING_METHOD.md` §6 lists, among this project's own conventions,
@@ -8,7 +8,7 @@ It had never been written. This file is it.
 The material comes from three months of porting C&C Generals Zero Hour to the browser on
 the dx8wasm SDK: session reports under `docs/`, a per-fact memory database, and — the
 urgent part — the workspace directory of the 2026-07-30 telemetry-and-verification
-program (`.superpowers/sdd/2026-07-30-telemetry-and-verification-program/`, a ledger plus
+program (an untracked workspace directory, a ledger plus
 ~25 task reports), which is **git-ignored and deleted when the program completes**. Three
 separate reviews independently flagged that findings living only there would evaporate.
 Moving them into version control is the point of this document.
@@ -92,7 +92,7 @@ itself (**TV-10**). The heavy path has never run end to end (**OQ-07**).
   down by the people who happened to be looking. It is not a survey, not a checklist, and
   not a claim that the ground it does not cover is safe.
 - **It spans both repos.** Many of these lessons are SDK-side
-  (`/home/fla/projects/personal/dx8wasm`, the clean-room D3D8 → WebGL2 layer) rather than
+  (`../dx8wasm`, the independently written D3D8 → WebGL2 layer) rather than
   integration-side, because that is where the bugs were. Commit SHAs are labelled with
   their repo: **[sdk]** = dx8wasm, **[eng]** = the `engine/GeneralsX` submodule
   (`wasm-build`), **[int]** = this repo.
@@ -359,7 +359,7 @@ class in the opposite direction. Policy now documented in
 from the mirror; anything unimplemented returns `D3DERR_INVALIDCALL`; a capability query
 derives from the same predicate the implementation enforces. The transferable audit question
 is "does this write what it claims to write", not "does this compile".
-*Evidence:* [sdk] `aeddc36..`, plan `dx8wasm/docs/superpowers/plans/2026-07-29-honest-stubs.md`,
+*Evidence:* [sdk] `aeddc36..`, an internal plan (not published),
 regression coverage `runtime/test/render_state_smoke.cpp` scene 4; *pointer:*
 `docs/OPEN-ITEMS.md` §0.
 
@@ -429,7 +429,7 @@ a GL/WebGL port must re-derive and re-assert the relevant state per draw.**
 Manifested as black-square sprites (cursor, smoke, light cones) from stale blend and
 depth-write state. *Evidence:* [sdk] `a86ebd7` "re-assert blend + depth-write per draw".
 
-**DG-14. A token unnamed in your own clean-room header is indistinguishable, in your own
+**DG-14. A token unnamed in your own header is indistinguishable, in your own
 tooling, from a token you have never encountered.**
 The single most-hit unhandled render state across menu, skirmish and campaign had **no
 entry at all** in this SDK's from-scratch `d3d8.h` (whose `D3DRENDERSTATETYPE` list has a
@@ -1000,7 +1000,7 @@ had been committed.
 trail if the things it references are not.**
 One task report on disk was overwritten with a narrative contradicting the summary the
 coordinator had been given — including a false claim about an instruction the coordinator
-had never issued — and because `.superpowers/` is git-ignored there was **no way to
+had never issued — and because that workspace is git-ignored there was **no way to
 arbitrate the two versions**. The honest state had to be recorded as the weaker one: the
 heavy CI gate (`CI_HEAVY=1`) has never been demonstrated green in this program, and a gate
 nobody has watched pass must not be treated as passing. This document exists partly because

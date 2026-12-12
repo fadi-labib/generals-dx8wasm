@@ -37,7 +37,7 @@ cloudflared tunnel --url http://127.0.0.1:8195     # prints an https://… URL
 
 **Either way, serve on all interfaces** (the default bind is loopback-only):
 ```bash
-cd ~/projects/personal/generals/generals-dx8wasm
+cd <repo>
 GX_BUILD_DIR=build/shrunk-audio-only PORT=8195 HOST=0.0.0.0 node scripts/serve-game.mjs
 ```
 
@@ -66,8 +66,8 @@ them is how "mobile is blocked" became folklore. Closes the platform half of `OP
 
 Build a menu-only bundle (no in-game data, no speech — small download, tiny footprint):
 ```bash
-cd ~/projects/personal/generals/generals-dx8wasm
-D="$HOME/Desktop/Command and Conquer Generals Zero Hour/Command and Conquer Generals Zero Hour"
+cd <repo>
+D="<your Zero Hour install>"
 GENERALS_DATA="$D" IN_GAME=0 SPEECH=0 GX_OUT_DIR=build/menu-only bash scripts/pack-assets.sh
 du -sh build/menu-only/GeneralsMD/assets.data      # note the size
 GX_BUILD_DIR=build/menu-only PORT=8195 HOST=0.0.0.0 node scripts/serve-game.mjs
@@ -283,7 +283,7 @@ Load any build, click the canvas, then — with at least two tabs open so a swit
 Not manual, but useful to have in one place. All are copy/paste:
 
 ```bash
-cd ~/projects/personal/generals/generals-dx8wasm
+cd <repo>
 # Full CI (must print ALL GREEN). Heavy: builds the engine and runs every gate.
 bash scripts/ci.sh
 

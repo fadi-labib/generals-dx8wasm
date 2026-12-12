@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Results 2026-08-08 — GPU frame time, and the question that dissolved when measured
 
 **The plan's item 3b asked: what is the 7.56 ms outside the engine?** The answer is that the

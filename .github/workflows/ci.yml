@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 # generals-dx8wasm CI.
 #
 # This workflow runs ONLY the fast path from scripts/ci.sh: submodule cleanliness,

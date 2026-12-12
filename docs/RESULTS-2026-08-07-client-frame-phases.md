@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Results — instrumenting the unaccounted 45% of the frame (2026-08-07)
 
 **Outcome: the frame now accounts for itself to 99.7%. All of the missing time is inside

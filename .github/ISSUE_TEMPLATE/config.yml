@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability (private)
+    url: https://github.com/fadi-labib/generals-dx8wasm/security/policy
+    about: Do not open a public issue for security problems. Read the policy and report privately.
