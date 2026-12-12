@@ -4,7 +4,7 @@ Living inventory of everything **not done, not tested, or parked** as of 2026-07
 after the persistence + MP-hardening session, then after the telemetry-and-verification
 program — see [`RESULTS-2026-07-31-telemetry-verification-program.md`](RESULTS-2026-07-31-telemetry-verification-program.md),
 which carries the evidence and the next experiment for each item added below), then after
-**Tiers A and B** of [`close-the-backlog`](superpowers/plans/2026-07-31-close-the-backlog.md) —
+**Tiers A and B** of the close-the-backlog plan (internal, not published) —
 see [`RESULTS-2026-08-01-close-the-backlog.md`](RESULTS-2026-08-01-close-the-backlog.md) for that
 session's narrative — which closed §4d entirely, the §4c heavy-path gap, and both §1d input
 defects. Then **Tiers C and D1** on 2026-08-04 ([`SESSION-RECORD-2026-08.md`](SESSION-RECORD-2026-08.md)):
@@ -45,7 +45,7 @@ six hours the one time nobody did, so close items in the same commit that fixes 
 ## 0e. Verification gaps found by auditing this session ⚠️ (2026-08-07)
 
 > **Ordered plan for picking this up:**
-> [`NEXT-SESSION-2026-08-07.md`](NEXT-SESSION-2026-08-07.md). This file stays the authority on
+> the internal session notes (not published). This file stays the authority on
 > *what* is open; that one says *in what order* and why.
 
 - [x] ~~`pack-assets.sh` was missing `Data/WaterPlane`~~ — **fixed 2026-08-07**. Audited by indexing
@@ -314,7 +314,14 @@ Not covered by that: a real OS window and mouse, the BYO import flow before boot
   coverage, backing vs CSS size and the engine gauges.
 These lines exist only in that tab today; field telemetry (below) would keep them.
 
-**Field telemetry (planned, deferred: [`superpowers/plans/2026-11-18-field-telemetry-dataset.md`](superpowers/plans/2026-11-18-field-telemetry-dataset.md)).**
+**2026-12-12:** `skirmish-soak-test.mjs` (repeated skirmishes in one page, real input) did not
+reproduce it: no lost press in any run on either engine. It did show that the watchdog's "clicks
+reach the page but not SDL" verdict was a false alarm caused by comparing instant page counts with
+1 Hz engine counters. The watchdog now judges one window late, which reduced the false alarms
+(4 in a 5-round run, from 5 to 14) but did not remove them, so that verdict alone is not evidence
+of a lost click on any version. Still open; needs a capture from a real machine.
+
+**Field telemetry (planned, deferred: internal plan, not published).**
 The owner wants the raw stream and replays kept long term for model training. That plan replaces the
 summary-only sketch below with gzipped raw batches → relay → Cloudflare R2 → a monthly local archive.
 Earlier sketch: The page already produces OTel-shaped telemetry (~120
@@ -441,13 +448,13 @@ validated against their schemas; telemetry times are integers. Reference:
   rates.
 
 **Live match 2026-09-24 confirmed the observe placeholders cost matches** (base dismantled while
-`under_attack` said `false`; report in `superpowers/RESULTS-llm-general.md`). The fix set —
+`under_attack` said `false`; report in the internal results log, not published). The fix set —
 real combat state, losses, threats, match result, production, semantic regions, `build_now` /
 `train_now`, honest `effect` on every reply, game-time `wait`, `-slowmofps`, and the MCP server
 exiting with its client (the orphan that held port 8100) — was implemented in
-[`superpowers/plans/2026-09-24-llm-general-v2.md`](superpowers/plans/2026-09-24-llm-general-v2.md)
+the internal plan (not published)
 and verified 2026-09-25 by the scripted E2E under both `-control` and `-bridge` plus the wire
-suite (`superpowers/RESULTS-llm-general.md` "v2 verification"). Closed by that plan:
+suite (internal results log, not published, "v2 verification"). Closed by that plan:
 
 - ~~The MCP server never exits when its client disconnects, orphaning port 8100.~~ **Closed**:
   the server now exits on stdin close, `SIGTERM` or `SIGINT`.
@@ -474,7 +481,7 @@ suite (`superpowers/RESULTS-llm-general.md` "v2 verification"). Closed by that p
 - `-slowmofps N` (`1..30`, `30` = real time) makes the slow-mo rate configurable, new this plan.
 
 **Follow-up fix wave, verified 2026-09-25 (repo `e82c3cf`, engine `684a873a3`,
-`superpowers/RESULTS-llm-general.md` "v2 verification"). Closed:**
+the internal results log (not published) "v2 verification"). Closed:**
 
 - ~~`wait` does not notice a match reset or a loss of readiness mid-wait.~~ **Closed**: `wait`
   detects a `match_id` change or the game no longer being ready and returns
@@ -501,7 +508,7 @@ Multi-agent / orchestrator is the plan after it, pending the one-army-vs-many-ar
 Still open from this feature (unchanged by this plan): single-tab channel with no reconnect/auth,
 the `match` telemetry span never ending, `-bridge` designating China for the session, the
 Easy-vs-Medium default, no in-browser chat UI, no human-playable bridge seat (a spectator overlay
-is planned, `superpowers/plans/2026-09-24-llm-spectator-overlay.md`), `attack` committing every
+is planned; internal plan, not published), `attack` committing every
 idle team (its ignored `commit` argument was removed from the schema), and `scout` picking the
 first mobile unit.
 `under_attack`/`last_attacked_seconds_ago` use the player's last-attacked frame
@@ -514,7 +521,7 @@ center and cached; other starts are `start_N`; `map.alias_owners` is the oracle
 (`regions.wire.test.mjs`, `regions-4start.wire.test.mjs`). Also still open: `match` going
 `won`/`lost` (rather than `ongoing`) is proven only by a live, played-to-completion match — no
 automated test has observed either terminal state. **Update (2026-09-28, three headless
-model-driven matches, `superpowers/RESULTS-llm-general.md` "Model-driven matches, headless
+model-driven matches, the internal results log (not published) "Model-driven matches, headless
 (2026-09-28)"):** ~~`won`/`lost` proven live~~ **Closed** — run 2 proved `lost` makes the model
 stop on its own; run 4 (repo `bd978b5`, engine `c859036d0`, `--disallowedTools Bash`, no Bash
 calls, no reply timeouts) proved the same for `won`: `match` flipped to `won`, the model's own
@@ -528,7 +535,7 @@ cause unknown**: the win path is now ruled out (run 4 kept answering past a win)
 heap was measured at ~2.1 GB at the time, which is the remaining suspect but unconfirmed — nothing
 on record ties the stop to memory pressure, only that no other cause has been found. Evidence
 (screenshots, numbers, the models' own summaries):
-`superpowers/evidence/2026-09-28-headless-matches/`. Also open from run 2, confirmed again by run
+the internal run evidence (not published). Also open from run 2, confirmed again by run
 4's report: **an unexplained windfall/vanishing** of 24 `ChinaArtilleryCannon` with no order and
 nothing in `changes` saying why, and **`attack`'s recall semantics** — whether `attack my_base`
 redirects units still moving toward an earlier `attack` target. New from run 4's final summary,
@@ -626,6 +633,16 @@ required: with DWARF present, emsdk 6.0.2's `wasm-opt --safe-heap` aborts on an 
 
 ## UP. Engine merged with upstream (fbraz3/GeneralsX main, 711 commits) — **DONE 2026-11-16** ✅
 
+**Second merge, 2026-12-12 (128 commits, to `7de069bf8`):** 18 files / 25 hunks conflicted. Upstream
+`main` now ships its own browser port (WebGPU renderer, MiniAudio, its own main loop) whose hooks
+were guarded by `__EMSCRIPTEN__` alone; they are restricted to `SAGE_USE_WEBGPU` so they stay out of
+this build (they would have replaced `wasm_engine_frame` and failed to link). Also needed: ICU from
+Emscripten's port (upstream's `utf8.cpp` requires it), `GetWebLanVirtualIP` defined from the gxNet
+mesh, FreeType linked through the port flags rather than a CMake target, and the injected GeneralsX
+main-menu button moved with the `-skirmishonly` compaction. Kept ours over upstream's web choices:
+window sizing in `W3DDisplay`, a visible Exit button, animated cursors, the solo CRC cadence.
+Not audited: the base-game (`Generals/`) code, which the web build does not compile.
+
 Merged on engine branch `merge/upstream-2026-11`: 20 files / 32 hunks conflicted, each resolved keeping
 upstream's change and our `__EMSCRIPTEN__` behaviour (the merge commit lists them). What the merge
 then needed, each found by building or by the smoke and GPU gates rather than by reading:
@@ -706,7 +723,7 @@ retail data verified in the browser, stored in OPFS.
 7. Single-threaded, so no COOP/COEP and no COI service worker. ~533 vitest tests on the web side.
 
 **Where we are ahead:**
-- **Renderer**: dx8wasm is ours, clean-room, in its own repo with pixel smokes. Theirs is an
+- **Renderer**: dx8wasm is ours, independently written, in its own repo with pixel smokes. Theirs is an
   external single-author dependency whose caps report no vertex/pixel shaders, 2 texture stages,
   4096 px cap, no stencil (shadows default OFF), `SetRenderTarget` "pretend success"; terrain is
   forced multipass and tiled at 128 px to fit. We render the in-game scene proven identical.
@@ -929,7 +946,7 @@ hiding a proxy behind the FS layer — the main thread is forbidden to block, so
 unavailable exactly where the handler runs. On-demand reads are still open, but one layer up: at the
 **engine's file layer**, where the caller is the engine thread and blocking is legal. That is the
 approved design — see
-[`docs/superpowers/specs/2026-08-05-opfs-ondemand-reads-design.md`](superpowers/specs/2026-08-05-opfs-ondemand-reads-design.md).
+the internal design spec (not published).
 
 The capability evidence, with the engine's own threading model (`-pthread -sPROXY_TO_PTHREAD`,
 nothing else in the picture):
@@ -1055,7 +1072,7 @@ The intro never plays in a live tab even with the movies correctly packed — se
 [`VIDEO.md`](VIDEO.md) for the measurement and the two unexamined candidate causes. The decode
 path passes its headless test, so this is a "works in isolation, absent in the product" gap rather
 than a broken decoder. Consequence for distribution: the BYO onboarding wizard does **not** offer
-cinematics ([`superpowers/specs/2026-08-06-byo-onboarding-wizard-design.md`](superpowers/specs/2026-08-06-byo-onboarding-wizard-design.md) D6).
+cinematics (internal design spec, not published, D6).
 
 #### Turning the movies back on once it plays — the exact recipe (written 2026-08-07)
 
@@ -1227,7 +1244,7 @@ expires the moment the videos play.
   from the player's own copy — no "Everything" preset; cinematics were cut, see below), a review
   step, the import, and a boot-time verifier (`.gx-manifest.json`, byte-size check) that repairs
   rather than re-imports on drift. Installs made before the wizard shipped are adopted, not
-  re-imported. Design: [`superpowers/specs/2026-08-06-byo-onboarding-wizard-design.md`](superpowers/specs/2026-08-06-byo-onboarding-wizard-design.md).
+  re-imported. Design: the internal design spec (not published).
   Gated in CI (fast path: `byo-groups-test.mjs`, `byo-manifest-test.mjs`, `byo-probe-test.mjs`,
   `byo-scan-test.mjs`, `byo-ingest-test.mjs`, `byo-handle-test.mjs`, `byo-wizard-nav-test.mjs`,
   `byo-wizard-steps-test.mjs`, `byo-repair-test.mjs`, `byo-manage-test.mjs`,
@@ -1287,10 +1304,10 @@ uncompressed encodings**, so stripping campaign or videos saves essentially noth
 | `.mp3` | 183.1 | already compressed |
 
 - ✅ **UNBLOCKED 2026-08-01 (later the same day): the retail `.big` archives were never gone —
-  they are on the Desktop.** The earlier "BLOCKED on source data" entry was wrong. A full retail
-  install sits at `~/Desktop/Command and Conquer Generals Zero Hour/` — 4.6 GB, **53 `.big`
+  they were on the same machine.** The earlier "BLOCKED on source data" entry was wrong. A full retail
+  install sat in a user folder (`<your Zero Hour install>/`) — 4.6 GB, **53 `.big`
   archives totalling 3.28 GB**. The prior search looked only at `~/GeneralsX/GeneralsZH/` and did
-  not reach `~/Desktop`.
+  not reach the folder holding the retail install.
   - **`pack-assets.sh` needs no changes at all**, which is better than "the archives exist". Its
     expected layout is ZH archives in `$GENERALS_DATA` with base-game archives under
     `$GENERALS_DATA/ZH_Generals/`, and the install matches that exactly. Verified present, every
@@ -1302,7 +1319,7 @@ uncompressed encodings**, so stripping campaign or videos saves essentially noth
     `MultiplayerScripts.scb`, `Scripts.ini`) the skirmish AI needs. So:
 
     ```bash
-    GENERALS_DATA="$HOME/Desktop/Command and Conquer Generals Zero Hour/Command and Conquer Generals Zero Hour" \
+    GENERALS_DATA="<your Zero Hour install>" \
       scripts/pack-assets.sh
     ```
 
@@ -1550,7 +1567,7 @@ import actually needs. Two touchpoints: the probe (`byo-assets.js:311`) and the 
 - `TELEMETRY.md` — getting numbers out of a wasm build; the clock trap behind the dead spine
 - `D3D8-MEASURED-GAP.md` — the measured D3D8 gap, split implement vs no-op
 - `INPUT-WALL-wasm.md` — what CDP can and cannot drive; both §1d items in full
-- `SESSION-SUMMARY-2026-07-web-port.md` — overview of both sessions
+- an internal session summary (not published): overview of both sessions
 - `CURSORS-AND-FONTS-wasm.md §3` — the full stub audit (audio false-alarm lesson)
 - `DISTRIBUTION.md` — hosting, BYO, broker
 - `ARCHIVE-PRECEDENCE-wasm.md` — the map-cache keystone

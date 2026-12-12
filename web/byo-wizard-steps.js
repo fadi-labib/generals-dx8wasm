@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The wizard's screens. Each step is { id, title, render(host, ctx), canAdvance(ctx) } plus the
 // optional onEnter/onNext/nextLabel/hideBack hooks the shell honours.
 //

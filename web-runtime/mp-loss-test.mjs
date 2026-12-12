@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Multiplayer over a LOSSY link, and the recovery ladder a lossy link is supposed to trigger.
 //
 // OPEN-ITEMS §3: "Reconnect under real packet loss — clean drop/rejoin is covered; lossy links are

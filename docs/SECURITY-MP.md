@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Multiplayer trust model — known limitations
 
 **Status: the three gaps below are closed (2026-11-15) by certificate-fingerprint identity; see Residual risk.**

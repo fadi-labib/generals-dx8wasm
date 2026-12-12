@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Headless capture of the GeneralsX wasm engine. Spawns the engine's serve-game.mjs,
 // loads it in headless Chromium (SwiftShader), waits, screenshots the canvas, and writes the
 // console + telemetry beside the screenshot.

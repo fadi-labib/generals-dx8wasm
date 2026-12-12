@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Task 6.2 — human-via-chat NL translator.
 // Verifies (with a mock Claude client, no live API key) that a natural-language
 // order is translated into tool calls constrained to the v1 tool set, and that

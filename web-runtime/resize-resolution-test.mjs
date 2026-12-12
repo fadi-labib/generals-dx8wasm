@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The render resolution follows the browser viewport -- windowed AND fullscreen -- without
 // resetting the game. Replaces canvas-resize-test.mjs, whose contract ("a plain resize leaves the
 // backing alone, fullscreen is CSS scaling") is the behaviour the user rejected on 2026-08-28:

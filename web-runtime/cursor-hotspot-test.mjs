@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Cursor hotspots reach SDL on wasm — the "cursor points ~15px off" defect (found live by the
 // user on generals.fadilabib.com, 2026-08-27).
 //

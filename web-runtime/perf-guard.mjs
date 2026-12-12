@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Performance regression gate. Reads a capture's telemetry and asserts the buffer-upload fix is
 // still in effect.
 //

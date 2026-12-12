@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // End-to-end test of the ported MP transport (no engine). Two browser contexts:
 //  1) host + join over a room key -> MQTT signaling -> WebRTC DataChannel (peer up)
 //  2) DATAGRAM round-trip through gxNet using the SAME calls WebUDP.cpp makes:

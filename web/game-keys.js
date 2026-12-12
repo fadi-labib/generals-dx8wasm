@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Keep game keyboard shortcuts in the game instead of triggering the browser's.
 //
 // The conflict this exists for: Ctrl+1..9 assigns a control group in Generals, and in Chrome

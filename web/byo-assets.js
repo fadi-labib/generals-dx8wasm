@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Bring-Your-Own-assets loader for GeneralsX wasm (distribution / sub-project F, slice 2).
 //
 // We cannot legally redistribute the retail Zero Hour game data, so for public/static

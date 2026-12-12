@@ -1,9 +1,9 @@
 # Results — on-demand OPFS archive reads (2026-08-05)
 
 Execution record for
-[`plans/2026-08-05-opfs-ondemand-reads.md`](superpowers/plans/2026-08-05-opfs-ondemand-reads.md),
+the internal plan (not published),
 against the design in
-[`specs/2026-08-05-opfs-ondemand-reads-design.md`](superpowers/specs/2026-08-05-opfs-ondemand-reads-design.md).
+the internal design spec (not published).
 All six tasks done, both repos' CI green. Remaining work stays in
 [`OPEN-ITEMS.md`](OPEN-ITEMS.md) — this file is the narrative.
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Serve the wasm GeneralsX build for a REAL browser, with the COOP/COEP headers
 // that SharedArrayBuffer (pthreads) requires. Open the printed URL in Chrome to
 // see the menu. Run scripts/pack-assets.sh first to produce the asset bundle.
@@ -8,7 +8,7 @@ import { statSync, existsSync, createReadStream } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attachLocalBroker } from '../web-mp/local-broker.mjs';
-import { gameHtml } from '../web/game-html.mjs';
+import { gameHtml, parseIceEnv } from '../web/game-html.mjs';
 import { attachControlChannel } from '../tools/mcp-general/control-channel.mjs';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -55,9 +55,12 @@ const argList = process.env.MAP ? ['-file', process.env.MAP, ...extraArgs] : ext
 // With -control or -bridge in EXTRA the engine runs the LLM-general bridge: load its control
 // client (web-mp/control.js) and let its [BRIDGE] lines through the stderr filter. A plain launch
 // gets neither, so a normal tab never opens a /control socket to a bridge that does not exist.
+// TURN_URLS / TURN_USERNAME / TURN_CREDENTIAL / STUN_URLS: same ICE overrides as build-static.mjs.
+let iceOpts;
+try { iceOpts = parseIceEnv(process.env); } catch (e) { console.error(e.message); process.exit(1); }
 const bridgeOn = argList.includes('-control') || argList.includes('-bridge');
 const html = gameHtml({ arguments: argList, mpPrefix: '/mp/', localBroker: true, coiServiceWorker: false,
-  logTags: bridgeOn ? ['BRIDGE'] : [], controlChannel: bridgeOn });
+  logTags: bridgeOn ? ['BRIDGE'] : [], controlChannel: bridgeOn, ...iceOpts });
 
 const server = createServer((q, s) => {
   const p = decodeURIComponent(q.url.split('?')[0]);

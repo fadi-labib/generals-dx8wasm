@@ -31,9 +31,9 @@ Plus, on **every later boot**: read the manifest, verify the install against it 
 route to one of four outcomes — boot, repair, first-run wizard, or *adopt* a pre-wizard install.
 
 **Design decisions** are in
-[`superpowers/specs/2026-08-06-byo-onboarding-wizard-design.md`](superpowers/specs/2026-08-06-byo-onboarding-wizard-design.md)
+the internal design spec (not published)
 (D1–D7). The **implementation plan** and its 18 tasks are in
-[`superpowers/plans/2026-08-06-byo-onboarding-wizard.md`](superpowers/plans/2026-08-06-byo-onboarding-wizard.md).
+the internal plan (not published).
 
 ### The three claims the feature refuses to make
 
@@ -100,7 +100,7 @@ The intro does not play in a live tab even with the movies correctly packed. Rea
 `sizzle_review.bik` at the engine's own paths (confirmed in `assets.js`), with an empty
 `Module.arguments` so nothing suppressed the intro, **all show the shell menu** — at 7 s with only
 68 telemetry spans, so the menu is up essentially at boot and no movie ever occupied the screen.
-Evidence: [`img/2026-08-06-cinematics-no-intro.png`](img/2026-08-06-cinematics-no-intro.png).
+*(Screenshot removed: the shell menu over the shell-map background at 59 FPS, with no movie on screen.)*
 
 **The cause was not investigated.** Two candidates, neither ruled out: an INI `PlayIntro` flag
 clearing `m_playIntro` before `GameClient.cpp:531` tests it, or `playLogoMovie` failing to open the

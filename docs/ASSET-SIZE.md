@@ -212,7 +212,7 @@ can be read straight out of it without touching the 2 GB `.data`.
 # What the `.wav` mass actually is — measured 2026-08-01
 
 Everything below is measured from the retail archives at
-`~/Desktop/Command and Conquer Generals Zero Hour/Command and Conquer Generals Zero Hour/`
+`<your Zero Hour install>/`
 (read-only source data — see the hard rule at the end of this section), using the new
 `scripts/bigtool.py` to read `.big` indexes and extract payloads, and `ffprobe` to identify codecs.
 Nothing here is estimated.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Verify the bring-your-own-assets OPFS -> MEMFS mount (web/byo-assets.js).
 //
 // BYO ships no game data: the player picks their Zero Hour folder once, it is copied into

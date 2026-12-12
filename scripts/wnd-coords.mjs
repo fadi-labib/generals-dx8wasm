@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Resolve a Generals UI gadget to canvas coordinates by reading the game's OWN layout files.
 //
 // Why this exists: every capture harness so far hardcodes pixel coordinates read off a

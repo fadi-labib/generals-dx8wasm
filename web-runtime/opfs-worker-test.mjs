@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Exercise web/opfs-io-worker.js on its own — no engine, no wasm, no build.
 //
 // The worker's contract is "given a SharedArrayBuffer and a list of OPFS files, service ranged

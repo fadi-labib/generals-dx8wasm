@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # What the 2026-08-07 session did NOT establish
 
 A deliberate inventory of the gaps, written because the session produced a 4.6× frame improvement

@@ -1,9 +1,9 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // M2 — the ABI-interop proof. This TU is the "engine side": it includes ONLY
 // DXVK's <d3d8.h> (the exact header GeneralsX compiles against) and drives a
 // device obtained from Direct3DCreate8 through DXVK's IDirect3DDevice8 vtable.
 // It links against dx8wasm's backend, which *implements* Direct3DCreate8 against
-// dx8wasm's own clean-room d3d8.h. If the read-back pixel is correct, the two
+// dx8wasm's own independently written d3d8.h. If the read-back pixel is correct, the two
 // headers' vtables interop slot-for-slot — i.e. dx8wasm can be Generals' D3D8
 // backend with no header sharing beyond the standard COM ABI.
 #include <d3d8.h>                 // DXVK's d3d8.h — the engine's header

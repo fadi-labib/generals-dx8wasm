@@ -1,6 +1,6 @@
 # generals-dx8wasm — integration plan
 
-Bring **C&C Generals: Zero Hour** to the browser using the clean-room
+Bring **C&C Generals: Zero Hour** to the browser using the independently written
 **[dx8wasm](../dx8wasm)** SDK as the Direct3D 8 backend. **Base: `fbraz3/GeneralsX`**
 — the human-authored authoritative cross-platform upstream (clone fresh). The
 **macOS/iOS/Android** port (`../Generals-Mac-iOS-iPad`) and the **WASM** port
@@ -85,7 +85,7 @@ calls land on the wrong slot (crash). Two options:
   implement `Device8` against that full interface, stubbing the unimplemented
   ~80 methods → each stub logs + counts via the coverage layer. **Recommended** —
   it's the exact vtable the engine expects, zero reconciliation risk.
-- **(B) Hand-declare the full clean-room vtable** in dx8wasm's own header in the
+- **(B) Hand-declare the full independently written vtable** in dx8wasm's own header in the
   correct D3D8 order. More work, easy to get slot order subtly wrong.
 
 This was pre-flagged in dx8wasm's roadmap ("drop the interface virtual-dtors
@@ -147,7 +147,7 @@ determinism (replays), audio/video sync, multiplayer.
   current SDL_GL context; dx8wasm's platform layer needs a wasm-native context path.
 - **Scale** — 76 RS / 30 TSS / 26 TOP / 13 FVF + surfaces is weeks of expansion;
   the coverage layer makes it tractable and measurable, not small.
-- **Clean-room discipline** — study the WASM port's *approach*, re-derive; never
+- **Behavioural references only** — study the WASM port's *approach*, re-derive; never
   paste its `d3d8webgl`/CompatLib code. The Mac/iOS DXVK path and the DXVK
   fixed-function reference remain the behavioral sources.
 - **Two-repo workflow** — most work lands in **dx8wasm** (expanding the SDK), not

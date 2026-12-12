@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The only thread that touches OPFS handles.
 //
 // The engine thread cannot read OPFS through the filesystem layer: a read() syscall's JS

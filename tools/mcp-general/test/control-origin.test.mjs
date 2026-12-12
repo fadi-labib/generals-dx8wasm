@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Cross-site WebSocket hijacking guard for tools/mcp-general/control-channel.mjs.
 //
 // Any page in the browser can open ws://127.0.0.1:<port>/control, so the upgrade must be refused

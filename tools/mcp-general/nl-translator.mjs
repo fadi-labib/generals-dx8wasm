@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Human-via-chat control mode (Phase 6.2): turn a natural-language command
 // ("build up power then push their base") into concrete tool calls, then route

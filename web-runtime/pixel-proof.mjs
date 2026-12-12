@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Deterministic in-game pixel comparison — the thing this project did not have when a rendering
 // change landed (GT-09/GT-10).
 //

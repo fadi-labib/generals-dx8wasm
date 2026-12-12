@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Telemetry: getting numbers and diagnostics out of a wasm build
 
 ## Why this exists

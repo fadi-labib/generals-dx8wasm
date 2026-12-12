@@ -1,5 +1,4 @@
 build/
-.superpowers/
 web-runtime/node_modules/
 
 # local git worktrees (isolated workspaces)

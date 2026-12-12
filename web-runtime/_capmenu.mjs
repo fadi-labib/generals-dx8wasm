@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Real-GPU headless capture of the SHELL MENU (menu-mode server, no MAP). Verifies the
 // shell-map backdrop fix: a 3D scene should render behind the menu instead of black.
 // Two shots ~8s apart confirm it's animating (shell map running) and not hung.

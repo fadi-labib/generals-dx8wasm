@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Unit test for web/byo-groups.js — the group/preset model. No engine, no game data:
 // the file is loaded into a blank page and exercised through window.GXByoGroups.
 //

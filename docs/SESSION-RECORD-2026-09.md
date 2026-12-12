@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Session record — September 2026
 
 Continues [`SESSION-RECORD-2026-08.md`](SESSION-RECORD-2026-08.md). For what works today read

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Re-encode the retail .big archives into a smaller set, without changing what the game can find.
-# This is Tier C / step C3 of docs/superpowers/plans/2026-07-31-close-the-backlog.md; the evidence
+# This is Tier C / step C3 of the internal close-the-backlog plan; the evidence
 # behind every choice here is in docs/ASSET-SIZE.md.
 #
 #   GENERALS_DATA=".../Command and Conquer Generals Zero Hour" scripts/shrink-assets.sh

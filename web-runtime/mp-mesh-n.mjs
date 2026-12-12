@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // N-player transport test for the wasm WebRTC LAN bridge (web-mp/netbridge.js).
 //
 // Only a 2-player match had ever been verified end-to-end, leaving "does 3-4 players work?"

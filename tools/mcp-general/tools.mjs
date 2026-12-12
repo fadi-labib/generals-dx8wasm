@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The v1 MCP tool surface for the LLM General — the single source of truth the
 // agent reads at connect time (spec Appendix B). Each entry carries:

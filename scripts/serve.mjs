@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Serve the bring-up harness (or --shot it headlessly for verification).
 //   node scripts/serve.mjs            -> http://127.0.0.1:8090
 //   node scripts/serve.mjs --shot out.png

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Standalone self-hosted signaling broker for GeneralsX multiplayer (sub-project E hardening).
 //
 // Runs the same private MQTT-over-WebSocket relay the dev server embeds

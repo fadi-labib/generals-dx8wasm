@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Reconstruct a wizard-importable "retail folder" from the packed asset bundle.
 //
 // Why this exists: the packed bundle (assets.data + assets.js manifest) stores every .big

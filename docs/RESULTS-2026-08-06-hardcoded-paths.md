@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Results — 2026-08-06: the harness suite could only ever run on one machine
 
 `bash scripts/ci.sh` was run on a clean checkout and died on its second unit suite. Chasing that
@@ -73,7 +73,7 @@ path with that exact command instead of a module-resolution stack trace.
 
 ---
 
-## Finding 2 — fifteen harnesses pinned to `/home/fla/projects/personal/generals-dx8wasm`
+## Finding 2 — fifteen harnesses pinned to `/home/<user>/projects/generals-dx8wasm`
 
 `git ls-files | xargs grep -n "/home/"` over tracked non-markdown files returned **16 lines across 15
 files**. The path is wrong twice over on any other checkout: wrong user (`fla`), and wrong repo
@@ -83,8 +83,8 @@ directory (`generals-dx8wasm` at the top of `personal/`, not under `personal/gen
 |---|---|---|---|
 | `ENG` | 13 harnesses | `cwd:` for `spawn('node', ['scripts/serve-game.mjs'])`, and `join(ENG, …)` for the wasm artifact | spawn into a nonexistent directory — the gate dies before a browser opens |
 | `WEBMP` | `mp-test.mjs` | the static root its own `createServer` serves `web-mp/` from | every asset 404s |
-| `DIST` | `byo-mount-test.mjs` | the BYO static export to serve | `FAIL: no BYO build at /home/fla/…` and `exit 1` |
-| `OUT` | `mp-nav.mjs`, `video-test.mjs` | screenshot/video output dir | defaulted into `~/.claude-dev/jobs/1a75cd54/tmp/…` — an **agent scratch directory from a single run**, gone even on the machine that created it |
+| `DIST` | `byo-mount-test.mjs` | the BYO static export to serve | `FAIL: no BYO build at /home/<user>/…` and `exit 1` |
+| `OUT` | `mp-nav.mjs`, `video-test.mjs` | screenshot/video output dir | defaulted into `<agent-scratch>/jobs/<id>/tmp/…` — an **agent scratch directory from a single run**, gone even on the machine that created it |
 
 Six of these are in the `CI_HEAVY=1` list in `ci.sh`: `user-data-test`, `mp-mesh-n`, `mp-loss-test`,
 `mp-lobby-n`, `lifecycle-test`, `replay-determinism-test`. A seventh, `byo-mount-test`, was added to
@@ -103,11 +103,11 @@ checkout.
 
 **HP-05. An absolute path in a harness is invisible to every check this repo has.** The SPDX gate,
 the author gate, the submodule-clean gate and `node --check` all pass over
-`const ENG = '/home/fla/…'`. Only *executing* it on another machine reveals it — and these gates are
+`const ENG = '/home/<user>/…'`. Only *executing* it on another machine reveals it — and these gates are
 the ones that execute least.
 
 **HP-06. Scratch defaults inherited from an agent run outlive their meaning immediately.**
-`~/.claude-dev/jobs/1a75cd54/tmp/vid` was a valid path for the duration of one job. Committing it as
+`<agent-scratch>/jobs/<id>/tmp/vid` was a valid path for the duration of one job. Committing it as
 a default made it permanently wrong, including for its author. Sibling harnesses already used
 `/tmp/mp2p`, `/tmp/mp-lobby-n`, `/tmp/gx-shot.png` — the convention existed and these two missed it.
 
@@ -214,8 +214,8 @@ observed completing end to end** — it should be run before the next claim that
   is a relative path, so it survived the `/home/` sweep, but it encodes the same assumption: that the
   filesystem around the repo has a particular shape. Left as-is — it works here and vendoring or
   submoduling it is a larger decision — but it is the next instance of this class.
-- **Markdown was not swept.** `docs/superpowers/plans/*` and the dated `RESULTS-*` files still contain
-  the old `~/projects/personal/generals-dx8wasm` (missing the `generals/` level). Those are historical
+- **Markdown was not swept.** The internal plans (not published) and the dated `RESULTS-*` files still contain
+  an old absolute checkout path (missing a directory level). Those are historical
   records of what was run at the time and are left alone deliberately. The **live** operational docs
   were corrected — `MANUAL-TESTS.md`, `MULTIPLAYER.md`, `VIDEO.md`, `SESSION-RECORD-2026-08.md` — since
   their command blocks exist to be pasted. The `ci.sh` gate covers `.mjs/.js/.sh` only, so markdown can

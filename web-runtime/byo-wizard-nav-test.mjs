@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Navigation test for the wizard shell: the step machine, Back/Next gating, and the fact that
 // run() resolves rather than leaving the caller hanging. Steps are stubbed, so this tests the
 // chrome and nothing else -- content is covered by the step tests.

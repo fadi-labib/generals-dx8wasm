@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // End-to-end wire test for the bridge-player binding (Task 4.2). Drives the real
 // wasm game booted with the `-bridge` opt-in and asserts that observe() and the
 // write-ops are AUTHORITATIVE on the bound bridge player — the knob-having

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // ⚠️ THIS IS A VIEWER, NOT A TEST. No assertions, unconditional process.exit(0) — it cannot
 // report a verdict, and gating it would only make it permanently green (GT-20).
 //
@@ -18,7 +18,7 @@ const ENG = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 8124;
 const BOOT = Number(process.env.BOOT || 50000);
 // /tmp, matching mp-2p.mjs and scratch-capture.mjs. The old default pointed into an agent
-// scratch dir (~/.claude-dev/jobs/<id>/), which existed for one run on one machine.
+// scratch dir (<agent-scratch>/jobs/<id>/), which existed for one run on one machine.
 const OUT = process.env.OUT || '/tmp/mpnav';
 const CLICKS = (process.env.CLICKS || '').split(';').filter(Boolean);
 

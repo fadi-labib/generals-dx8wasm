@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Boot routing: given what is in OPFS, does byo-assets.js run the wizard, the repair screen, or
 // neither? Asserts on WHICH path was taken, not on the page loading -- every one of these paths
 // ends with a page that looks fine.

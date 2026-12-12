@@ -1,6 +1,6 @@
 # AGENTS.md — generals-dx8wasm
 
-Integration project: **C&C Generals: Zero Hour in the browser via the clean-room
+Integration project: **C&C Generals: Zero Hour in the browser via the independently written
 [dx8wasm](../dx8wasm) SDK.** Read [`PLAN.md`](PLAN.md) and [`docs/STATUS.md`](docs/STATUS.md) first.
 
 ## Orientation
@@ -33,7 +33,7 @@ Integration project: **C&C Generals: Zero Hour in the browser via the clean-room
 - **Layout**: `engine/GeneralsX/` (the GeneralsX engine submodule, `wasm-build` branch — the actual
   game tree), `web-mp/` (multiplayer JS bridge + signaling broker), `bringup/` (the standalone SDK
   harness), `cmake/`, `docs/`, `scripts/`, `PLAN.md`.
-- **Starting a session?** [`docs/NEXT-SESSION-2026-08-08.md`](docs/NEXT-SESSION-2026-08-08.md) —
+- **Starting a session?** Read the internal session notes (not published) —
   what to pick up and in what order, with the setup gotchas that invalidate measurements.
 - **About to act on a belief about why something is slow or broken?**
   [`docs/LESSONS-2026-08-07.md`](docs/LESSONS-2026-08-07.md) `IM-01…IM-18`. **Instrument first**, and
@@ -79,10 +79,10 @@ Generals' full D3D8 surface, driven by its coverage layer; this repo is the
 integration wiring + the game tree.
 
 ## Rules
-- **Clean-room.** `fbraz3/GeneralsX` is the human-authored base. The
+- **Reference ports are behavioural references only.** `fbraz3/GeneralsX` is the human-authored base. The
   `../Generals-Mac-iOS-iPad` and `../Generals-WebAssembly` ports are BOTH
-  AI-generated, third-party GPL forks — behavioral references only: study the
-  *approach*, **never extract** their `d3d8webgl`/CompatLib code. The game tree
+  AI-generated, third-party GPL forks: study the
+  *approach*, **never copy** their `d3d8webgl`/CompatLib code into this repo or dx8wasm. The game tree
   itself is EA GPL via GeneralsX.
 - **Most graphics/compat work belongs in dx8wasm**, tested by its pixel smokes,
   not here. Keep dx8wasm a clean reusable SDK.

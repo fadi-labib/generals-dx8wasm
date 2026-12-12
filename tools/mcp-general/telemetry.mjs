@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // File-based OpenTelemetry for the LLM General MCP server (spec §12). Emits one
 // span per tools/call (child of a per-match root span), so a full match's

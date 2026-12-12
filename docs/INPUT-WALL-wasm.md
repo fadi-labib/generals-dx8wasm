@@ -319,7 +319,7 @@ precisely to suppress it, so it cannot be the answer. Some second input path is 
 taps and nobody has characterised it — worth resolving before anything is built on it.
 
 Related: Task 8's test and report,
-`.superpowers/sdd/2026-07-30-telemetry-and-verification-program/task-8-report.md`.
+the program's untracked task-8 report (not published).
 
 ## Method note: worker-thread logging is invisible to the page console
 

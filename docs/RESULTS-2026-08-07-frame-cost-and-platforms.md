@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Results — 2026-08-07: 4× on one machine, and what it means for Windows and Android
 
 The port went from **31.5 ms** to **7.7 ms** per frame on the same hardware in one session, without
@@ -16,7 +16,7 @@ answers.
 The player's display caps at 60 Hz, so what this actually bought is **headroom**: the frame costs
 8.4 ms against a 16.7 ms budget, roughly 2× margin instead of 2× over.
 
-![The port running a skirmish after both fixes](img/2026-08-07-skirmish-after-fix.png)
+*(Screenshot removed: the port running a live skirmish after both fixes, terrain, HUD and radar rendering at 46 FPS.)*
 
 ---
 

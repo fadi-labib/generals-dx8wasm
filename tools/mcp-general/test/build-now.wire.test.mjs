@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Finding B (final-fixes.md §B): the previous oracle here was "a barracks appeared", but the
 // AI builds a barracks unprompted early in every skirmish, so that assertion passed even if
 // build_now were a complete no-op. Follow-up Task 2 adds `build_plan` to the snapshot, which

@@ -134,8 +134,11 @@ Unit-tested by [`../web-runtime/broker-test.mjs`](../web-runtime/broker-test.mjs
 
 **For self-hosting, this is also the recommended production answer** to the
 public-broker dependency: run signaling on the same origin that serves the game. A
-STUN/TURN server is still needed for ICE across NATs (public STUN + the `ice.json`
-TURN entries are used today).
+STUN/TURN server is still needed for ICE across NATs: by default public STUN plus the shared
+"Open Relay" TURN from `web-mp/signaling.js`; a static build can bake in your own with
+`TURN_URLS` / `TURN_USERNAME` / `TURN_CREDENTIAL` / `STUN_URLS` (see
+[`DISTRIBUTION.md`](DISTRIBUTION.md#turn--stun-for-a-static-host); a static TURN credential is
+visible to every visitor).
 
 ## The LAN-IP fix (why join used to time out)
 
@@ -225,8 +228,10 @@ and it needs two real machines — see [MANUAL-TESTS.md](MANUAL-TESTS.md).
 - **Assets are still a server-side bundle**, not the BYO-assets client loader
   (File System Access API → OPFS) described in
   [FUTURE-remote-hosting-and-multiplayer.md](FUTURE-remote-hosting-and-multiplayer.md).
-- **ICE still uses public STUN/TURN** (`ice.json`). A self-hosted coturn is the
-  production hardening step; the signaling broker is already self-hostable.
+- **ICE defaults to public STUN and a shared public TURN** (`web-mp/signaling.js`). A self-hosted
+  coturn is the production hardening step and is now a build option (`TURN_URLS` etc.). Its
+  credential is baked into the page JS and so readable by everyone; short-lived credentials from a
+  TURN provider's API are the follow-up (not implemented).
 - Only the 2-player LAN path has been match-verified end-to-end; the star relay and
   VIP/grace logic support N players but N>2 is untested here.
 

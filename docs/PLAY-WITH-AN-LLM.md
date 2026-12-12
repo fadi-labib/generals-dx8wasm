@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Play Zero Hour with an LLM — user manual
 
 This manual takes you from nothing to a finished match in which a language model commands one army,
@@ -58,7 +58,7 @@ A match typically lasts 20–40 minutes of real time.
 
 **`-bridge` has no spectator seat yet.** The tab shows the USA AI's raw view without a usable HUD.
 A spectator overlay is planned
-([`superpowers/plans/2026-09-24-llm-spectator-overlay.md`](superpowers/plans/2026-09-24-llm-spectator-overlay.md))
+(internal plan, not published)
 but not built. If you want to see and understand the match, use `-control`.
 
 **Speed.** Under `-control` the game runs in real time: 30 game seconds pass in 30 real seconds,
@@ -73,13 +73,13 @@ The `llm-general-v2` work was merged on 2026-09-29 (engine `GeneralsX#1` first, 
 `#1`; see [`LLM-GENERAL-JOURNEY.md`](LLM-GENERAL-JOURNEY.md) §9). Use the main checkout:
 
 ```
-~/projects/personal/generals-dx8wasm
+<path to your generals-dx8wasm checkout>
 ```
 
 Set a shell variable so the commands below can be pasted as they are:
 
 ```bash
-REPO=~/projects/personal/generals-dx8wasm
+REPO=<path to your generals-dx8wasm checkout>
 ```
 
 ### Check whether setup is already done
@@ -135,7 +135,7 @@ claude mcp add generals -s user \
   -e 'MAP=Maps\Alpine Assault.map' \
   -e 'EXTRA=-control -aidifficulty medium' \
   -e GX_BUILD_DIR=build/wasm-engine-release \
-  -- node "$HOME/projects/personal/generals-dx8wasm/tools/mcp-general/mcp-server.mjs"
+  -- node "<repo>/tools/mcp-general/mcp-server.mjs"
 ```
 
 **To watch AI vs AI instead**, use `-e 'EXTRA=-bridge -aidifficulty medium -slowmofps 15'`.
@@ -196,7 +196,7 @@ see `[BRIDGE] bridge opt-in enabled (-bridge): …` and `[BRIDGE] logic slow-mo 
 **Step 4. Give the model its instructions.** Paste this into Claude Code:
 
 ```
-Read ~/projects/personal/generals-dx8wasm/tools/mcp-general/prompts/general-system.md
+Read <repo>/tools/mcp-general/prompts/general-system.md
 and follow it as your instructions for this session. You are commanding the China army in a live
 Command & Conquer: Generals Zero Hour skirmish through the "generals" MCP tools, against a human
 player (USA). Play the match to the end: call get_game_state once to start, then loop reading the
@@ -324,7 +324,7 @@ Add this to the client's MCP configuration (Claude Desktop: `claude_desktop_conf
   "mcpServers": {
     "generals": {
       "command": "node",
-      "args": ["/home/YOU/projects/personal/generals-dx8wasm/tools/mcp-general/mcp-server.mjs"],
+      "args": ["<absolute path to repo>/tools/mcp-general/mcp-server.mjs"],
       "env": {
         "PORT": "8100",
         "MAP": "Maps\\Alpine Assault.map",
@@ -361,13 +361,13 @@ of those runs the session also used Bash (`sleep`) to wait between retries, beca
 Claude Code settings allowed Bash. Add `--disallowedTools Bash` if an unattended session must not
 run shell commands — tested in run 4: with the flag set, the session made zero Bash calls over 48
 tool uses and no reply timeouts. Details and logs:
-[`superpowers/evidence/2026-09-28-headless-matches/`](superpowers/evidence/2026-09-28-headless-matches/README.md).
+the internal run evidence (not published).
 
 ## 10. The human-watched validation match
 
 Every review of this work asked for one full match played by a live model, with a human watching.
 The branch was merged on 2026-09-29 without it; it is still the outstanding check. Three unattended model-driven matches have been played (headless, 2026-09-28, see
-`superpowers/RESULTS-llm-general.md`); they proved both `lost` and `won` flip and stop the model on
+the internal results log, not published); they proved both `lost` and `won` flip and stop the model on
 their own, but nobody compared the signals with the screen. This match is the check that the
 signals match what is on screen.
 
@@ -390,7 +390,7 @@ at least once so the combat signals fire, and let the match run to the end.
 The decision trace (`/tmp/mcp-general.otel.ndjson` if you started Claude Code in `/tmp`) holds every
 tool call with its arguments and result, so you can check details afterwards.
 
-**Record it** in `docs/superpowers/RESULTS-llm-general.md` under a new heading, for example:
+**Record it** in your own results log under a new heading, for example:
 
 ```markdown
 ## Model-driven match (<date>, repo <sha>, engine <sha>)
@@ -417,11 +417,11 @@ and the trace file; check it before committing.
 If the engine changes, rebuild the Release engine and, if the registration is missing or wrong, redo it:
 
 ```bash
-cd ~/projects/personal/generals-dx8wasm && BUILD_TYPE=Release bash scripts/build-engine.sh z_generals
+cd <repo> && BUILD_TYPE=Release bash scripts/build-engine.sh z_generals
 claude mcp remove generals -s user
 claude mcp add generals -s user -e PORT=8100 -e 'MAP=Maps\Alpine Assault.map' \
   -e 'EXTRA=-control -aidifficulty medium' -e GX_BUILD_DIR=build/wasm-engine-release \
-  -- node "$HOME/projects/personal/generals-dx8wasm/tools/mcp-general/mcp-server.mjs"
+  -- node "<repo>/tools/mcp-general/mcp-server.mjs"
 ```
 
 ## 11. Reference: tools and signals
@@ -460,7 +460,7 @@ claude mcp add generals -s user -e PORT=8100 -e 'MAP=Maps\Alpine Assault.map' \
 
 ---
 
-*Automated verification (see `superpowers/RESULTS-llm-general.md`) covers every tool and signal
+*Automated verification (see the internal results log, not published) covers every tool and signal
 under both modes with a scripted client. Three full matches played by a live model without a human
 watching are recorded there (2026-09-28: one lost, one cut short by the game stopping, one won); a
 match watched by a human has not been recorded yet. [Section 10](#10-the-human-watched-validation-match)

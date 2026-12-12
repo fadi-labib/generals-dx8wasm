@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // `wait` interruption, and the guarantee that no casualty report is ever lost.
 //
 // The engine resets its losses_since_last_observe baseline whenever it

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Verify the touch gesture layer (web/touch-controls.js) emits the right synthetic input.
 //
 // The engine's input device consumes only mouse events (SDL3Mouse.cpp handles

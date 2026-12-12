@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "license": "GPL-3.0-only",
+  "license": "GPL-3.0-or-later",
   "description": "MCP server exposing the LLM General (GeneralsX wasm) control tools over the /control WebSocket.",
   "bin": {
     "mcp-general": "./mcp-server.mjs"

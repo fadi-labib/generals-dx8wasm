@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Unit test for GXByo.scanFolder(). The trick that makes this testable without a user gesture:
 // navigator.storage.getDirectory() hands back a FileSystemDirectoryHandle with the same
 // interface as the folder picker's, so we build a fake Zero Hour install in OPFS and pass that

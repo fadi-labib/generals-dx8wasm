@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // End-to-end wire test for the second control-channel WRITE op (Task 3.2):
 // `set_team_priorities` (spec A.3). Drives the real wasm game over the
 // WebSocket and asserts the mutated TeamPrototype priorities echo back.

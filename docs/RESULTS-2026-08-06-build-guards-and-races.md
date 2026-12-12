@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Results — 2026-08-06: three build guards that lied, and a race I caused
 
 Continuation of [`RESULTS-2026-08-06-byo-wizard-and-findings.md`](RESULTS-2026-08-06-byo-wizard-and-findings.md)

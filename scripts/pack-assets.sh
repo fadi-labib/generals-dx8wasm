@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Bundle the retail Zero Hour .big archives into an emscripten file_packager
 # data bundle (build/wasm-engine/GeneralsMD/assets.{data,js}) that the game loads
 # at runtime. The archives are your own retail game data - never committed.

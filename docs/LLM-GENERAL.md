@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # LLM General — letting a language model command a Zero Hour skirmish
 
 **Status: working, opt-in, machine-verified.** An external model (or a person typing plain
@@ -17,7 +17,7 @@ merge) is [`LLM-GENERAL-JOURNEY.md`](LLM-GENERAL-JOURNEY.md).
 
 This document is the durable reference: how it works, how to run it, the wire contract, how to
 test it, what is known to be missing. The implementation log is
-[`superpowers/RESULTS-llm-general.md`](superpowers/RESULTS-llm-general.md); the MCP server's own
+the internal results log (not published); the MCP server's own
 README is [`../tools/mcp-general/AGENT.md`](../tools/mcp-general/AGENT.md).
 
 ---
@@ -746,7 +746,7 @@ snapshot entirely — `active_teams` (from `set_team_priorities`) and `team_queu
   bot steer the AI in a human-vs-AI match, which is the closest thing. Under `-bridge` there is
   currently no usable spectator seat either — you are watching the AI opponent's view, not a
   neutral camera; a proper spectator overlay is planned
-  ([`superpowers/plans/2026-09-24-llm-spectator-overlay.md`](superpowers/plans/2026-09-24-llm-spectator-overlay.md)).
+  (internal plan, not published).
 - **Terminal states are proven live, on a small sample.** `lost` (headless run 2, 2026-09-28) and
   `won` (run 4, same day) both flipped `match` and the model stopped on its own. That is one loss
   and one win on one map against a Medium AI; in run 1 the game stopped answering while China was
@@ -793,6 +793,5 @@ engine/GeneralsX/GeneralsMD/Code/GameEngine/
   Source/Common/CommandLine.cpp        -control, -bridge, -slowmo, -slowmofps
   Source/Common/GameEngine.cpp         -file bootstrap slot setup; per-frame tick call
   Source/GameLogic/System/GameLogic.cpp  bridge creation at map load; inert for multiplayer
-docs/superpowers/plans/2026-07-21-llm-general-mcp.md   the original spec + plan
-docs/superpowers/RESULTS-llm-general.md                the implementation log
+(internal, not published)   the original spec + plan, and the implementation log
 ```

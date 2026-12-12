@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Presentation layer for the engine snapshot: keep what the model decides on,
 // drop what it re-reads every turn for nothing. The engine reply is not changed;

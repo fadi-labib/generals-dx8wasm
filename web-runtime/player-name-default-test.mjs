@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The lobby's default player name on the web build. The desktop engine seeds a fresh profile's
 // skirmish/LAN name from the machine name; on Emscripten that is the hard-coded hostname
 // "emscripten", and SkirmishPreferences::write() then PERSISTS it into /gxuser/Skirmish.ini on

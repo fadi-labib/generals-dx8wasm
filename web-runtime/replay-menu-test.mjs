@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // D2: the REPLAY MENU, driven end to end — menu -> ButtonReplay -> select row 0 ->
 // ButtonLoadReplay -> live playback, with an oracle that cannot pass vacuously.
 //

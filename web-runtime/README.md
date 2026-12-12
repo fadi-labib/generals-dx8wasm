@@ -32,11 +32,14 @@ cd web-runtime && npm install
 | `user-data-test.mjs` | saves, replays and settings survive a reload (`/gxuser` IDBFS round trip) |
 | `touch-test.mjs` | touch gestures (tap/hold/drag/pinch/two-finger-pan) map to the right mouse/wheel/key events |
 | `byo-mount-test.mjs` | a stored bring-your-own-assets install mounts from OPFS into the engine FS |
+| `skirmish-soak-test.mjs` | ROUNDS skirmishes back to back in one page through the GUI (menu -> match -> ESC/EXIT -> score screen -> menu): no logic.frame hang, every left press reaches SDL and the window manager, no dead-input watchdog verdict, sane gui.* state at the menu, no crash, and the per-round RSS / heap / fps trend (`ROUNDS=30` for a long soak) |
 | `glloss-test.mjs` | WebGL context loss is detected and surfaced, not silently rendered black |
 | `video-test.mjs` | Bink/FFmpeg cinematics (EA logo, sizzle reel) decode and render before the shell menu |
 | `mp-test.mjs` | the ported MP transport end-to-end, no engine: WebRTC peer-up + gxNet datagram round trip |
 | `mp-2p.mjs` | a real 2-player LAN match through the in-game lobby GUI (host + join + PLAY GAME) |
 | `mp-mesh-n.mjs` | N-player mesh transport: broadcast, joiner↔joiner unicast, drop/rejoin |
+| `mp-bar-e2e-test.mjs` | the real multiplayer bar UI (click/type Host, Join, Copy invite): host code, invite URL, and every join path (link / room+code / key only / wrong code / empty) with the visible status as oracle |
+| `site-smoke-test.mjs` | deploy smoke of the static export (local `dist/` or read-only `SITE_URL=`): redirect keeps query, COI, wasm 200/magic/md5, About stamp + source links, BYO wizard |
 | `mp-nav.mjs` | scripted menu navigation via click sequences, screenshotting each step (manual debugging aid) |
 | `broker-test.mjs` | the local MQTT-over-WebSocket signaling broker (subscribe/publish fan-out, large payload) |
 | `scratch-capture.mjs` | ad hoc headless capture of a running skirmish (screenshots + console dump) |

@@ -21,7 +21,7 @@
 **The DXVK `native/directx` d3d8.h is the single shared header.** The engine keeps
 using it unchanged (zero risk — it already builds against it). **dx8wasm supplies
 only the *implementation*** — `Direct3DCreate8` + the COM objects. dx8wasm's own
-clean-room `d3d8.h` stays for its standalone smokes.
+independently written `d3d8.h` stays for its standalone smokes.
 
 Because both sides then agree on one vtable, a device pointer from dx8wasm's
 `Direct3DCreate8` is callable through the engine's `IDirect3DDevice8*` — classic

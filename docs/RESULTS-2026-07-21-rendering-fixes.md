@@ -142,7 +142,7 @@ sorts after its base `<name>.big`, ZH now wins for every shared file, matching r
 stays TRUE (backdrop gate passes); game still boots cleanly (no regression from the broader
 ZH-wins change). Full method + gotchas in memory `generals-dx8wasm-mapcache-precedence`.
 This is sub-project **A** of the web roadmap
-(`docs/superpowers/specs/2026-07-21-web-roadmap-design.md`); it also unblocks the map picker
+(internal design spec, not published); it also unblocks the map picker
 (C) and MP lobby map list (E). Whether the shell map *visually renders* (vs merely being
 gate-enabled) is tracked under roadmap sub-project **B**.
 

@@ -60,7 +60,7 @@ instead of preloading a server-hosted bundle.
 
 ## Online multiplayer — mostly solved in the reference fork
 
-**KEY:** `~/projects/personal/Generals-WebAssembly` already implemented web networking:
+**KEY:** `../Generals-WebAssembly` already implemented web networking:
 `Core/GameEngine/Source/GameNetwork/WebUDP.cpp` (~197 lines) — a drop-in Emscripten replacement for
 the game's single UDP socket that bridges it to a **WebRTC DataChannel peer-mesh (with relay
 fallback)** via a JS bridge (`gxNet`). `udp.cpp` is `#ifndef __EMSCRIPTEN__`-guarded (line 36) so

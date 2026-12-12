@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The MCP server must exit when its client (stdin) goes away; an orphan keeps the game port
 // and makes the next session's server fail with EADDRINUSE. Needs a built engine (serve-game
 // refuses to start without one) but no browser.

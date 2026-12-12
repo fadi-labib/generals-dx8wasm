@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // GeneralsX Web - local MQTT-over-WebSocket signaling relay (private broker).
 //
 // A self-contained, dependency-free MQTT 3.1.1 broker (the tiny subset the

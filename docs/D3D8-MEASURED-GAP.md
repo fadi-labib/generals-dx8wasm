@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # D3D8 gap, as measured from a real playthrough
 
 This replaces guessing which of the SDK's known gaps (second texture stage,
@@ -8,7 +8,7 @@ exercises. `web-runtime/coverage-dump-test.mjs` boots three scenarios, reads the
 token the SDK does not implement that the game actually asked for, with an occurrence
 count. Re-run it to regenerate this file — it is not a one-shot transcript.
 
-Generated 2026-11-16T08:48:31.353Z. Live-captured this pass: menu. Not measured at all: skirmish, campaign (see the run's own report for why).
+Generated 2026-12-12T18:58:02.726Z. Live-captured this pass: menu. Not measured at all: skirmish, campaign (see the run's own report for why).
 
 Each scenario section below is either a fresh capture from this run, or explicitly marked as
 reused from an earlier one, carrying that capture's own timestamp and a provenance note saying
@@ -86,7 +86,7 @@ REGEN_ONLY=1 node web-runtime/coverage-dump-test.mjs
 
 ## Tokens with no name in `d3d8.h`
 
-d3d8.h is this SDK's own clean-room, partial reimplementation of the D3D8 API surface — it
+d3d8.h is this SDK's own independently written, partial reimplementation of the D3D8 API surface — it
 only names the tokens the SDK has occasion to reference, so a token the game actively sets
 can legitimately have no entry in it. Its `D3DRENDERSTATETYPE` list stops at 148 and resumes
 at 168, which is why the two most interesting values below (153, 164) are absent from it.
@@ -107,7 +107,7 @@ _Every unhandled token measured this pass has a name in `d3d8.h`._
 
 ## Scenario 1: shell menu (2D/UI path)
 
-records=13563, seq 0..13561 (contiguous: true), malformed=0, distinct unhandled tokens=0
+records=13429, seq 0..13427 (contiguous: true), malformed=0, distinct unhandled tokens=0
 
 _No unhandled D3D8 tokens were recorded in this scenario._ (This is a legitimate result, not a failure, provided the spine-alive checks above passed for this run.)
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // When the bridge player loses something, observe must have said under_attack:true around it,
 // and the loss must show up in losses/losses_since_last_observe. Hard AI, real time, no -stress
 // (OPEN-ITEMS §HEAP). Long: up to ~12 minutes.

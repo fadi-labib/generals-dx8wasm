@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Peak-memory probe: load a URL in headless Chrome (optionally with download throttling) and
 // report the peak memory of the whole browser process tree, plus a coarse timeline.
 //

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Remember which folder the game was imported from, so a repair can re-copy three files instead
 // of two gigabytes.
 //

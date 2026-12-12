@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Closed items — moved out of OPEN-ITEMS.md
 
 Sections that are fully resolved, moved here on 2026-11-15 so that
@@ -34,7 +34,7 @@ Content is verbatim; relative links resolve because both files live in `docs/`.
     `/gxuser/Options.ini` through `Module.FS` and reloading — the setting *is* the whole input to
     the boot path, so the un-clickable menu was never actually needed to test it.
   - **Follow-up audit (2026-07-29): every other lying stub in dx8wasm was hunted down and fixed**
-    upstream (dx8wasm `aeddc36..`, plan in `dx8wasm/docs/superpowers/plans/2026-07-29-honest-stubs.md`).
+    upstream (dx8wasm `aeddc36..`, internal plan, not published).
     The rule now documented in `dx8wasm/docs/SDK_REFERENCE.md` ("Stubs fail loudly"): a `Get*` for
     tracked state answers from it; anything unimplemented returns `D3DERR_INVALIDCALL`; capability
     queries derive from the same predicate the implementation enforces. What that turned up:
@@ -243,7 +243,7 @@ Remaining items below are what the completed run leaves open, not what blocks it
 
 **The licensing question turned out to be the opposite of what I assumed.** I had filed this as
 blocked because the artwork is EA's. It is not blocked: **EA open-sourced Generals and Zero Hour
-under GPL v3 in 2025**, that release *is* the engine submodule, and this project is `GPL-3.0-only`.
+under GPL v3 in 2025**, that release *is* the engine submodule, and this project is `GPL-3.0-or-later`.
 So the icon was already in the tree, correctly licensed, needing no download and no import path.
 
 The rule that does still hold is narrower than "EA artwork is restricted": the **retail install** is

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Firefox smoke gate: the shipped page boots into a running skirmish in Gecko, not just Chromium.
 //
 // Every other harness here drives Chromium, so a Gecko-only regression (a WebGL2 call Firefox

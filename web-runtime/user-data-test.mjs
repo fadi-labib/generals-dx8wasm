@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Verify that player-owned data survives a reload on wasm.
 //
 // Saved games, replays and options.ini all live under TheGlobalData->getPath_UserData(),

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Real-GPU headless. Only CLICKS reach the worker (OffscreenCanvas), so navigate via
 // the minimap. Click a spread of minimap points and screenshot each to find the base.
 import { chromium } from 'playwright';

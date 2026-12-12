@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Task 7 — telemetry: each MCP tools/call records a span.
 // Runs tool calls with telemetry on (via an in-memory span exporter) and asserts
 // a span was recorded with the spec-§12 attributes tool.name, tool.result, and

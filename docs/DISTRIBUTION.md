@@ -102,8 +102,33 @@ builds a `BROKER_ONLY=1` export, serves it with **no** COOP/COEP headers the way
 host does, and asserts two peers meet — witnessed both by the mesh forming with the public list
 removed and by the broker's own topic log (`GX_BROKER_VERBOSE=1`).
 
-NAT traversal (STUN/TURN) is already configured in `signaling.js`; swap in your own TURN there
-for reliability at scale.
+### TURN / STUN for a static host
+
+Across NATs the browsers need STUN, and a TURN relay when no direct path exists. By default the
+page uses public STUN (Google, Cloudflare) plus the **shared free "Open Relay" TURN** from
+`web-mp/signaling.js`, which uses public credentials and is best effort. Fine for testing; for a
+public launch run your own (coturn, or a provider) and bake it in at build time, the same way as `BROKER`:
+
+```
+TURN_URLS=turn:turn.example.com:3478,turns:turn.example.com:5349 \
+TURN_USERNAME=user TURN_CREDENTIAL=secret \
+  BYO=1 node scripts/build-static.mjs
+STUN_URLS=stun:turn.example.com:3478 ...   # optional: replaces the default public STUN list
+```
+
+- `TURN_URLS` (comma-separated `turn:` / `turns:` URLs) needs `TURN_USERNAME` and `TURN_CREDENTIAL`;
+  a typo or a missing half fails the build. When set, the shared `openrelayproject` entries are
+  **not** in the page's `gxNetConfig.iceServers` (they are not kept as a fallback). The script still
+  carries them as defaults in `mp/signaling.js`; the page config removes them before any connection.
+- `STUN_URLS` replaces the default public STUN servers.
+- The build prints a warning when it uses the default shared TURN and/or the public MQTT brokers.
+- `scripts/serve-game.mjs` honours the same four variables.
+
+**A static credential is public.** `TURN_USERNAME` / `TURN_CREDENTIAL` end up in the page's
+JavaScript, so every visitor can read them and can use your relay with them, including to relay
+unrelated traffic at your bandwidth cost. That is acceptable for a private group or a trial. For a
+public launch the follow-up is short-lived credentials minted per visitor from your TURN
+provider's API (not implemented here).
 
 ## Status
 

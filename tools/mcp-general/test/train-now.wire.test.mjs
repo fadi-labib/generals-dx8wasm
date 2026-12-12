@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Follow-up Task 3 (task-3-brief.md): the previous version of this test only ever exercised
 // the refusal branch (an AI with no war factory yet always refuses train_now crusader_tank),
 // so "any non-empty refusal reason" was enough to pass it — the positive (accepted) branch of

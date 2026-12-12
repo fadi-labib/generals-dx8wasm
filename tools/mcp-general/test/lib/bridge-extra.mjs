@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The engine's ControlBridge is opt-in (-control, or -bridge which implies it), and serve-game
 // reads EXTRA verbatim. A test that set EXTRA to its own default would lose the bridge the moment
 // a caller exported an EXTRA of their own, then fail with a misleading timeout. This keeps the

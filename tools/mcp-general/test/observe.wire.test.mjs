@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // End-to-end wire test for the LLM control channel (Task 2.3): drive the real
 // wasm game over the WebSocket and get an `observe` reply back.
 //

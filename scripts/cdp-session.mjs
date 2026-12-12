@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Shared Chrome/CDP bootstrap for the headless capture harnesses.
 //
 // Extracted from scripts/cap-shot.mjs's cdp() so there is exactly one place that launches

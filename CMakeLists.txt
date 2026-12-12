@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 # generals-dx8wasm — Emscripten build. Today it builds the bring-up harness
 # against the dx8wasm SDK (sibling repo). When the Generals game tree is wired in
 # (see docs/STATUS.md), the same dx8wasm libraries link at the CompatLib d3d8lib

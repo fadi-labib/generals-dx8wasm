@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Packaging gate. A missing file here is a 404 at runtime that looks like "the wizard never
 // appeared", and script ORDER is load-bearing: byo-assets.js must come after the inline
 // `var Module={...}` block (a bare var, which clobbers window.Module) and before

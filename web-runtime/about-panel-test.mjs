@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // web/game-html.mjs: the page carries what a GPL deployment must and what a player wants to find.
 //   * an About panel reachable from the game page: who built this ("GeneralsX built for Web",
 //     fadilabib.com), the licence (GPL-3.0) with links to the THREE source repos the served wasm is

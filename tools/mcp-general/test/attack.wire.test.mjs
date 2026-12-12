@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // End-to-end wire test for the hardest control-channel WRITE op (Task 3.3):
 // `attack` (spec A.4). Drives the real wasm game over the WebSocket and asserts
 // that an attack-move order is ISSUED to the commanding player's combat units,

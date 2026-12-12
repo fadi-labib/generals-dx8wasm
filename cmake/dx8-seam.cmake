@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The integration seam: point the Generals engine's D3D8 backend at dx8wasm.
 #
 # NOT YET ACTIVE — skeleton for when the game tree is added (see docs/STATUS.md).
@@ -18,7 +18,7 @@ function(dx8wasm_bind_backend)
   # d3d8lib. dx8wasm_backend exports it and implements the full COM ABI.
   target_link_libraries(d3d8lib INTERFACE dx8wasm_backend dx8wasm_compat)
 
-  # The engine includes <d3d8.h>. Point that at dx8wasm's clean-room header so the
+  # The engine includes <d3d8.h>. Point that at dx8wasm's independently written header so the
   # engine and the backend share ONE vtable definition (ABI-identical dispatch).
   # NOTE: if the engine instead requires the DXVK native headers, verify the
   # vtables match rather than switching — see docs/STATUS.md step 2.

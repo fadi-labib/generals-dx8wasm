@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Headless real-GPU screenshot capture over the Chrome DevTools Protocol.
 // Boots the wasm game in headless Chrome, waits for it to finish loading, and writes
 // a PNG. Also collects console lines (incl. worker MAIN_THREAD_EM_ASM logs) to a .log.

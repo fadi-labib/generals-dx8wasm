@@ -37,7 +37,7 @@ compile: `bringup/m2_interop.cpp` is an **engine-side TU compiled against DXVK's
 the box via DXVK's `native/windows` shim) that drives a device
 (`CreateDevice`/`BeginScene`/`Clear`/`EndScene`/`Present`) through DXVK's
 `IDirect3DDevice8` vtable. It links against **dx8wasm's backend** (which implements
-`Direct3DCreate8` against its own separate clean-room `d3d8.h`). Result: it renders
+`Direct3DCreate8` against its own separate, independently written `d3d8.h`). Result: it renders
 the cleared colour correctly (`[51,102,204,255]`). → **Pure COM ABI interop works;
 no shared header needed. Option (b1) from M1 holds.** Repeatable: `node scripts/m2-check.mjs`.
 
@@ -51,7 +51,7 @@ Added a `wasm` CMake preset + toolchain (`scripts/build-engine.sh`) and a
 `dx8wasm_backend` and points `d3d8lib` at it. `dx8wrapper.cpp` binds
 `Direct3DCreate8` as a statically-linked symbol (no `dlopen`) under
 `__EMSCRIPTEN__`. Bottom-up checkpoints M3.1–M3.6 (see the plan under
-`docs/superpowers/plans/`). Entry point is the engine's existing `SDL3Main.cpp`
+the internal plans, not published). Entry point is the engine's existing `SDL3Main.cpp`
 (selected when not `WIN32`) — no separate `WebMain` was needed. GeneralsMD (ZH)
 only; tools/tests/SagePatch off; audio via MiniAudio; FFmpeg/fontconfig/SDL3_image
 deferred. **Deliverable met**: the engine configures **and** every library compiles.
@@ -105,8 +105,8 @@ formats (DXT), then perf/determinism/audio-video/multiplayer.
 ---
 
 **Rule**: graphics/compat features land in **dx8wasm** (tested by its pixel
-smokes), not here. This repo is the wiring + the game tree. Clean-room: the
-Mac-iOS-iPad and WASM forks are references only, never extracted.
+smokes), not here. This repo is the wiring + the game tree. The
+Mac-iOS-iPad and WASM forks are behavioural references only; their code is never copied.
 
 
 ## M6 — 3D world rendering (shell map) — in progress
@@ -123,8 +123,8 @@ Real dx8wasm gaps found+fixed via the coverage layer (all pixel-smoke verified),
 which unblocked the 3D scene: `D3DTOP_DISABLE` stage-0 = untextured (was dropping
 every 3D draw); **DXT1/3/5 decode** (terrain/unit textures are S3TC);
 `SetTextureStageState`/`SetTexture` honoring the stage index (stage-1 state was
-clobbering stage 0). `docs/img/ingame-terrain.png` = the shell-map terrain
-(currently white — see open items).
+clobbering stage 0). The shell-map terrain
+was rendering white at this point (see open items); the capture of it has been removed from the repo.
 
 **Open:** (1) the shell-map **terrain renders white** — a stage-0 texture is bound
 with MODULATE but samples white (bound texture is a lightmap/shroud, UVs, or a

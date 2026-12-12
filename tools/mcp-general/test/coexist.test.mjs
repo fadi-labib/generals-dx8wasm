@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Integration test: attachLocalBroker + attachControlChannel coexisting on
 // ONE http server (Task 2.2). serve-game.mjs wires up BOTH handlers on the
 // same server -- Node fires every 'upgrade' listener for every upgrade, so

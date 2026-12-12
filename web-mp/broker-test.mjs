@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Round-trip test for the standalone signaling broker (web-mp/broker-server.mjs):
 //   node web-mp/broker-server.mjs &  then  node web-mp/broker-test.mjs   -> PASS
 // Verify the standalone broker relays a pub/sub round-trip (its signaling job):

@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # LLM General — MCP server (how to let an LLM play GeneralsX)
 
 > The full reference — architecture, engine flags, the wire protocol, what a normal game pays
