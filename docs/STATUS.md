@@ -250,6 +250,26 @@ limitation — see [RESULTS-hud-and-slowdown.md](RESULTS-hud-and-slowdown.md)).
 
 ---
 
+## Since 2026-12-12 — release v0.3.0
+
+- **Source is public** under GPL-3.0-or-later, with a LICENSE, a third-party inventory, a privacy
+  page ([`PRIVACY.md`](PRIVACY.md)), a security policy and issue templates.
+- **Engine merged with upstream again** (128 commits, to `7de069bf8`): Maverick AI difficulty,
+  tabbed GeneralsX options, 60 Hz replay playback, rescaled wheel zoom, more keys recognised,
+  savegame and special-power fixes. Upstream now carries its own WebGPU browser port; its hooks are
+  compiled out of this build.
+- **A per-match memory leak is gone.** The v0.2.0 engine grew the heap by about 213 MB per skirmish
+  (measured by the new soak test); the merged engine holds it flat.
+- **New option:** GeneralsX Options, Audio tab, "Play Audio in Background". On by default on the web.
+- **Multiplayer bar:** who you are connected to and whether the host was verified stays on screen;
+  a wrong host code is reported instead of waiting forever; TURN/STUN servers can be set at build time.
+- **The About panel is reachable during the first-run wizard** and links Privacy and Report a bug.
+- **New gates:** `mp-bar-e2e-test`, `site-smoke-test` (also runs against a deployed site with
+  `SITE_URL=`), `skirmish-soak-test`.
+- **Save compatibility:** saves written by v0.3.0 store strings differently and may not load in
+  v0.2.0. Older saves load in v0.3.0.
+- Record: [`SESSION-RECORD-2026-12.md`](SESSION-RECORD-2026-12.md).
+
 ## Since 2026-11-15 — release v0.2.0
 
 - **Engine merged with upstream GeneralsX** (711 commits; [`OPEN-ITEMS.md`](OPEN-ITEMS.md) §UP). The

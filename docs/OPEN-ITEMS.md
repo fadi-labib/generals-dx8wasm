@@ -314,6 +314,13 @@ Not covered by that: a real OS window and mouse, the BYO import flow before boot
   coverage, backing vs CSS size and the engine gauges.
 These lines exist only in that tab today; field telemetry (below) would keep them.
 
+**2026-12-12:** `skirmish-soak-test.mjs` (repeated skirmishes in one page, real input) did not
+reproduce it: no lost press in any run on either engine. It did show that the watchdog's "clicks
+reach the page but not SDL" verdict was a false alarm caused by comparing instant page counts with
+1 Hz engine counters. The watchdog now judges one window late, which reduced the false alarms
+(4 in a 5-round run, from 5 to 14) but did not remove them, so that verdict alone is not evidence
+of a lost click on any version. Still open; needs a capture from a real machine.
+
 **Field telemetry (planned, deferred: internal plan, not published).**
 The owner wants the raw stream and replays kept long term for model training. That plan replaces the
 summary-only sketch below with gzipped raw batches → relay → Cloudflare R2 → a monthly local archive.
@@ -625,6 +632,16 @@ required: with DWARF present, emsdk 6.0.2's `wasm-opt --safe-heap` aborts on an 
 `web-runtime/_capcrash.mjs`, but note it truncates console lines to 300 chars, which cuts stacks.
 
 ## UP. Engine merged with upstream (fbraz3/GeneralsX main, 711 commits) — **DONE 2026-11-16** ✅
+
+**Second merge, 2026-12-12 (128 commits, to `7de069bf8`):** 18 files / 25 hunks conflicted. Upstream
+`main` now ships its own browser port (WebGPU renderer, MiniAudio, its own main loop) whose hooks
+were guarded by `__EMSCRIPTEN__` alone; they are restricted to `SAGE_USE_WEBGPU` so they stay out of
+this build (they would have replaced `wasm_engine_frame` and failed to link). Also needed: ICU from
+Emscripten's port (upstream's `utf8.cpp` requires it), `GetWebLanVirtualIP` defined from the gxNet
+mesh, FreeType linked through the port flags rather than a CMake target, and the injected GeneralsX
+main-menu button moved with the `-skirmishonly` compaction. Kept ours over upstream's web choices:
+window sizing in `W3DDisplay`, a visible Exit button, animated cursors, the solo CRC cadence.
+Not audited: the base-game (`Generals/`) code, which the web build does not compile.
 
 Merged on engine branch `merge/upstream-2026-11`: 20 files / 32 hunks conflicted, each resolved keeping
 upstream's change and our `__EMSCRIPTEN__` behaviour (the merge commit lists them). What the merge
