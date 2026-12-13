@@ -57,7 +57,14 @@ if (!existsSync(join(repo, BUILD_DIR, 'GeneralsMD', 'GeneralsXZH.js'))) {
   check(!filesOff.some((f) => /dataset/.test(f)), 'build without DATASET_RELAY_URL ships no dataset*.js', filesOff.join(' '));
   check(filesOn.includes('dataset.js') && filesOn.includes('dataset-replay.js'), 'sabotage: the build WITH it ships both scripts');
   const textOff = filesOff.filter((f) => /\.(js|html|webmanifest)$/.test(f) && f !== 'GeneralsXZH.js').map((f) => readFileSync(join(tmp, 'off', 'GeneralsMD', f), 'utf8')).join('\n');
-  check(!/gxDataset|__gxDatasetCfg|gxdatasetrow|\/v1\/replay|\/v1\/snapshot/.test(textOff), 'no page script of that build references the dataset or a relay endpoint');
+  // The one allowed mention: problem-report.js's guarded hand-over of a dead-input snapshot, inert
+  // when the page has no dataset object (docs/TELEMETRY.md "Dead-input snapshot"). Exactly that
+  // statement is removed before the check; any other reference still fails it.
+  const HANDOVER = "if (window.gxDataset && typeof window.gxDataset.snapshot === 'function') window.gxDataset.snapshot(snap);";
+  check(textOff.split(HANDOVER).length === 2, 'the build carries exactly one guarded snapshot hand-over (problem-report.js)');
+  const textOffBare = textOff.split(HANDOVER).join('');
+  check(!/gxDataset|__gxDatasetCfg|gxdatasetrow|\/v1\/replay|\/v1\/snapshot/.test(textOffBare), 'no page script of that build references the dataset or a relay endpoint (beyond that hand-over)');
+  check(/gxDataset/.test((textOff + '\nwindow.gxDataset.snapshot(snap);').split(HANDOVER).join('')), 'sabotage: a second, unguarded reference survives the strip and would be caught');
   check(/not compiled in/.test(a.stdout) && /COMPILED IN/.test(b.stdout), 'the build log says which it is');
   const bad = run('bad', { DATASET_RELAY_URL: 'http://relay.example' });
   check(bad.status !== 0, 'a plain-http relay URL fails the build');

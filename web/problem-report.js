@@ -201,7 +201,7 @@
   // The page watchdog (web/game-html.mjs) reports every [gxinput] verdict here as well.
   //
   // THE DEAD-INPUT RULE. One rule decides both the "Something went wrong" toast and the dead-input
-  // snapshot handed to the opt-in dataset (window.gxDataset.snapshot):
+  // snapshot handed to the opt-in dataset (see "dead-input snapshot" below):
   //   * "mouse idle while sim runs": never (an idle player);
   //   * "clicks reach the page but not SDL": only the 3rd within 60 s (a single one is the known
   //     false alarm, OPEN-ITEMS §0p);
@@ -412,10 +412,11 @@
 
   // ---- dead-input snapshot (OPEN-ITEMS §0p) -----------------------------------------------------
   // When the dead-input rule fires, wait SNAP_WINDOW_MS so the telemetry after the verdict arrives,
-  // then build ONE plain object and hand it to the opt-in dataset if the page has it:
-  //   if (window.gxDataset && typeof window.gxDataset.snapshot === 'function') window.gxDataset.snapshot(obj)
-  // This file never sends anything and never asks for consent; window.gxDataset (the upload code)
-  // owns both. Once per verdict kind and at most SNAP_MAX per page load. Every string in it passes
+  // then build ONE plain object and hand it to the opt-in dataset's snapshot hook if the page has
+  // it (handOver below: the one guarded call, the contract web/dataset.js implements; a build
+  // without the dataset has no such object, so the call is inert -- dataset-killswitch-test.mjs
+  // allows exactly that statement and nothing else). This file never sends anything and never
+  // asks for consent; the upload code owns both. Once per verdict kind and at most SNAP_MAX per page load. Every string in it passes
   // scrub() (the same exclusions as a report: no names, room keys, host codes, IPs, paths, typed
   // text), and it carries only the fields listed in docs/TELEMETRY.md "Dead-input snapshot".
   var SNAP_TEL = /"n":"(input\.[a-z_.]+|gui\.[a-z_]+|logic\.(paused|frame)|engine\.active|tel\.dropped)"/;
@@ -481,13 +482,16 @@
     }
     return snap;
   }
+  function handOver(snap) {
+    try { if (window.gxDataset && typeof window.gxDataset.snapshot === 'function') window.gxDataset.snapshot(snap); } catch (e) {}
+  }
   function scheduleSnapshot(kind, detail, at) {
     if (snapTaken[kind] || snapCount >= SNAP_MAX) return;
     snapTaken[kind] = true; snapCount++;
     setTimeout(function () {
       var snap;
       try { snap = buildSnapshot(kind, detail, at); } catch (e) { return; }
-      try { if (window.gxDataset && typeof window.gxDataset.snapshot === 'function') window.gxDataset.snapshot(snap); } catch (e) {}
+      handOver(snap);
     }, SNAP_WINDOW_MS + 200);
   }
 

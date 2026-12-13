@@ -48,7 +48,11 @@ function synthetic() {
     { index: 0, side: '', template: '', playable: false, ai: false },
     { index: 2, side: 'America', template: 'FactionAmerica', playable: true, ai: true },
     { index: 3, side: 'China', template: 'FactionChina', playable: true, ai: true }],
-    ai_states: AI_STATES, fog: { every: FOG_EVERY, w: FW, h: FH, cell: 40, origin: [0, 0], enc: 'rle2-leb128-b64' },
+    ai_states: AI_STATES,
+    ai_module_states: { jet: { module: 'JetAIUpdate', first: 1001, names: ['TAXI_FROM_HANGAR', 'TAKING_OFF'] },
+      chinook: { module: 'ChinookAIUpdate', first: 1001, names: ['TAKING_OFF'] },
+      hack_internet: { module: 'HackInternetAIUpdate', first: 1000, names: ['UNPACKING', 'HACK_INTERNET', 'PACKING'] } },
+    fog: { every: FOG_EVERY, w: FW, h: FH, cell: 40, origin: [0, 0], enc: 'rle2-leb128-b64' },
     supply_box_value: 75, keep_hulks: false };
   const frames = []; for (let f = EVERY; f <= FRAMES; f += EVERY) frames.push(f);
   frames.push(FRAMES + 1);
@@ -65,7 +69,7 @@ function synthetic() {
     for (const pi of [2, 3]) {
       objects.push([pi * 1000 + 999, 'Factory', pi, 'S', 50, 50, 0, 1000, 1000, 0, 0, 0, 'Tank']);
       // unit k moves towards a goal while k is odd, idles otherwise
-      for (let k = 0; k < n; k++) objects.push([pi * 1000 + k, 'Unit', pi, 'I', 100 + i + k, 200 + k, 0, 100, 100, 0, 0, k % 2 ? [1, 0, 500, 600, -1] : [0, 0, null, null, -1], 0]);
+      for (let k = 0; k < n; k++) objects.push([pi * 1000 + k, 'Unit', pi, 'I', 100 + i + k, 200 + k, 0, 100, 100, 0, 0, k === 2 ? [1002, 0, null, null, -1, 'jet'] : k % 2 ? [1, 0, 500, 600, -1] : [0, 0, null, null, -1], 0]);
     }
     const fogDue = f % FOG_EVERY === 0 || i === frames.length - 1;
     states.push({ type: 'state', frame: f, final: i === frames.length - 1,

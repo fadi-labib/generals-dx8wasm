@@ -346,9 +346,32 @@ AI-vs-AI replays and a replay-to-state extractor. **R1 exists:** `-aivsai` skirm
 (docs/DATASET.md); nothing leaves the machine. **R2-R4 exist:** consent toggle, anonymised replay
 upload and snapshot API (`web/dataset.js`), and the relay (`relay/`), compiled into the site only
 when the build sets `DATASET_RELAY_URL`; the public site does not set it yet, so nothing is
-collected (docs/DATASET.md "Field collection"). To close §0p the watchdog also needs a counter
-naming which GUI window or handler consumed a click, since a click swallowed inside the engine
-passes every current hop.
+collected (docs/DATASET.md "Field collection"). **R7 exists (2026-12-13):** the click-consumer
+counter this item needed. For every left press the engine logs who took it (`input.click`: GUI
+window by decorated name, e.g. `QuitMenu.wnd:ButtonReturn`, with route captor/grab/hit/modal, or
+shell / input disabled / view locked / world), and for a press that reached the world, which
+message translator consumed it and how many commands it made (`input.click_world`). SDL3's mouse
+ring now counts the presses it drops when full, and SDL's own button mask is a 1 Hz gauge
+(`input.sdl_buttons`): SDL ignores a press while it thinks the button is still held, and that
+press never reaches `input.sdl_left_down`. The page keeps the last 8 outcomes
+(`window.gxInputWatch.clicks()`), the problem report lists them, and when the dead-input rule fires
+(the toast's rule) the page builds one scrubbed snapshot (verdict, hop counters, click outcomes,
+focus, viewport/DPR, gauges, build, browser, the ±5 s of input/GUI telemetry) and hands it to the
+dataset's `snapshot()` hook. docs/TELEMETRY.md "Who consumed a left click"; gate
+`web-runtime/click-consumer-test.mjs` (CI_HEAVY). The state records also grew (schema 2: orders,
+production, upgrades, sciences, supply, fog of war; docs/DATASET.md).
+
+**Two findings from building it (2026-12-13).** (1) The page watchdog never counted a hop: its
+regexes live inside a template literal in `web/game-html.mjs` and had single backslashes, so the
+served page matched `(d+)` instead of `(\d+)` (since 583beeb). Every "clicks reach the page but
+not SDL" verdict before the fix compared page presses with zero, which explains the false alarms
+in the soak runs better than the 1 Hz timing did; the soak test's own oracle read the console and
+was not affected. Fixed in the same change. (2) In one of six runs of the new gate, on the Release
+engine at 1280x800, the ESC menu opened and every later press -- RETURN TO GAME and the clicks after
+it -- reached the page but never `input.sdl_left_down`, with the canvas focused, no pointer lock,
+`gui.quit_menu_visible=1` and `logic.paused=1`. That is this item's symptom at the first hop, live.
+It happened before the `input.sdl_buttons` / ring-full probes existed, so the cause (SDL's held-button
+state or a full ring) is not known; the gate now prints both when it happens again.
 Earlier sketch: The page already produces OTel-shaped telemetry (~120
 records/s: frame spans, the click-hop counters, `gui.*` gauges) but keeps it in-tab
 (`window.gxTelemetryBuffer`, console). Shipping a *summary* — watchdog verdicts, errors, gauges

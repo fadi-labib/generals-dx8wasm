@@ -54,6 +54,11 @@ export function checkRichState(header, states) {
   assert.equal(header.schema, STATE_SCHEMA, `state schema ${header.schema}, expected ${STATE_SCHEMA}`);
   const nStates = header.ai_states?.length;
   assert.ok(nStates >= 40 && header.ai_states[0] === 'IDLE', 'header.ai_states is missing or not the AIStateType table');
+  // AI modules with their own state machines (jets, Chinooks, hackers) use state IDs from 1000 up;
+  // such a row carries the module key and the header names the states.
+  const mods = header.ai_module_states || {};
+  for (const k of ['jet', 'chinook', 'hack_internet'])
+    assert.ok(Number.isInteger(mods[k]?.first) && mods[k].first >= 1000 && mods[k].names?.length > 0, `header.ai_module_states.${k} is missing`);
   const fog = header.fog;
   assert.ok(fog && fog.enc === 'rle2-leb128-b64' && fog.w > 0 && fog.h > 0 && fog.every > 0, `header.fog is not a usable grid: ${JSON.stringify(fog)}`);
   assert.ok(header.supply_box_value > 0, 'header.supply_box_value missing');
@@ -69,8 +74,16 @@ export function checkRichState(header, states) {
       owner.set(o[0], o[2]);
       const ai = o[11];
       if (ai !== 0) {
-        assert.ok(Array.isArray(ai) && ai.length === 5, `record ${s.frame}: object ${o[0]} order ${JSON.stringify(ai)} is not [state,target,gx,gy,task]`);
-        assert.ok(Number.isInteger(ai[0]) && ai[0] >= 0 && ai[0] < nStates, `record ${s.frame}: object ${o[0]} AI state ${ai[0]} outside the header's table`);
+        assert.ok(Array.isArray(ai) && Number.isInteger(ai[0]), `record ${s.frame}: object ${o[0]} order ${JSON.stringify(ai)} is not [state,target,gx,gy,task(,module)]`);
+        if (ai[0] >= 1000) {
+          assert.ok(ai.length === 6 && typeof ai[5] === 'string', `record ${s.frame}: object ${o[0]} module-private AI state ${ai[0]} without its module key`);
+          const m = mods[ai[5]];
+          assert.ok(ai[5] === 'other' || (m && ai[0] >= m.first && ai[0] < m.first + m.names.length),
+            `record ${s.frame}: object ${o[0]} AI state ${ai[0]} outside module ${ai[5]}'s table`);
+        } else {
+          assert.ok(ai.length === 5, `record ${s.frame}: object ${o[0]} order ${JSON.stringify(ai)} is not [state,target,gx,gy,task]`);
+          assert.ok(ai[0] >= 0 && ai[0] < nStates, `record ${s.frame}: object ${o[0]} AI state ${ai[0]} outside the header's table`);
+        }
         assert.ok(Number.isInteger(ai[1]) && ai[1] >= 0, `record ${s.frame}: object ${o[0]} target ${ai[1]}`);
         assert.ok((ai[2] === null) === (ai[3] === null), `record ${s.frame}: object ${o[0]} half a goal position`);
         assert.ok([-1, 0, 1, 2].includes(ai[4]), `record ${s.frame}: object ${o[0]} dozer task ${ai[4]}`);
@@ -328,6 +341,14 @@ export function sabotageCases(real) {
     cases.push({ label: 'AI state outside the table', input: withText(s) });
   }
   {
+    const s = clone(); const o = s[Math.floor(s.length / 2)].objects.find((x) => Array.isArray(x[11])); o[11][0] = 1003;
+    cases.push({ label: 'module-private AI state without its module', input: withText(s) });
+  }
+  {
+    const s = clone(); const o = s[Math.floor(s.length / 2)].objects.find((x) => Array.isArray(x[11])); o[11][0] = 1500; o[11][5] = 'jet';
+    cases.push({ label: 'module-private AI state outside its module table', input: withText(s) });
+  }
+  {
     const s = clone(); for (const x of s) for (const o of x.objects) if (o[11] !== 0) o[11] = [0, 0, null, null, -1];
     cases.push({ label: 'every unit idle', input: withText(s) });
   }
@@ -375,7 +396,11 @@ async function main() {
       const r = checkMatch({ sidecar, replay, statesText, summary, every: summary.every });
       const hours = r.frames / LOGIC_FPS / 3600;
       const gz = gzipSync(Buffer.from(statesText), { level: 6 }).length;
-      const fogBytes = [...statesText.matchAll(/"fog":\[[^\]]*\]/g)].reduce((n, m) => n + m[0].length, 0);
+      // The fog field's share: re-serialise it per record (a regex would stop at the first ']').
+      const fogBytes = statesText.split('\n').slice(1).reduce((n, l) => {
+        if (!l.includes('"fog":[')) return n;
+        const r = JSON.parse(l); return n + (r.fog ? JSON.stringify(r.fog).length + 7 : 0);
+      }, 0);
       console.log(`${id}: OK ${sidecar.map} ${sidecar.slots.map((s) => s.faction).join(' vs ')} ` +
         `${sidecar.end.reason}@${r.frames} (${(hours * 60).toFixed(1)} game-min), ${r.records} records, ` +
         `${r.crcCompared} CRC checks | replay ${replay.length} B (${Math.round(replay.length / hours / 1024)} KB/h), ` +
