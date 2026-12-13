@@ -133,7 +133,8 @@ ${socialMeta()}
 <p><a href="GeneralsMD/">GeneralsX for Web</a>: an unofficial browser port of the Zero Hour engine. Opening the game&hellip;</p>
 <script>location.replace('GeneralsMD/' + location.search + location.hash);</script>`);
 
-// Link-preview card (original artwork, see scripts/make-og-card.mjs). Absolute URL in the tags:
+// Link-preview card (web/og-card.png: the project name over one in-game frame from this port).
+// Absolute URL in the tags:
 // https://generals.fadilabib.com/GeneralsMD/og-card.png.
 copyFileSync(join(repo, 'web', 'og-card.png'), join(out, 'og-card.png'));
 

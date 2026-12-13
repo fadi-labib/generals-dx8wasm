@@ -141,7 +141,7 @@ export function parseIceEnv(env = process.env) {
 // Link-preview metadata (Open Graph + Twitter card). Unfurlers (Reddit, Mastodon, Bluesky, Discord,
 // LinkedIn) do not run JS and many do not follow a meta refresh, so the same block goes into the
 // game page AND the site-root landing page that scripts/build-static.mjs emits. The card image is
-// original artwork (scripts/make-og-card.mjs), never game art. URLs are absolute because unfurlers
+// the project name over one in-game frame captured from this port (no logo, no title art). URLs are absolute because unfurlers
 // need them; the game page is served at /GeneralsMD/ (dist/GeneralsMD/og-card.png).
 export const SITE_URL = 'https://generals.fadilabib.com/';
 export const OG_IMAGE_URL = 'https://generals.fadilabib.com/GeneralsMD/og-card.png';
