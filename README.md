@@ -116,7 +116,11 @@ Contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md). Conduct: [`CODE_OF_CONDUCT.m
 
 Upstream GeneralsX also ships its own browser build at [play.generalsx.org](https://play.generalsx.org/)
 (WebGPU renderer, single-player, your own game data; checked 2026-12-13), and other people have built
-browser ports of Zero Hour too. This project is a separate port with different choices: a Direct3D 8
+browser ports of Zero Hour too, among them
+[GeneralsXWeb](https://github.com/meerzulee/GeneralsXWeb) by meerzulee (announced in July 2026, also
+GeneralsX on Emscripten with its own Direct3D 8 to WebGL2 layer, played through
+[Igroteka](https://github.com/meerzulee/igroteka)). The two were developed in parallel and share no
+code. This project is a separate port with different choices: a Direct3D 8
 translation layer to WebGL2 (dx8wasm), its own WebRTC multiplayer, an import wizard that reads your own
 install in the browser, and an optional MCP server so a language model can command a skirmish. A dated
 side-by-side of the two designs is in [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md) §CMP. Upstream
@@ -473,8 +477,9 @@ All three go in the same box. Set a name and the bar shows who you are connected
 - **Same machine, several tabs** — works out of the box; the dev server runs its own signaling
   relay.
 - **Across machines** — start with `HOST=0.0.0.0` and have others open `http://<your-ip>:8100`.
-- **Over the internet** — works through public STUN/TURN relays. A published static build falls
-  back to public signaling brokers, which are third-party services outside your control. Both are
+- **Over the internet** — designed to connect through public STUN/TURN relays, not yet verified
+  between two home networks (see below). A published static build falls back to public signaling
+  brokers, which are third-party services outside your control. Both are
   defaults you can replace when building: `BROKER` / `BROKER_ONLY` for signaling, `TURN_URLS` /
   `TURN_USERNAME` / `TURN_CREDENTIAL` / `STUN_URLS` for the relay (see the tables above; a TURN
   credential in a static page is visible to every visitor).
