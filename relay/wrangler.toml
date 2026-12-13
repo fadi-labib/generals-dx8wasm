@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Cloudflare Worker: the GeneralsX gameplay-dataset relay. Deploy steps: relay/README.md.
+# No API token lives here or anywhere in the repo: `npx wrangler login` authorises the deploy, and
+# the Worker reaches the bucket through the R2 binding below, not through a credential.
+name = "gx-dataset-relay"
+main = "src/worker.mjs"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+[[r2_buckets]]
+binding = "DATASET"
+bucket_name = "gx-gameplay-dataset"
+
+[vars]
+# Comma-separated list of page origins allowed to upload. Exactly the site, nothing else.
+ALLOWED_ORIGINS = "https://generals.fadilabib.com"
+
+# Workers Logs record request metadata, including the client's IP address. The relay must not keep
+# addresses, so leave this off (and do not attach Logpush or `wrangler tail` to it in production).
+[observability]
+enabled = false

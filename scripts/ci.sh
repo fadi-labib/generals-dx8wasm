@@ -146,6 +146,21 @@ node web-runtime/dataset-check-test.mjs
 # Dataset R5 local-archive pull (scripts/dataset-pull.sh) against a local rclone remote: month
 # selection, verify-before-delete, dry-run, idempotence. Skips itself when rclone is missing.
 node web-runtime/dataset-pull-test.mjs
+# Opt-in gameplay dataset (R2-R4; docs/DATASET.md "Field collection", docs/PRIVACY.md). Engine-free:
+#   worker-test      the relay Worker with an in-memory R2: exact key layout, write-once (a second
+#                    POST of a match is 409 and changes no byte), every rejection, no IP handling;
+#   unit-test        the replay anonymiser on synthetic replays (names, addresses, typed text,
+#                    clock), refusing anything it cannot fully parse;
+#   page-test        the real page against the real Worker run under Node: consent off -> 0
+#                    requests (relay log + interception), toggle, session ID, upload, snapshots,
+#                    retry, pagehide keepalive, withdrawal;
+#   killswitch-test  a build without DATASET_RELAY_URL has none of it and sends nothing.
+# The real-engine run (anonymised replay plays back with 0 CRC mismatches) is dataset-e2e-test.mjs
+# in the CI_HEAVY list.
+node relay/test/worker-test.mjs
+node web-runtime/dataset-unit-test.mjs
+node web-runtime/dataset-page-test.mjs
+node web-runtime/dataset-killswitch-test.mjs
 
 # web-mp/broker-test.mjs is a plain WebSocket/MQTT client against the standalone
 # broker (web-mp/broker-server.mjs) -- no browser, no engine boot. Spawn the broker,
@@ -473,6 +488,12 @@ GX_BUILD_DIR=build/wasm-engine-release node web-runtime/problem-report-test.mjs
 # (515 -> 3077 MB of the fixed 3584 MB over 12 rounds), a real per-match leak. The engine merged
 # with upstream 7de069bf8 holds the heap flat (~380 MB) and passes.
 node web-runtime/skirmish-soak-test.mjs
+# Opt-in gameplay dataset end to end on the real engine (docs/DATASET.md "Field collection"): a
+# DATASET_RELAY_URL build against the relay Worker run locally; consent off -> a played skirmish
+# sends nothing; consent on -> exactly one anonymised replay + sidecar and 3 of 4 snapshots stored;
+# the STORED replay plays back with 0 CRC mismatches (replay-determinism-test.mjs playback); a build
+# without the variable boots with no toggle and no foreign request. Needs the .wnd layouts above.
+node web-runtime/dataset-e2e-test.mjs
 # The lobby's default player name on the web: a SAVED "emscripten" (the hostname the old fallback
 # persisted for every existing player) is treated as unset and replaced by GX_WEB_DEFAULT_PLAYER,
 # and leaving the lobby writes the replacement back. Read through Module.FS, not a screenshot.

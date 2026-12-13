@@ -18,6 +18,9 @@
 //                      (build-static.mjs TURN_URLS= etc.; see parseIceEnv below).
 //   controlChannel   - true: load the LLM-general control client (control.js, window.gxControl)
 //                      before the engine. Dev server only; the static export never drives a bot.
+//   datasetRelayUrl  - opt-in gameplay dataset (web/dataset.js): the relay to upload to. Empty (the
+//                      default) compiles the feature out completely: no consent toggle, no script,
+//                      no window.gxDataset. Set only by build-static.mjs DATASET_RELAY_URL=.
 // Asset-bundle prefetch: halves the peak memory of the download.
 //
 // file_packager's own loader (assets.js) streams the .data into a chunks[] array and THEN
@@ -180,7 +183,10 @@ export function gameHtml(opts = {}) {
     build = null,   // { game, engine, sdk, date } short hashes + ISO date, stamped by build-static.mjs; absent on the dev server
     logTags = [],
     controlChannel = false,
+    datasetRelayUrl = '',
   } = opts;
+  if (datasetRelayUrl && !/^https:\/\/[^\s"'<>]+$|^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/[^\s"'<>]*)?$/.test(datasetRelayUrl))
+    throw new Error(`datasetRelayUrl must be an https:// URL (http:// only for 127.0.0.1/localhost), got ${JSON.stringify(datasetRelayUrl)}`);
   // A static host cannot run the dev server's on-origin relay, and the fallback list in
   // web-mp/signaling.js is three FREE PUBLIC MQTT brokers — shared, rate-limited, best-effort,
   // and a dependency you do not control. brokerUrl bakes your own (web-mp/broker-server.mjs)
@@ -222,7 +228,13 @@ export function gameHtml(opts = {}) {
   // game-keys.js owns keyboard capture (Ctrl+digit control groups vs Chrome's tab switch,
   // arrows/space vs page scroll) and the fullscreen + keyboard-lock affordance. It replaced
   // the inline nav-key guard that used to live in the input-capture block below.
-  const userDataTag = '<script src="telemetry.js"></script>\n<script src="gl-backend.js"></script>\n<script src="game-keys.js"></script>\n<script src="user-data.js"></script>\n<script src="touch-controls.js"></script>\n';
+  // dataset.js wraps window.gxFlushUserData (the engine's "replay closed" hook), so it must come
+  // after user-data.js, and before the engine so the wrap is in place when the first match ends.
+  const datasetTag = datasetRelayUrl
+    ? '<script>window.__gxDatasetCfg=' + JSON.stringify({ relay: datasetRelayUrl }).replace(/</g, '\\u003c') +
+      ';</script>\n<script src="dataset-replay.js"></script>\n<script src="dataset.js"></script>\n'
+    : '';
+  const userDataTag = '<script src="telemetry.js"></script>\n<script src="gl-backend.js"></script>\n<script src="game-keys.js"></script>\n<script src="user-data.js"></script>\n' + datasetTag + '<script src="touch-controls.js"></script>\n';
   const byoTags = ['byo-groups.js', 'byo-manifest.js', 'byo-handle.js', 'byo-wizard.js',
     'byo-wizard-steps.js', 'byo-assets.js']
     .map(f => `<script src="${f}"></script>`).join('\n');
@@ -301,6 +313,7 @@ export function gameHtml(opts = {}) {
     (what this page stores and which servers multiplayer contacts) ·
     <a href="https://github.com/fadi-labib/generals-dx8wasm/issues/new/choose" target=_blank rel=noopener>Report a bug</a> ·
     <button id=gxreportbtn title="Show a diagnostic report of this session that you can review and file as a GitHub issue">Report a problem…</button></div>
+  ${datasetRelayUrl ? '<div class=gxrow id=gxdatasetrow></div>' : ''}
   <div class=gxrow>EA has not endorsed and does not support this product. Not affiliated with or endorsed by Electronic Arts. "Command &amp; Conquer" is an EA trademark. No game assets are distributed: you bring your own copy of the game.</div>
   ${stamp}
   ${manageRow}<div class=gxrow><button id=gxaboutclose>Close</button></div>
