@@ -41,7 +41,7 @@
 
   var REPO_ISSUES = 'https://github.com/fadi-labib/generals-dx8wasm/issues/new';
   var TEMPLATE = 'bug_report.yml';
-  var MAX_URL = 8000;
+  var MAX_URL = 6000;   // github.com answered 500 above ~6900 chars (measured 2026-12-13, field report: the link failed)
   var OFF_KEY = 'gx-problem-toast-off';
   var RING = { verdicts: 20, errors: 10, glloss: 5 };
   var PAGE_BUT_NOT_SDL = 'clicks reach the page but not SDL';
@@ -223,7 +223,9 @@
       var by = (detail && detail.by) || [];
       // Strong: a captor or grab took a press, or a modal's plain window did (a gadget in a modal is
       // a dialog being answered). "by" entries read outcome[/shell]:route[+gadget]:window.
-      var strong = !by.length || by.some(function (b) { return /:(captor|grab)(\+gadget)?:|:modal:/.test(String(b)); });
+      // An empty `by` is strong only for an engine without click records (detail.trace false/absent
+      // there); with records the watchdog never sends an empty one.
+      var strong = (!by.length && !(detail && detail.trace)) || by.some(function (b) { return /:(captor|grab)(\+gadget)?:|:modal:/.test(String(b)); });
       return strong || repeated(swallowTimes, t);
     }
     return true;
@@ -326,11 +328,53 @@
     var w = window.gxInputWatch, list = [];
     try { list = w ? w.clicks() : []; } catch (e) {}
     return list.map(function (c) {
-      var s = ts(c.t) + ' press #' + c.n + ': ' + (c.outcome || '?') + (c.shell ? ' (shell)' : '');
-      if (c.window) s += ' -> ' + c.route + (c.gadget ? ' gadget ' : ' window ') + c.window;
-      if (c.handler) s += ' -> ' + c.handler + ', ' + c.commands + ' command(s)' + (c.firstCommand ? ' first ' + c.firstCommand : '');
+      var s = ts(c.t) + ' #' + c.n + ' ' + (c.outcome || '?') + (c.shell ? '(shell)' : '');
+      if (c.window) s += ' ' + c.route + (c.gadget ? ' button ' : ' ') + c.window;
+      if (c.handler) s += ' ' + c.handler + ' ' + c.commands + ' cmd' + (c.firstCommand ? ' ' + c.firstCommand.replace(/^MSG_/, '') : '');
       return s;
     });
+  }
+  // Verdicts, compact. The watchdog's raw detail is ~450 chars of mostly "normal" values (screen and
+  // CSS boxes, every gauge); the Display and Engine gauges lines already carry the static part. So:
+  // consecutive idle notes collapse into one line with a count and time range, and each other
+  // verdict line keeps only the evidence -- hop counts, who took the clicks, and what was NOT normal.
+  var NORMAL = { 'engine.active': 1, 'logic.paused': 0, 'gui.input_enabled': 1, 'gui.quit_menu_visible': 0, 'gui.options_open': 0,
+    'gui.modal': 0, 'gui.captor': 0 };
+  function evidence(raw) {
+    var d; try { d = JSON.parse(raw); } catch (e) { return raw ? clip(raw, 160) : ''; }
+    if (!d || typeof d !== 'object') return '';
+    var out = [], c = d.clicks, eng = d.engine || {}, k;
+    if (c) out.push('clicks page/sdl/wm/used ' + [c.page, c.sdl, c.wm, c.used].join('/') + (d.next ? ' (next ' + [d.next.page, d.next.sdl, d.next.wm, d.next.used].join('/') + ')' : ''));
+    if (d.by && d.by.length) {
+      var cnt = {}, order = [];
+      d.by.forEach(function (b) { if (!cnt[b]) { cnt[b] = 0; order.push(b); } cnt[b]++; });
+      out.push('by ' + order.map(function (b) { return b + (cnt[b] > 1 ? ' x' + cnt[b] : ''); }).join(', '));
+    } else if (d.by) out.push('by (no click records)');
+    var odd = [];
+    for (k in NORMAL) if (k in eng && eng[k] !== NORMAL[k]) odd.push(k.replace(/^(gui|engine|logic)\./, '') + '=' + eng[k]);
+    if (d.hasFocus === false) odd.push('page not focused');
+    if (d.hidden) odd.push('tab hidden');
+    if (d.pointerLock) odd.push('pointer lock');
+    if (d.active && !/^CANVAS/.test(d.active)) odd.push('focus on ' + d.active);
+    if (d.elementAtCentre && !/^CANVAS/.test(d.elementAtCentre)) odd.push('covered by ' + d.elementAtCentre);
+    if (d.secSincePointer != null) odd.push(d.secSincePointer + ' s since last pointer event');
+    if (odd.length) out.push(odd.join(', '));
+    return out.join('; ');
+  }
+  function verdictLines() {
+    var lines = [], i = 0;
+    while (i < verdicts.length) {
+      var v = verdicts[i], j = i;
+      // Only the idle notes collapse (they are never the problem); every real verdict keeps its evidence.
+      var idle = /^mouse idle while sim runs/.test(v.kind);
+      while (idle && j + 1 < verdicts.length && verdicts[j + 1].kind === v.kind) j++;
+      var last = verdicts[j], n = j - i + 1;
+      var when = n > 1 ? ts(v.t) + '..' + ts(last.t).replace(/^t=/, '') + ' x' + n : ts(v.t);
+      var ev = idle ? '' : evidence(last.detail);
+      lines.push(when + ' ' + v.kind + (ev ? ': ' + ev : ''));
+      i = j + 1;
+    }
+    return lines;
   }
   // The data, as lists the length fitter can shorten. Free text is scrubbed here.
   function model(trigger) {
@@ -345,7 +389,7 @@
       head: [
         'GeneralsX for Web problem report (format 1)',
         'Trigger: ' + trigger,
-        'Automatic notice this session: ' + (lastTrigger ? 'after ' + lastTrigger : 'none'),
+        'Automatic notice this session: ' + (lastTrigger ? (trigger.indexOf(lastTrigger) >= 0 ? 'yes (the trigger)' : 'after ' + lastTrigger) : 'none'),
         'Page uptime: ' + (now() / 1000).toFixed(1) + ' s',
         'Build: ' + buildLine(),
         'Page: ' + sc(location.origin + location.pathname),
@@ -357,7 +401,7 @@
         'Multiplayer: ' + mpState(),
         'Engine gauges: ' + (Object.keys(g).length ? GAUGES.filter(function (k) { return k in g; }).map(function (k) { return k + '=' + g[k]; }).join(' ') : 'none yet'),
       ],
-      verdicts: verdicts.map(function (v) { return ts(v.t) + ' ' + sc(v.kind) + (v.detail ? ' -> ' + sc(v.detail) : ''); }),
+      verdicts: verdictLines().map(sc),
       errors: errors.map(function (e) {
         return ts(e.t) + ' ' + e.kind + (e.n > 1 ? ' (x' + e.n + ')' : '') + ': ' + sc(e.msg) + (e.loc ? ' @ ' + sc(e.loc) : '') +
           (e.stack ? ' | ' + sc(e.stack) : '');
@@ -377,8 +421,8 @@
       return out.join('\n');
     }
     var text = m.head.join('\n') + '\n\n' +
-      section('Input watchdog verdicts, oldest first (t = seconds since page load)', m.verdicts, lim.v, lim.line, 'none') + '\n\n' +
-      section('Last left presses as the engine saw them (who took each click)', m.clicks, lim.c, lim.line, 'none recorded') + '\n\n' +
+      section('Input watchdog verdicts, oldest first (t = s since page load)', m.verdicts, lim.v, lim.line, 'none') + '\n\n' +
+      section('Last left presses, who took each', m.clicks, lim.c, lim.line, 'none recorded') + '\n\n' +
       section('Errors and engine aborts', m.errors, lim.e, lim.line, 'none') + '\n\n' +
       section('WebGL context loss', m.glloss, null, lim.line, 'none');
     return scrub(text, m.sec);

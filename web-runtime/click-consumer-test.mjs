@@ -242,6 +242,26 @@ const st1 = await page.evaluate(() => ({ s: window.gxProblem._state(), snaps: wi
 check(!warns.some((w) => /GUI swallowed|dead state/.test(w)), 'legitimate GUI presses (menu buttons, Return) raised no dead-input verdict', warns.filter((w) => /GUI swallowed|dead state/.test(w)).join(' | '));
 check(!st1.s.toastShown.input && st1.snaps === 0, 'no input toast and no snapshot so far', JSON.stringify(st1));
 
+// ---- 1d. normal play on the HUD: radar presses are the HUD working, not a swallow ----
+// 2026-12-13 field report: a "Something went wrong" toast during normal play. Presses on the
+// in-game HUD's own windows (the radar, ControlBar.wnd:LeftHUD) and selection clicks made the old
+// counter rule ("used" === "wm") say "the GUI swallowed every click". Several radar presses inside
+// one 2 s watchdog window must raise no verdict, no toast and no snapshot.
+{
+  const rx = Math.round(box.x + box.width * 0.09), ry = Math.round(box.y + box.height * 0.87);
+  const recRadar = await clickAndRecord(rx, ry, 'radar (HUD)', false);
+  check(!!recRadar && /^ControlBar\.wnd/.test(String(recRadar.window || '')) && recRadar.outcome === 'gui',
+    'the radar press is attributed to an in-game HUD window (ControlBar.wnd...), so this section tests the HUD case', JSON.stringify(recRadar));
+  for (let i = 0; i < 3; i++) { await clickAt(send, undefined, rx + 6 * i, ry - 4 * i, { approachFrom: [rx + 40, ry - 40] }); await sleep(150); }
+  await sleep(1000);
+  for (let i = 0; i < 2; i++) { await clickAt(send, undefined, rx - 6 * i, ry + 3 * i, { approachFrom: [rx + 40, ry - 40] }); await sleep(150); }
+  await sleep(5000);
+  const hudWarn = warns.filter((w) => /GUI swallowed/.test(w));
+  const st = await page.evaluate(() => ({ s: window.gxProblem._state(), snaps: window.__snaps.length }));
+  check(!hudWarn.length, 'repeated HUD (radar) presses raised no "GUI swallowed" verdict', hudWarn.join(' | '));
+  check(!st.s.toastShown.input && st.snaps === 0, 'no input toast and no snapshot after normal HUD play', JSON.stringify(st));
+}
+
 // ---- 2. forced dead input: presses reach the page but not SDL ----
 console.log('\n2. dead-input snapshot');
 await page.evaluate((s) => {
@@ -295,9 +315,9 @@ if (snap) {
     "it carries SDL's own button mask (input.sdl_buttons, 0: SDL holds no button, so the presses were blocked before SDL, not ignored by it)");
   check(snap.viewport.dpr === 1 && snap.viewport.inner[0] === 1280, `viewport and DPR recorded (${JSON.stringify(snap.viewport)})`);
 }
-check(await page.evaluate(() => window.gxProblem.build().full.includes('Last left presses as the engine saw them')), 'the problem report lists the click outcomes');
-const reportClicks = await page.evaluate(() => window.gxProblem.build().full.split('\n').filter((l) => /press #\d+/.test(l)));
-check(reportClicks.some((l) => /ButtonReturn/.test(l)) || reportClicks.some((l) => /world -> /.test(l)), `the report names who took recent presses (${reportClicks.length} lines)`, reportClicks.join(' | '));
+check(await page.evaluate(() => window.gxProblem.build().full.includes('Last left presses, who took each')), 'the problem report lists the click outcomes');
+const reportClicks = await page.evaluate(() => window.gxProblem.build().full.split('\n').filter((l) => /#\d+ (gui|world)/.test(l)));
+check(reportClicks.some((l) => /ButtonReturn/.test(l)) || reportClicks.some((l) => / world /.test(l)), `the report names who took recent presses (${reportClicks.length} lines)`, reportClicks.join(' | '));
 // 2c. unblocked again
 const sdl1 = c('input.sdl_left_down');
 await clickAt(send, undefined, tx, ty + 20, { approachFrom: away });

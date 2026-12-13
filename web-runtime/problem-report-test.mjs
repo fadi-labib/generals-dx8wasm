@@ -210,14 +210,14 @@ check(url.origin + url.pathname === 'https://github.com/fadi-labib/generals-dx8w
 check(url.searchParams.get('template') === 'bug_report.yml', 'template=bug_report.yml');
 for (const k of ['title', 'build', 'browser', 'gl', 'report']) check(!!url.searchParams.get(k), `URL prefills "${k}"`);
 check(url.searchParams.get('report') === r.sent, 'the report field is exactly the text shown');
-check(r.url.length <= 8000, `URL length ${r.url.length} <= 8000`);
+check(r.url.length <= 6000, `URL length ${r.url.length} <= 6000`);
 // Fill every ring with long lines: the link must still fit, and say it was shortened.
 await page.evaluate(() => {
   for (let i = 0; i < 25; i++) window.gxProblem.verdict('the GUI swallowed every click with no menu up', { pad: 'x'.repeat(900), i });
   for (let i = 0; i < 12; i++) window.gxProblem.engineLine('Aborted(RuntimeError: PRTEST long ' + i + ' ' + 'y'.repeat(380) + ')');
 });
 const big = await page.evaluate(() => window.gxProblem.build());
-check(big.url.length <= 8000, `full rings: URL length ${big.url.length} <= 8000 (full report ${big.full.length} chars)`);
+check(big.url.length <= 6000, `full rings: URL length ${big.url.length} <= 6000 (full report ${big.full.length} chars)`);
 check(big.truncated && /shortened to fit a link/.test(big.sent), 'full rings: the link text is marked as shortened');
 check(big.full.length > big.sent.length && /latest 20 of 20/.test(big.full) === false, 'full rings: the full report keeps all 20 verdicts', big.full.match(/Input watchdog verdicts.*$/m)?.[0]);
 check(new URL(big.url).searchParams.get('report') === big.sent, 'full rings: the URL carries exactly the shown text');
