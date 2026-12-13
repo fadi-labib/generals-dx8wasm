@@ -249,3 +249,89 @@ game-minutes took about 10 minutes of wall time.
   states are not written.
 - **One match per page load.** Matches are run one after another; parallel matches on different
   ports were not measured.
+
+## Local archive
+
+R5: once a month a job on the maintainer's own Linux PC downloads the previous month's objects from
+Cloudflare R2 (bucket `gx-gameplay-dataset`), checks them, and only then deletes exactly those
+objects from R2. R2 is a collection buffer; the archive is the permanent copy. The job only makes
+outbound HTTPS connections. Script: `scripts/dataset-pull.sh`. Test: `web-runtime/dataset-pull-test.mjs`
+(runs against a local rclone remote, skips if rclone is missing).
+
+### One-time setup
+
+1. In the Cloudflare dashboard: R2, Manage API tokens, create a token with **Object Read & Write**
+   permission, scoped to the bucket `gx-gameplay-dataset` only. Note the Access Key ID, Secret
+   Access Key, and your account ID. (Object Read & Write covers list, get and delete.)
+2. Install rclone (https://rclone.org/install/) and add the remote. The token goes only into your
+   rclone config (`~/.config/rclone/rclone.conf`), never into the repo:
+
+```bash
+rclone config create gxr2 s3 \
+  provider=Cloudflare \
+  access_key_id=YOUR_ACCESS_KEY_ID \
+  secret_access_key=YOUR_SECRET_ACCESS_KEY \
+  endpoint=https://YOUR_ACCOUNT_ID.r2.cloudflarestorage.com \
+  acl=private no_check_bucket=true
+chmod 600 ~/.config/rclone/rclone.conf
+rclone lsd gxr2:            # may be denied for a bucket-scoped token; this one should work:
+rclone lsf gxr2:gx-gameplay-dataset/v1/ | head
+```
+
+3. Try it without changing anything (the archive root has no default and must be outside the repo):
+
+```bash
+export GX_ARCHIVE_ROOT="$HOME/gx-dataset-archive"
+bash scripts/dataset-pull.sh --dry-run                 # previous calendar month
+bash scripts/dataset-pull.sh --dry-run --month 2026-11
+```
+
+4. Real run (pull, verify, delete from R2, write manifest):
+
+```bash
+bash scripts/dataset-pull.sh                           # previous month
+bash scripts/dataset-pull.sh --month 2026-11           # a specific month
+```
+
+### What it does
+
+- Lists `v1/replays/<yyyy>/<mm>/` and `v1/snapshots/<yyyy>/<mm>/` for the month and nothing else.
+- Copies exactly the listed objects into `$GX_ARCHIVE_ROOT/v1/...` (same layout as the bucket).
+- Verifies: object count, total bytes, per-object size, then `rclone check` (hashes where both
+  sides support them). Any mismatch exits 4 and **deletes nothing**.
+- Deletes exactly the verified keys from R2 (a key outside the month's prefixes aborts the run).
+- Writes `$GX_ARCHIVE_ROOT/manifests/<yyyy-mm>.json`: counts and bytes per kind and extension,
+  sessions, matches, builds, status, failures. It is built from the local files, so late arrivals
+  for a month are added on a re-run. Log: `$GX_ARCHIVE_ROOT/logs/dataset-pull-<yyyy-mm>.log`.
+- Safe to re-run: with nothing left on R2 for the month it does nothing. The current month is refused.
+
+Exit codes: 0 ok, 2 usage/config, 3 list or pull failed, 4 verify failed (nothing deleted), 5 delete
+failed (data is safe locally; re-run), 6 manifest failed, 7 another run holds the lock.
+Env: `GX_ARCHIVE_ROOT`, `GX_RCLONE_REMOTE` (default `gxr2`), `GX_BUCKET` (default
+`gx-gameplay-dataset`), `GX_LOG`.
+
+### Monthly timer (systemd user units)
+
+Runs on the 2nd of each month at 03:30 plus a random delay of up to 3 hours, and at next login or
+boot if the PC was off (`Persistent=true`). Run from the repo root:
+
+```bash
+mkdir -p ~/.local/bin ~/.config/systemd/user
+install -m 755 scripts/dataset-pull.sh ~/.local/bin/gx-dataset-pull
+install -m 644 scripts/systemd/gx-dataset-pull.service scripts/systemd/gx-dataset-pull.timer ~/.config/systemd/user/
+printf 'GX_ARCHIVE_ROOT=%s\n' "$HOME/gx-dataset-archive" > ~/.config/gx-dataset-pull.env
+systemctl --user daemon-reload
+systemctl --user enable --now gx-dataset-pull.timer
+systemctl --user list-timers gx-dataset-pull.timer
+```
+
+The installed script is a copy: re-run the `install` line after updating the repo. Check and test:
+
+```bash
+systemctl --user start gx-dataset-pull.service      # run now (previous month)
+journalctl --user -u gx-dataset-pull.service -n 50
+loginctl enable-linger "$USER"                       # optional: run even when not logged in
+```
+
+The archive root must not be inside the repo (the script refuses). Back it up like any other data:
+once a month is deleted from R2, the archive holds the only copy.
