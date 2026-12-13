@@ -101,7 +101,12 @@ log "remote objects=$N_REMOTE bytes=$B_REMOTE"
 
 # Hard guard: every key must sit under this month's prefixes. Nothing else may ever be deleted.
 if [ "$N_REMOTE" -gt 0 ]; then
-  bad="$(grep -v -E "^v1/(replays|snapshots)/$YYYY/$MM/[^/].*" "$KEYS" | head -3 || true)"
+  # Exact shape only: v1/<kind>/<yyyy>/<mm>/<dd>/<build>/<session>/<file>, every segment from a
+  # safe alphabet (no '..', '/', '\\', whitespace or control chars), file = *.rep.gz or *.json.
+  # Keys are written by our relay, but a key we would delete must never be trusted on shape alone.
+  SEG='[A-Za-z0-9_-][A-Za-z0-9._-]*'
+  bad="$(LC_ALL=C grep -v -E "^v1/(replays|snapshots)/$YYYY/$MM/[0-3][0-9]/$SEG/$SEG/$SEG\.(rep\.gz|json)\$" "$KEYS" | head -3 || true)"
+  if [ -z "$bad" ] && LC_ALL=C grep -q -E '(^|/)\.\.?(/|$)' "$KEYS"; then bad="dot segment"; fi
   [ -z "$bad" ] || die 1 "refusing: listed keys outside the month prefixes, e.g. $bad"
 fi
 
