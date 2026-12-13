@@ -186,6 +186,12 @@ placeholder row). They cost nothing next to the ~4-minute boot they save.
   ring is 1024 records; one record per OPFS read under-reported 2201 reads as 845 and 208.8 MiB as
   50.5 MiB. Batch high-frequency counters, and **assert `tel.dropped` is absent** in any gate that
   concludes something from an absence.
+- **...but an absent `tel.dropped` does not prove nothing was dropped when the ring stays full.**
+  At fast-forward replay speed (dataset `-statedump`, 2026-12-13) the drop report claims a slot in
+  the same full ring and is lost with it: `seq` stayed contiguous and `tel.dropped` never appeared,
+  yet `replay.crc_compared` read 2 while the engine had compared 5, and a real
+  `replay.crc_mismatch` never arrived. A verdict a gate depends on at that rate goes out on its own
+  console line (`[DATASET] dataset.dump_done ... compared= mismatch=`, docs/DATASET.md).
 - **The Release engine emits ~4 log lines.** When observability is the bottleneck, fix it first:
   hardlink the bundle next to the **Debug** engine (`build/wasm-engine`), which logs asserts verbatim.
   Reasoning from source instead produced a confident, testable, wrong root cause.

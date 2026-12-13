@@ -139,6 +139,10 @@ node web-runtime/game-keys-test.mjs
 # The game page's About panel: GPL source links for the served wasm, the EA non-affiliation line, the
 # build stamp, and the tab title. Pure node, so it belongs in the fast list.
 node web-runtime/about-panel-test.mjs
+# Dataset R1 checker (web-runtime/dataset/check-dataset.mjs) on a synthetic match: replay parser
+# round-trip, and every sabotage case must be rejected. Pure node; the real-engine run is
+# dataset-r1-test.mjs in the CI_HEAVY list. docs/DATASET.md.
+node web-runtime/dataset-check-test.mjs
 
 # web-mp/broker-test.mjs is a plain WebSocket/MQTT client against the standalone
 # broker (web-mp/broker-server.mjs) -- no browser, no engine boot. Spawn the broker,
@@ -340,6 +344,11 @@ node web-runtime/replay-determinism-test.mjs
 # anything before the click. Runs AFTER the determinism gate ON PURPOSE: it reuses that gate's
 # fingerprint-checked replay cache instead of paying its own ~150 s record boot.
 node web-runtime/replay-menu-test.mjs
+# Dataset R1 (docs/DATASET.md): one headless AI-vs-AI skirmish recorded with -aivsai, played back
+# with -statedump, and checked: 0 CRC mismatches with the comparator proven to run, contiguous state
+# coverage to the replay's last frame, both sides changing, commands one-for-one with the replay,
+# the recorded outcome reached -- plus sabotage, including a real playback of a CRC-corrupted replay.
+node web-runtime/dataset-r1-test.mjs
 # --- three harnesses that were ungated until 2026-08-06 -------------------------------------
 # All found by sweeping web-runtime/ for files ci.sh never names -- the sweep that
 # docs/RESULTS-2026-08-06-byo-wizard-and-findings.md §3c recorded as still not done. Each needs
