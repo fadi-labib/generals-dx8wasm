@@ -20,7 +20,9 @@
 //   4. About panel    - a REAL pointer click on the (i) button opens it even while the BYO
 //                       first-run wizard overlay is up (it must sit above the wizard); it carries a
 //                       build stamp (three short commit hashes + a date), the EA non-affiliation
-//                       text, the GPL-3.0-or-later licence, and Privacy / Report a bug links.
+//                       text, the GPL-3.0-or-later licence, and Privacy / Report a bug links; its
+//                       "Report a problem" button opens the report dialog (web/problem-report.js) with
+//                       the same build stamp and a prefilled issue link to the bug form.
 //   5. source links   - every https://github.com/... link in the About panel is fetched with a
 //                       plain GET (no auth) and must be 200 (GPLv3 s.6: the source must be
 //                       reachable). EXPECTED-FAIL-UNTIL-PUBLIC: the main repo
@@ -182,6 +184,18 @@ for (const u of links) {
 }
 await page.click('#gxaboutclose');
 check(!(await page.isVisible('#gxabout')), 'Close hides the About panel');
+// "Report a problem" (web/problem-report.js): reachable over the wizard too, shows the report the
+// player would file, with this build's stamp, and a link to the repo's issue form. Nothing is sent.
+await page.click('#gxaboutbtn', { timeout: 5000 });
+await page.click('#gxreportbtn', { timeout: 5000 });
+check(await page.isVisible('#gxreport'), 'About -> "Report a problem" opens the report dialog');
+const rep = await page.evaluate(() => ({ text: document.getElementById('gxreporttext').value, href: document.getElementById('gxreportopen').href }));
+check(!!m && rep.text.includes(`Build ${m[1]} · engine ${m[2]} · dx8wasm ${m[3]}`), 'the report carries the same build stamp as the About panel');
+const ru = new URL(rep.href);
+check(ru.origin + ru.pathname === 'https://github.com/fadi-labib/generals-dx8wasm/issues/new' && ru.searchParams.get('template') === 'bug_report.yml' &&
+  ru.searchParams.get('report') === rep.text && rep.href.length <= 8000, `the "Open GitHub issue" link prefills the bug form with exactly the shown text (${rep.href.length} chars)`);
+await page.keyboard.press('Escape');
+check(!(await page.isVisible('#gxreport')), 'Escape closes the report dialog');
 
 // ---- 6. BYO wizard ----
 console.log('\n6. BYO first-run wizard');

@@ -4,12 +4,12 @@
 What the public site (https://generals.fadilabib.com) does with your data. This describes the code
 in this repository as of the date below; it is not legal advice.
 
-*Last checked against the code: 2026-12-12.*
+*Last checked against the code: 2026-12-13.*
 
 ## Short version
 
 - The site has **no accounts, no analytics, no advertising and no telemetry that leaves your
-  browser**.
+  browser**. A problem report goes to GitHub only if you open and submit it yourself.
 - Your game files are copied from your install folder into browser storage on your own computer.
   They are **never uploaded**.
 - Single-player sends nothing to anyone but the host that serves the page.
@@ -28,7 +28,41 @@ The engine and page produce performance and input diagnostics (frame timings, cl
 watchdog messages). `web/telemetry.js` keeps them in an in-memory buffer (`window.gxTelemetryBuffer`,
 bounded) and prints them to the browser console with the prefixes `[gxotel]` and `[gxinput]`. Nothing
 sends them anywhere. They are gone when you close the tab, and they are why a bug report asks you to
-copy console lines by hand.
+copy console lines by hand (or use **Report a problem**, below).
+
+## Problem reports
+
+When something goes wrong, the page can help you report it, but **it never sends anything on its
+own**. `web/problem-report.js` keeps a short in-memory record of the session's failures, and you
+decide whether to report them.
+
+- **How you get there.** The About (i) panel has a **Report a problem** button. The page may also
+  show a small "Something went wrong. Help fix it?" notice, only after an uncaught script error, an
+  engine crash (abort), a lost graphics context, or an input watchdog verdict that indicates clicks
+  are being lost. It shows at most once per kind per page load. "Don't show again" stores
+  `gx-problem-toast-off` in localStorage (see the table below). The notice never sends anything.
+- **What you see.** A dialog shows the complete report text and the issue fields it fills in.
+  **Nothing has been sent at that point.**
+- **What happens when you click "Open GitHub issue".** Your browser opens a new tab on github.com
+  with this repository's bug form filled in from the link (title, build stamp, browser and OS, GPU
+  line, and the report). You can edit or delete anything there, and nothing is filed unless you
+  submit it yourself on GitHub, with your GitHub account. **A submitted issue is public.**
+  "Copy report" puts the text on your clipboard instead. If the report is too long for a link, the
+  link carries a shortened version and "Copy report" copies the full text.
+- **What the report contains:** the build stamp; browser name, major version and OS family; the
+  GPU renderer string and graphics backend the page detected; screen and window size,
+  device-pixel ratio, whether the page is fullscreen and cross-origin isolated; whether the game
+  data is your own imported copy (and whether on-demand OPFS reads are on) or bundled; the last
+  20 `[gxinput]` watchdog verdicts and the last 10 uncaught errors, unhandled promise rejections
+  and engine abort messages, timed from page load; recent WebGL context losses; the latest engine
+  state gauges (`logic.frame`, `logic.paused`, `gui.*`, `engine.active`); a rough "where" (loading,
+  import wizard, ESC menu open, and so on); and whether you are hosting or joined a multiplayer room
+  and how many peers are connected.
+- **What it never contains:** your multiplayer name, room keys, host codes, invite links,
+  certificate fingerprints (yours or other players'), IP addresses, file or folder paths, the page
+  URL's query string, or anything you typed. The page removes these from error messages and other
+  free text before showing the report (by value and by pattern). Check the text before you submit
+  anyway: it is shown to you for exactly that reason.
 
 An **opt-in gameplay dataset for research, including training game-playing models, is planned but
 not active**: nothing is collected today. If it is built, it will be opt-in, will be disclosed in the
@@ -46,6 +80,7 @@ All of this stays in your browser profile, under the site's origin.
 | IndexedDB | `gx-mp` (store `certs`) | the ECDSA certificate used as your multiplayer identity (see below) |
 | localStorage | `gx-mp-name` | the multiplayer display name you typed |
 | localStorage | `gx-gl-hint-dismissed` | set if you dismissed the slow-graphics-backend notice |
+| localStorage | `gx-problem-toast-off` | set if you chose "Don't show again" on the "Something went wrong" notice |
 | sessionStorage (per tab) | `gx-mp-cert` | random id selecting this tab's certificate in `gx-mp` |
 | sessionStorage (per tab) | `gx-mp-identity` | the room, role and virtual address of your current multiplayer session, for reconnecting after a reload; removed when you disconnect |
 | Service worker | `coi-serviceworker.js` | adds the cross-origin-isolation headers the engine needs; it does not keep a cache of your data |

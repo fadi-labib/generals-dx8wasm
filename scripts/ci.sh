@@ -440,6 +440,15 @@ GX_BUILD_DIR=build/wasm-engine node web-runtime/skirmish-resize-test.mjs
 # after every step; scenario B (a browser resize while Options is open) used to leave the match
 # paused, input disabled and no menu on screen -- every click dead.
 GX_BUILD_DIR=build/wasm-engine node web-runtime/esc-options-input-test.mjs
+# Problem report (web/problem-report.js): the About panel's "Report a problem" dialog and the
+# something-went-wrong toast, the only capture path for launch-week failures (OPEN-ITEMS §0p) since
+# nothing leaves the browser on its own. Asserts the report carries build/browser/GPU/gauges/verdicts/
+# errors and NONE of the seeded player name, room key, host code, fingerprint, IP or file path; the
+# prefilled GitHub URL stays under 8000 chars with every ring full; the toast rules (an error, a
+# context loss, an abort, three "page but not SDL" in 60 s -- not one, not "mouse idle"); and, on the
+# Release engine booted to the menu, that a click on the toast still reaches SDL and the window
+# manager with the canvas keeping focus. Starts its own serve-game.mjs on :8501.
+GX_BUILD_DIR=build/wasm-engine-release node web-runtime/problem-report-test.mjs
 # OPEN-ITEMS §0p ("the cursor moves but clicks do nothing", not reproduced) and §0o: five skirmishes
 # back to back in ONE page, menu -> SOLO PLAY -> SKIRMISH -> START -> play 60 s -> ESC -> EXIT -> YES
 # -> score screen -> main menu, all through the GUI with CDP-native input. Fails on a logic.frame

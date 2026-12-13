@@ -47,13 +47,24 @@ body:
     id: gxinput
     attributes:
       label: Console lines filtered by gxinput
-      description: Only for mouse or keyboard not responding. Open DevTools (F12), Console, click a few times, wait 3 seconds, type `gxinput` in the filter box and paste the lines, before reloading.
+      description: Only for mouse or keyboard not responding, and not needed if the problem report below is filled in (it includes these lines). Open DevTools (F12), Console, click a few times, wait 3 seconds, type `gxinput` in the filter box and paste the lines, before reloading.
       render: text
   - type: textarea
     id: gl
     attributes:
       label: GPU line from the console
       description: The console line that starts with `[gl] backend=` (vendor, backend and renderer). Useful for graphics problems.
+      render: text
+  - type: textarea
+    id: report
+    attributes:
+      label: Problem report from the page
+      description: >-
+        Filled in by the game page's "Report a problem" button (About (i) panel, or the
+        "Something went wrong" notice). It holds the build, browser, GPU, watchdog verdicts and errors,
+        and never your player name, room keys, host codes, IP addresses or file paths. Leave it empty
+        if you opened this form directly. Field ids build, browser, gl and report are prefilled by
+        web/problem-report.js; keep them in step with it.
       render: text
   - type: textarea
     id: extra
