@@ -9,9 +9,9 @@
     "mcp-general": "./mcp-server.mjs"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.113.0",
+    "@anthropic-ai/sdk": "^1.19.0",
     "@modelcontextprotocol/sdk": "^1.29.0",
-    "@opentelemetry/api": "^1.9.1",
+    "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/sdk-trace-base": "^2.10.0"
   }
 }
