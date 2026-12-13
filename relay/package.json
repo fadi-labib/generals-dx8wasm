@@ -1,0 +1,12 @@
+{
+  "name": "gx-dataset-relay",
+  "version": "0.0.0",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "description": "Cloudflare Worker relay for the opt-in GeneralsX gameplay dataset (no runtime dependencies)",
+  "scripts": {
+    "test": "node test/worker-test.mjs",
+    "local": "node local-relay.mjs"
+  }
+}

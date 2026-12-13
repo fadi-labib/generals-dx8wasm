@@ -335,3 +335,145 @@ loginctl enable-linger "$USER"                       # optional: run even when n
 
 The archive root must not be inside the repo (the script refuses). Back it up like any other data:
 once a month is deleted from R2, the archive holds the only copy.
+
+## Field collection
+
+R2-R4: players of the public site can choose to share their own match replays. This is the only
+part of the dataset that comes from real players. It is opt-in, off by default, and compiled into
+the site only when the build sets `DATASET_RELAY_URL` (the kill switch). What the player is told,
+and the privacy terms, are in [`PRIVACY.md`](PRIVACY.md#opt-in-gameplay-dataset).
+
+```
+browser (web/dataset.js) --POST--> relay (relay/, Cloudflare Worker) --write-once--> R2 bucket gx-gameplay-dataset
+                                                                                     | monthly, scripts/dataset-pull.sh
+                                                                                     v
+                                                                           maintainer's archive
+```
+
+### Pieces
+
+| Piece | File | Notes |
+|---|---|---|
+| kill switch | `scripts/build-static.mjs`, `web/game-html.mjs` | without `DATASET_RELAY_URL` the page has no toggle, no `dataset*.js` and no `window.gxDataset` |
+| consent and upload | `web/dataset.js` | About-panel toggle, session ID, match-end detection, queue, snapshots; the draft consent text lives here only |
+| anonymiser | `web/dataset-replay.js` | parses the replay header and rewrites it (below); fails closed on anything it does not understand |
+| relay | `relay/src/worker.mjs`, `relay/src/schema.mjs` | checks origin, type, size, schema and anonymisation, then writes to R2 |
+| local relay | `relay/local-relay.mjs` | the same Worker code under Node with an in-memory R2, for tests and local development |
+
+Turn it on in a build (the URL must be `https://`, or `http://127.0.0.1` / `localhost` for testing):
+
+```bash
+DATASET_RELAY_URL=https://gx-dataset-relay.YOUR-SUBDOMAIN.workers.dev node scripts/build-static.mjs
+```
+
+The build prints `gameplay dataset: COMPILED IN` or `gameplay dataset: not compiled in`.
+
+### Match end and what is sent
+
+The engine closes the replay `/gxuser/Replays/00000000.rep` and then calls `gxFlushUserData()`
+(RecorderClass::stopRecording). Every way out of a match goes through it: the ESC menu, the score
+screen, and leaving the game. `web/dataset.js` wraps that call and also checks the replay header
+every 5 s. A replay is sent when it is new, has at least 300 frames (10 s), and finished while the
+toggle was on. A replay that finished while the toggle was off is never sent later.
+
+Anonymisation (`GXDatasetReplay.anonymise`), on the bytes of the replay:
+
+- In the slot list `S=` of the game options, each human slot's name becomes `P<slot+1>`. Each
+  nonzero IP becomes `1`, `2`, ... in order of first appearance (equal IPs stay equal, because
+  playback finds the local player by IP). Ports and all other fields are kept. AI, open and closed
+  slots are not changed.
+- The replay name (offset 28) is kept: the engine always writes the fixed "last replay" name there.
+- Beacon text (`WIDECHAR` command arguments, the only typed text in a replay) is overwritten
+  with `_`, keeping its length.
+- The recorded local start time (`SYSTEMTIME`) is rewritten as UTC from the header's `startTime`,
+  so it does not reveal the player's time zone.
+- The result is parsed again and must be stable under a second pass; otherwise nothing is sent.
+
+The anonymised replay still plays back with 0 CRC mismatches (`web-runtime/dataset-e2e-test.mjs`).
+The relay parses the replay header again on its own and refuses (422) any upload where a human
+slot is not in the `P<n>` form.
+
+### Requests
+
+Both requests are CORS "simple" requests (no preflight), so they can be sent with
+`fetch(keepalive)` when the page is closed. They carry no cookies and no Referer (the page URL can
+hold an invite room key).
+
+| Endpoint | Body | Limits | Answers |
+|---|---|---|---|
+| `POST /v1/replay` | `multipart/form-data` with exactly two parts: `sidecar` (JSON, ≤ 8 KiB) and `replay` (gzip of the anonymised `.rep`, ≤ 2 MiB) | 6 per minute and 60 per day per session | 201 stored, 409 already stored, 400/411/413/415/422 refused, 429 rate limit |
+| `POST /v1/snapshot` | `text/plain` holding a JSON envelope | ≤ 64 KiB, 3 per minute and 20 per day per session; the page sends at most 3 per page load | as above |
+
+Other paths are 404, other methods 405, other origins 403. `OPTIONS` answers CORS for the site
+origin only (`ALLOWED_ORIGINS` in `relay/wrangler.toml`). The relay never reads IP headers or
+`request.cf`, and does not log.
+
+The page retries a failed upload (network error, 429 or 5xx) after 5 s, 30 s, 2 min and 10 min,
+from a memory-only queue of at most 4 items / 4 MB. A 409 counts as delivered.
+
+### Replay sidecar (formatVersion 1)
+
+Every key below is required and no other key is accepted (the relay's schema is an allowlist).
+
+| Key | Type | Meaning |
+|---|---|---|
+| `formatVersion` | `1` | |
+| `session` | 32 lowercase hex | random 128-bit ID made when the player turned sharing on |
+| `matchId` | 32 lowercase hex | first 128 bits of SHA-256(`session` `\n` `startTime` `\n` anonymised game options) |
+| `gameKey` | 32 lowercase hex | first 128 bits of SHA-256(anonymised game options): equal for every player of the same multiplayer match |
+| `build` | `{game, engine, dx8wasm, date}` | short revisions (7-40 hex, or `?`) and build date `YYYY-MM-DD` |
+| `map` | string | map path from the game options, printable ASCII, ≤ 160 chars |
+| `slots` | 8 objects | `{slot, type}` with `type` `human`, `ai`, `open` or `closed`; human and ai slots also have `template` (faction, -1 random), `color`, `startPos`, `team`; ai slots have `ai`: `easy`, `medium`, `hard` or `maverick` |
+| `humans` | int | number of human slots |
+| `localSlot` | int | slot of the player who recorded the replay, -1 if unknown |
+| `frames` | int | logic frames (30 per second) |
+| `desync`, `quitEarly` | bool | from the replay header |
+| `gameMode`, `difficulty` | int | from the replay header |
+| `commands` | int | number of commands in the replay |
+| `replayBytes`, `replaySha256` | int, 64 hex | size and SHA-256 of the anonymised replay before gzip |
+| `browser` | `{family, version}` | e.g. `Chrome`, `131` (major version only) |
+
+The relay checks that `frames`, `localSlot` and the human slots agree with the replay header. The
+stored `.json` is the sidecar plus `received` (server time, ISO 8601, to the second).
+
+### Snapshot envelope (formatVersion 1)
+
+`{formatVersion: 1, session, build, browser, t, snapshot}`, where `t` is the page's Unix time in ms
+and `snapshot` is the object passed to `window.gxDataset.snapshot(obj)` by the input watchdog. The
+page scrubs strings in it the same way as problem reports. The relay limits it to depth 8, 5000
+values, strings of 4000 chars and key names of 64 chars from `[A-Za-z0-9_.:@#$ -]`.
+
+`window.gxDataset.snapshot(obj)` returns `true` if the snapshot was accepted for sending, `false`
+otherwise (sharing off, more than 3 this page load, too large, not an object). It never throws.
+`window.gxDataset` exists only in builds with the dataset compiled in.
+
+### Key layout
+
+```
+v1/replays/<yyyy>/<mm>/<dd>/<buildShort>/<session>/<matchId>.rep.gz
+v1/replays/<yyyy>/<mm>/<dd>/<buildShort>/<session>/<matchId>.json
+v1/snapshots/<yyyy>/<mm>/<dd>/<buildShort>/<session>/<unixms>.json
+```
+
+- The date is the relay's UTC receive date. `buildShort` is `build.game`, or `unknown` when the
+  page does not know its build. `unixms` is the relay's receive time (the next free millisecond on
+  a collision).
+- Every segment is in `[A-Za-z0-9._-]` and never starts with `.`; the relay checks this before
+  writing, and `scripts/dataset-pull.sh` rejects anything else.
+- **Write-once.** Every put is conditional (`If-None-Match: *`): an existing object is never
+  overwritten, so nothing can change between the archive's verify and its delete. The relay
+  answers 409 when the object already exists. The `.rep.gz` is written before the `.json`, so a
+  `.json` always has its replay.
+
+### Tests
+
+| Test | Path | What it proves |
+|---|---|---|
+| `relay/test/worker-test.mjs` | fast | keys, write-once (a second POST leaves the bytes unchanged), every rejection, rate limits, no IP headers, `wrangler.toml` |
+| `web-runtime/dataset-unit-test.mjs` | fast | the anonymiser on skirmish and multiplayer headers, beacon text, UTC time, fail-closed cases |
+| `web-runtime/dataset-page-test.mjs` | fast | the real page and the real Worker in headless Chromium with a fake engine FS: default off, no requests while off, upload, retry, withdraw, re-opt-in, snapshots, pagehide keepalive |
+| `web-runtime/dataset-killswitch-test.mjs` | fast | a build without `DATASET_RELAY_URL` has no toggle, no dataset files and makes no requests |
+| `web-runtime/dataset-e2e-test.mjs` | CI_HEAVY (GPU) | real skirmishes in Chrome: nothing sent while off, one replay after opting in, the stored replay is anonymised and plays back with 0 CRC mismatches; the build without the relay sends nothing |
+
+The deployed relay can be checked against real R2 with `node relay/check-deployed.mjs <relay URL>`
+(see [`relay/README.md`](../relay/README.md)).

@@ -9,10 +9,13 @@ in this repository as of the date below; it is not legal advice.
 ## Short version
 
 - The site has **no accounts, no analytics, no advertising and no telemetry that leaves your
-  browser**. A problem report goes to GitHub only if you open and submit it yourself.
+  browser**, unless you turn on the **opt-in gameplay dataset** (below), which is off by default
+  and exists only in builds that enable it. A problem report goes to GitHub only if you open and
+  submit it yourself.
 - Your game files are copied from your install folder into browser storage on your own computer.
   They are **never uploaded**.
-- Single-player sends nothing to anyone but the host that serves the page.
+- Single-player sends nothing to anyone but the host that serves the page (and the dataset relay,
+  if you turned the gameplay dataset on).
 - **Multiplayer reveals your IP address** to the other players, to third-party signaling brokers
   and to STUN/TURN servers (below).
 
@@ -64,9 +67,50 @@ decide whether to report them.
   free text before showing the report (by value and by pattern). Check the text before you submit
   anyway: it is shown to you for exactly that reason.
 
-An **opt-in gameplay dataset for research, including training game-playing models, is planned but
-not active**: nothing is collected today. If it is built, it will be opt-in, will be disclosed in the
-About panel, and this file will be updated before it is switched on.
+## Opt-in gameplay dataset
+
+Match replays can help research on how the game is played and train and evaluate game-playing AI.
+You can choose to share yours. This is **off by default** and nothing is sent unless you turn it on.
+
+- **Only in builds that enable it.** The feature is compiled into the site only when the build sets
+  `DATASET_RELAY_URL` (see [`relay/README.md`](../relay/README.md)). A build without it has no
+  toggle, no upload code and makes no extra requests (checked by
+  `web-runtime/dataset-killswitch-test.mjs`). If the About panel shows no "Share anonymous gameplay
+  data" switch, the build you are using does not collect anything.
+- **How you turn it on or off.** The About (i) panel has the switch "Share anonymous gameplay data
+  (match replays) to help research and train game-playing AI", with a short note on what it does.
+  The choice is stored in this browser only (localStorage `gx-dataset-consent`) and you can switch
+  it off at any time. Switching off stops sending at once and drops anything still waiting to be
+  sent. Switching on again starts a new session ID.
+- **Session ID.** Turning it on creates a random 128-bit session ID in your browser. Uploads carry
+  only this ID; it is not linked to a name, account, multiplayer identity or IP address. The panel
+  shows it, and the last few earlier IDs, so you can ask for deletion.
+- **What is sent, at the end of a match** (skirmish or multiplayer, at least 10 seconds of game
+  time, only matches that finished while the switch was on):
+  - the match replay, the game's own record of every order given, so the match can be re-simulated;
+    every player name in it is replaced by `P1`…`P8`, network addresses by placeholders, beacon
+    text by underscores, and the recorded start time is rewritten as UTC;
+  - a small description: map name, slot factions, colours, start positions and teams, AI levels,
+    number of frames, game mode, build stamp (game, engine and graphics-layer version), and
+    browser name and major version.
+- **Snapshots.** If the input watchdog finds that clicks are being lost, the page may also send a
+  short technical snapshot of engine and input state (at most 3 per page load, at most 64 KB, with
+  the same scrubbing as problem reports), only while the switch is on.
+- **Never sent:** your name, chat, lobby or room names, room keys, host codes, invite links, IP
+  addresses, anything you type, file or folder paths, the page address.
+- **Where it goes.** Your browser sends it to a small relay (a Cloudflare Worker, code in
+  [`relay/`](../relay/)) that checks it and stores it in a Cloudflare R2 bucket. Cloudflare, like
+  any host, sees your IP address when the browser connects; the relay code never reads or stores
+  it, and its request logging is switched off. Once a month the maintainer moves the data from R2
+  to his own storage and deletes it from R2 (see [`DATASET.md`](DATASET.md)).
+- **Why and who.** To study how the game is played and to train and evaluate game-playing AI. The
+  data may be published as a research dataset. The legal basis is your consent, which you can
+  withdraw at any time with the switch; withdrawal does not affect data sent before it.
+- **How long.** As long as the dataset is useful for this purpose. Deleted on request.
+- **Deletion.** Send the session ID shown in the About panel to the maintainer (see Contact) and
+  all data stored under it is deleted. Without the ID the data cannot be found, because nothing
+  else identifies you. Data already included in a published dataset release cannot be recalled
+  from copies others have made.
 
 ## What is stored on your computer
 
@@ -81,6 +125,7 @@ All of this stays in your browser profile, under the site's origin.
 | localStorage | `gx-mp-name` | the multiplayer display name you typed |
 | localStorage | `gx-gl-hint-dismissed` | set if you dismissed the slow-graphics-backend notice |
 | localStorage | `gx-problem-toast-off` | set if you chose "Don't show again" on the "Something went wrong" notice |
+| localStorage | `gx-dataset-consent` | only in builds with the gameplay dataset: whether you turned sharing on, your current session ID and up to 3 earlier ones |
 | sessionStorage (per tab) | `gx-mp-cert` | random id selecting this tab's certificate in `gx-mp` |
 | sessionStorage (per tab) | `gx-mp-identity` | the room, role and virtual address of your current multiplayer session, for reconnecting after a reload; removed when you disconnect |
 | Service worker | `coi-serviceworker.js` | adds the cross-origin-isolation headers the engine needs; it does not keep a cache of your data |
@@ -129,6 +174,9 @@ Single-player and the import wizard use none of these servers.
   clear the site's data in the browser: in Chrome or Edge, open the padlock or tune icon next to the
   address bar, choose Site settings, then **Delete data** (or Settings, Privacy, Site settings,
   View permissions and data stored across sites, search for the site name).
+- Turning off the gameplay dataset switch stops future uploads. To delete data already sent, see
+  [Opt-in gameplay dataset](#opt-in-gameplay-dataset) (note the session ID before clearing the
+  site's data: it is stored only in your browser).
 - A fresh multiplayer identity is created next time if the old one is gone. Messages already seen by
   a broker or other players cannot be recalled by this project.
 
@@ -138,3 +186,7 @@ Questions or concerns: open an issue at <https://github.com/fadi-labib/generals-
 For a security problem use [`SECURITY.md`](../SECURITY.md) instead.
 
 Operator: Fadi Labib (individual, non-commercial project). Contact: GitHub issues or the security policy.
+
+Gameplay dataset deletion requests: use the contact details on <https://fadilabib.com>, or a GitHub
+issue (a session ID posted in a public issue becomes public, which links that data to your GitHub
+account; prefer the private route).

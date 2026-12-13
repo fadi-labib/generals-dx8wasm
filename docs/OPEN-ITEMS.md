@@ -343,7 +343,10 @@ needs. Default off, a toggle in the About panel, a random session ID only, no IP
 `PRIVACY.md` changes in the same release that ships it. First step needs no players: headless
 AI-vs-AI replays and a replay-to-state extractor. **R1 exists:** `-aivsai` skirmish generator,
 `-statedump` full-information extractor, and the CI_HEAVY gate `web-runtime/dataset-r1-test.mjs`
-(docs/DATASET.md); nothing leaves the machine. To close §0p the watchdog also needs a counter
+(docs/DATASET.md); nothing leaves the machine. **R2-R4 exist:** consent toggle, anonymised replay
+upload and snapshot API (`web/dataset.js`), and the relay (`relay/`), compiled into the site only
+when the build sets `DATASET_RELAY_URL`; the public site does not set it yet, so nothing is
+collected (docs/DATASET.md "Field collection"). To close §0p the watchdog also needs a counter
 naming which GUI window or handler consumed a click, since a click swallowed inside the engine
 passes every current hop.
 Earlier sketch: The page already produces OTel-shaped telemetry (~120

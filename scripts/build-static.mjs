@@ -12,11 +12,15 @@
 //   BROKER=wss://host/mqtt [BROKER_ONLY=1]      -> MP signaling through a broker you run
 //   TURN_URLS=turn:h:3478,turns:h:5349 TURN_USERNAME=u TURN_CREDENTIAL=c [STUN_URLS=stun:h:3478]
 //                                               -> MP relay through a TURN server you run (replaces the shared public one)
+//   DATASET_RELAY_URL=https://relay.example/   -> compile in the OPT-IN gameplay dataset (consent toggle in the
+//                                               About panel, replay upload to that relay; relay/README.md).
+//                                               Unset (the default): the feature is not in the site at all.
+//   DIST_DIR=/tmp/somewhere                     -> write the site there instead of dist/ (tests)
 //   npx serve dist  (or any static server)      -> open /GeneralsMD/
 //
 // BYO=1 is the preferred deployment: licensing-safe and it removes the multi-GB download.
 import { writeFileSync, mkdirSync, copyFileSync, existsSync, symlinkSync, rmSync, statSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execSync } from 'node:child_process';
 import { gameHtml, parseIceEnv, socialMeta, SITE_URL } from '../web/game-html.mjs';
@@ -38,7 +42,9 @@ const buildStamp = {
 //   BUILD_TYPE=Release scripts/build-engine.sh z_generals
 //   GX_BUILD_DIR=build/wasm-engine-release BYO=1 node scripts/build-static.mjs
 const bd = join(repo, process.env.GX_BUILD_DIR || join('build', 'wasm-engine'), 'GeneralsMD');
-const out = join(repo, 'dist', 'GeneralsMD');
+// DIST_DIR (tests): only the two things this script writes there are replaced, never the folder.
+const distRoot = process.env.DIST_DIR ? resolve(repo, process.env.DIST_DIR) : join(repo, 'dist');
+const out = join(distRoot, 'GeneralsMD');
 // Asset bundles are build-type independent and are packed into the default tree, so resolve them
 // there when the selected tree lacks them — no second multi-GB copy needed for a Release build.
 const bdFallback = join(repo, 'build', 'wasm-engine', 'GeneralsMD');
@@ -61,7 +67,8 @@ const byo = !!process.env.BYO;
 const engineArgs = process.env.SKIRMISH_ONLY ? ['-skirmishonly'] : [];
 if (engineArgs.length) console.log(`engine args: ${engineArgs.join(' ')}`);
 
-rmSync(join(repo, 'dist'), { recursive: true, force: true });
+if (process.env.DIST_DIR) { rmSync(out, { recursive: true, force: true }); rmSync(join(distRoot, 'index.html'), { force: true }); }
+else rmSync(distRoot, { recursive: true, force: true });
 mkdirSync(join(out, 'mp'), { recursive: true });
 
 // BROKER=wss://your-host/mqtt points multiplayer signaling at a broker YOU run
@@ -112,10 +119,27 @@ if (ice.stunUrls.length) console.log(`STUN: ${ice.stunUrls.join(', ')} (replaces
 if (brokerUrl && !brokerOnly)
   console.warn('  note: BROKER without BROKER_ONLY keeps the public MQTT brokers as fallback (third parties see room keys).');
 
+// Opt-in gameplay dataset (docs/PRIVACY.md, docs/DATASET.md "Field collection", relay/README.md).
+// THE KILL SWITCH: without DATASET_RELAY_URL nothing of it reaches the site -- no toggle in the
+// About panel, no dataset*.js files, no upload code. dataset-killswitch-test.mjs checks both ways.
+const datasetRelayUrl = (process.env.DATASET_RELAY_URL || '').trim().replace(/\/+$/, '');
+if (datasetRelayUrl) {
+  let u;
+  try { u = new URL(datasetRelayUrl); } catch { console.error(`DATASET_RELAY_URL is not a URL: ${datasetRelayUrl}`); process.exit(1); }
+  const local = u.protocol === 'http:' && /^(127\.0\.0\.1|localhost)$/.test(u.hostname);
+  if (!(u.protocol === 'https:' || local) || u.search || u.hash || u.username) {
+    console.error('DATASET_RELAY_URL must be https://host[/path] (http:// only for a local test relay), no query or credentials');
+    process.exit(1);
+  }
+  console.log(`gameplay dataset: COMPILED IN, uploads (only after a player opts in) go to ${datasetRelayUrl}`);
+} else {
+  console.log('gameplay dataset: not compiled in (set DATASET_RELAY_URL to enable the opt-in toggle)');
+}
+
 // Static page: MP scripts under a copied mp/ dir, COI service worker, broker per the above.
 writeFileSync(join(out, 'index.html'),
   gameHtml({ arguments: engineArgs, mpPrefix: 'mp/', localBroker: false, coiServiceWorker: true,
-    byoAssets: byo, brokerUrl, brokerOnly, build: buildStamp, ...ice }));
+    byoAssets: byo, brokerUrl, brokerOnly, build: buildStamp, datasetRelayUrl, ...ice }));
 console.log(`  build stamp: game ${buildStamp.game}, engine ${buildStamp.engine}, dx8wasm ${buildStamp.sdk}, ${buildStamp.date}`);
 
 // Root redirect: the game lives at /GeneralsMD/, and the deployment's ROOT URL is the first
@@ -124,7 +148,7 @@ console.log(`  build stamp: game ${buildStamp.game}, engine ${buildStamp.engine}
 // keeps it correct if dist/ is ever served under a path prefix.
 // It is also what link unfurlers fetch for the URL people share, and they run no JS and often ignore
 // the refresh, so it carries the same Open Graph / Twitter tags as the game page plus a canonical.
-writeFileSync(join(repo, 'dist', 'index.html'), `<!doctype html><meta charset=utf-8>
+writeFileSync(join(distRoot, 'index.html'), `<!doctype html><meta charset=utf-8>
 <meta http-equiv="refresh" content="0; url=GeneralsMD/">
 <title>GeneralsX for Web</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -178,6 +202,9 @@ copyFileSync(join(repo, 'web', 'manifest.webmanifest'), join(out, 'manifest.webm
 // Persistent user data (saves, replays, options) — IDBFS mount at /gxuser. Needed in both the
 // bundled and BYO builds; without it the engine writes to RAM and loses everything on reload.
 copyFileSync(join(repo, 'web', 'user-data.js'), join(out, 'user-data.js'));
+// The dataset scripts ship ONLY in a DATASET_RELAY_URL build (the kill switch above).
+if (datasetRelayUrl)
+  for (const f of ['dataset-replay.js', 'dataset.js']) copyFileSync(join(repo, 'web', f), join(out, f));
 // Touch controls (tap/hold/pinch/2-finger scroll). No-ops on non-touch devices.
 copyFileSync(join(repo, 'web', 'touch-controls.js'), join(out, 'touch-controls.js'));
 // OPFS I/O worker: serves archive reads on demand instead of holding them in RAM. Constructed by

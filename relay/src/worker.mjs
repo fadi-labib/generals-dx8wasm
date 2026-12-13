@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// GeneralsX gameplay-dataset relay: a Cloudflare Worker that accepts opt-in uploads from the game
+// page and writes them to an R2 bucket. See relay/README.md (deploy) and docs/DATASET.md
+// ("Field collection": formats, key layout, sidecar schema).
+//
+//   POST /v1/replay    multipart/form-data: "replay" = gzipped anonymised .rep, "sidecar" = JSON
+//   POST /v1/snapshot  text/plain: a JSON envelope around one watchdog snapshot
+//   OPTIONS            CORS preflight, for the allowed site origin(s) only
+//
+// What it never does: read or store the client's IP address (no CF-Connecting-IP, X-Forwarded-For,
+// X-Real-IP or request.cf anywhere in this code; worker-test.mjs greps for them), log request
+// contents, or overwrite an object. Every R2 write is conditional (If-None-Match: *): an object,
+// once written, cannot change, so the monthly archive (scripts/dataset-pull.sh) can verify a copy
+// and then delete it without a write slipping in between. A repeated upload gets 409.
+//
+// Both POST bodies are CORS-"simple" (multipart/form-data, text/plain, no custom headers), so the
+// browser sends them without a preflight -- which is also what lets the page use fetch(keepalive)
+// on pagehide. The origin check therefore happens here, on the POST itself, before anything is
+// read or stored.
+import {
+  LIMITS, SchemaError, checkSidecar, checkSnapshotEnvelope, replayKeys, snapshotKey, sessionPrefix,
+} from './schema.mjs';
+import { readReplayHeader, isAnonymised, HeaderError } from './replay-header.mjs';
+
+const WRITE_ONCE = () => ({ onlyIf: new Headers({ 'If-None-Match': '*' }) });
+
+// Per-isolate burst limiter, keyed by the client's random session ID (never by address). A
+// Worker runs in many isolates, so this is a brake on a looping client, not a global quota; the
+// per-day cap below is counted in R2 itself.
+const recent = new Map();
+function burstOk(kind, session, perMinute, now) {
+  if (recent.size > 20000) recent.clear();
+  const k = kind + ':' + session;
+  const e = recent.get(k);
+  if (!e || now - e.start >= 60000) { recent.set(k, { start: now, n: 1 }); return true; }
+  if (e.n >= perMinute) return false;
+  e.n++;
+  return true;
+}
+export function _resetLimiter() { recent.clear(); }
+
+function allowedOrigins(env) {
+  return String(env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+function respond(status, body, origin) {
+  const h = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+  if (origin) { h['Access-Control-Allow-Origin'] = origin; h.Vary = 'Origin'; }
+  return new Response(JSON.stringify(body), { status, headers: h });
+}
+
+async function dailyCount(env, prefix, suffix, cap) {
+  const r = await env.DATASET.list({ prefix, limit: Math.min(1000, cap * 2 + 2) });
+  return r.objects.filter((o) => o.key.endsWith(suffix)).length;
+}
+
+// Decompresses only as much of the gzip stream as the header needs.
+async function gunzipHead(bytes, want = 8192) {
+  const ds = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+  const reader = ds.getReader();
+  const parts = []; let n = 0;
+  try {
+    while (n < want) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value); n += value.length;
+    }
+  } finally { reader.cancel().catch(() => {}); }
+  const out = new Uint8Array(n); let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+
+async function handleReplay(request, env, origin, now) {
+  const ct = request.headers.get('Content-Type') || '';
+  if (!/^multipart\/form-data;/i.test(ct)) return respond(415, { error: 'expected multipart/form-data' }, origin);
+  const len = Number(request.headers.get('Content-Length'));
+  if (!request.headers.has('Content-Length') || !Number.isFinite(len)) return respond(411, { error: 'Content-Length required' }, origin);
+  if (len > LIMITS.replayRequestBytes) return respond(413, { error: 'too large' }, origin);
+  let form;
+  try { form = await request.formData(); } catch { return respond(400, { error: 'unreadable form' }, origin); }
+  const names = [...form.keys()];
+  if (names.length !== 2 || !names.includes('replay') || !names.includes('sidecar')) return respond(400, { error: 'expected exactly the fields replay and sidecar' }, origin);
+  const file = form.get('replay'), sidecarText = form.get('sidecar');
+  if (typeof file === 'string' || typeof sidecarText !== 'string') return respond(400, { error: 'replay must be a file, sidecar a string' }, origin);
+  if (sidecarText.length > LIMITS.sidecarBytes) return respond(413, { error: 'sidecar too large' }, origin);
+  if (file.size > LIMITS.replayGzBytes) return respond(413, { error: 'replay too large' }, origin);
+  let sc;
+  try { sc = JSON.parse(sidecarText); checkSidecar(sc); } catch (e) {
+    return respond(400, { error: 'sidecar: ' + (e instanceof SchemaError ? e.message : 'not JSON') }, origin);
+  }
+  const gz = new Uint8Array(await file.arrayBuffer());
+  if (gz.length < 20 || gz[0] !== 0x1f || gz[1] !== 0x8b || gz[2] !== 8) return respond(400, { error: 'replay is not gzip' }, origin);
+  let head;
+  try { head = readReplayHeader(await gunzipHead(gz)); } catch (e) {
+    return respond(400, { error: 'replay: ' + (e instanceof HeaderError ? e.message : 'bad gzip') }, origin);
+  }
+  if (!isAnonymised(head)) return respond(422, { error: 'replay is not anonymised' }, origin);
+  if (head.frameCount !== sc.frames || head.localIndex !== sc.localSlot || head.humans.length !== sc.humans)
+    return respond(400, { error: 'sidecar does not match the replay header' }, origin);
+  if (!burstOk('r', sc.session, LIMITS.replaysPerMinute, now)) return respond(429, { error: 'slow down' }, origin);
+  const prefix = sessionPrefix('replays', now, sc.build, sc.session);
+  if (await dailyCount(env, prefix, '.rep.gz', LIMITS.replaysPerDay) >= LIMITS.replaysPerDay) return respond(429, { error: 'daily limit' }, origin);
+
+  const keys = replayKeys(now, sc);
+  const put1 = await env.DATASET.put(keys.rep, gz, { ...WRITE_ONCE(), httpMetadata: { contentType: 'application/gzip' } });
+  if (put1 === null) return respond(409, { error: 'already stored' }, origin);
+  const record = JSON.stringify({ ...sc, received: new Date(Math.floor(now / 1000) * 1000).toISOString() }) + '\n';
+  const put2 = await env.DATASET.put(keys.json, record, { ...WRITE_ONCE(), httpMetadata: { contentType: 'application/json' } });
+  if (put2 === null) return respond(409, { error: 'already stored' }, origin);
+  return respond(201, { ok: true }, origin);
+}
+
+async function handleSnapshot(request, env, origin, now) {
+  const ct = request.headers.get('Content-Type') || '';
+  if (!/^text\/plain(;|$)/i.test(ct)) return respond(415, { error: 'expected text/plain' }, origin);
+  const len = Number(request.headers.get('Content-Length'));
+  if (!request.headers.has('Content-Length') || !Number.isFinite(len)) return respond(411, { error: 'Content-Length required' }, origin);
+  if (len > LIMITS.snapshotBytes) return respond(413, { error: 'too large' }, origin);
+  const text = await request.text();
+  if (text.length > LIMITS.snapshotBytes) return respond(413, { error: 'too large' }, origin);
+  let e;
+  try { e = JSON.parse(text); checkSnapshotEnvelope(e); } catch (x) {
+    return respond(400, { error: 'snapshot: ' + (x instanceof SchemaError ? x.message : 'not JSON') }, origin);
+  }
+  if (!burstOk('s', e.session, LIMITS.snapshotsPerMinute, now)) return respond(429, { error: 'slow down' }, origin);
+  const prefix = sessionPrefix('snapshots', now, e.build, e.session);
+  if (await dailyCount(env, prefix, '.json', LIMITS.snapshotsPerDay) >= LIMITS.snapshotsPerDay) return respond(429, { error: 'daily limit' }, origin);
+  const record = JSON.stringify({ ...e, received: new Date(Math.floor(now / 1000) * 1000).toISOString() }) + '\n';
+  // Two snapshots in the same millisecond: the next free millisecond, never an overwrite.
+  for (let i = 0; i < 5; i++) {
+    const r = await env.DATASET.put(snapshotKey(now, e, now + i), record, { ...WRITE_ONCE(), httpMetadata: { contentType: 'application/json' } });
+    if (r !== null) return respond(201, { ok: true }, origin);
+  }
+  return respond(409, { error: 'already stored' }, origin);
+}
+
+export async function handle(request, env, now = Date.now()) {
+  const url = new URL(request.url);
+  const origin = request.headers.get('Origin') || '';
+  const ok = allowedOrigins(env).includes(origin);
+  const route = url.pathname === '/v1/replay' || url.pathname === '/v1/snapshot';
+  if (!route) return respond(404, { error: 'not found' }, ok ? origin : null);
+  if (request.method === 'OPTIONS') {
+    if (!ok) return new Response(null, { status: 403 });
+    return new Response(null, { status: 204, headers: {
+      'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400', Vary: 'Origin' } });
+  }
+  if (request.method !== 'POST') return respond(405, { error: 'method not allowed' }, ok ? origin : null);
+  if (!ok) return respond(403, { error: 'origin not allowed' }, null);
+  try {
+    return url.pathname === '/v1/replay' ? await handleReplay(request, env, origin, now) : await handleSnapshot(request, env, origin, now);
+  } catch {
+    // No details: an exception message could echo request content into a log.
+    return respond(500, { error: 'internal error' }, origin);
+  }
+}
+
+export default {
+  async fetch(request, env) { return handle(request, env); },
+};
