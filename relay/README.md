@@ -84,7 +84,7 @@ usual, with the variable:
 
 ```bash
 cd ..
-DATASET_RELAY_URL=https://gx-dataset-relay.YOUR-SUBDOMAIN.workers.dev SKIRMISH_ONLY=1 GX_BUILD_DIR=build/wasm-engine-release BYO=1 node scripts/build-static.mjs
+DATASET_RELAY_URL=https://gx-dataset-relay.YOUR-SUBDOMAIN.workers.dev BYO=1 GX_BUILD_DIR=build/wasm-engine-release node scripts/build-static.mjs
 ```
 
 The build log says `gameplay dataset: COMPILED IN`. To switch collection off again, rebuild without
