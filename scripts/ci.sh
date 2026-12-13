@@ -476,6 +476,14 @@ GX_BUILD_DIR=build/wasm-engine node web-runtime/esc-options-input-test.mjs
 # Release engine booted to the menu, that a click on the toast still reaches SDL and the window
 # manager with the canvas keeping focus. Starts its own serve-game.mjs on :8501.
 GX_BUILD_DIR=build/wasm-engine-release node web-runtime/problem-report-test.mjs
+# OPEN-ITEMS §0p, R7: who consumed each left click. On the Release engine, a SOLO PLAY press must be
+# attributed (input.click) to the shell gadget MainMenu.wnd:ButtonSinglePlayer, a terrain press in a
+# menu-started skirmish to the world (input.click_world, same press number), and the ESC menu's Return
+# to QuitMenu.wnd:ButtonReturn; the page ring (gxInputWatch) must mirror them and the watchdog's hop
+# sums must match the console. Then presses blocked from SDL until the dead-input rule fires must hand
+# exactly ONE scrubbed snapshot to a stub window.gxDataset (none after a single verdict), and broken
+# snapshots / mislabelled clicks must be rejected. Starts its own serve-game.mjs on :8236.
+GX_BUILD_DIR=build/wasm-engine-release node web-runtime/click-consumer-test.mjs
 # OPEN-ITEMS §0p ("the cursor moves but clicks do nothing", not reproduced) and §0o: five skirmishes
 # back to back in ONE page, menu -> SOLO PLAY -> SKIRMISH -> START -> play 60 s -> ESC -> EXIT -> YES
 # -> score screen -> main menu, all through the GUI with CDP-native input. Fails on a logic.frame

@@ -553,17 +553,46 @@ window.gxContextLost = function(){
   // out of the telemetry buffer (by seq, so a record is never counted twice), and every 2 s say
   // which hop lost them and what the engine state was. Each verdict is rate-limited.
   var pageClicks = 0, hops = { sdl: 0, wm: 0, used: 0 }, lastSeq = -1, lastVerdict = {};
+  // Click outcomes (engine GxClickTrace.h, docs/TELEMETRY.md "input.click"): for each left press
+  // that reached the engine, who took it -- a named GUI window and by which route, the shell, the
+  // "input disabled" gate, or the world (and then which translator and how many commands). The last
+  // CLICK_RING are kept for the problem report and the dead-input snapshot (window.gxInputWatch).
+  var CLICK_RING = 8, clickRing = [], clickById = {}, newClicks = [];
   cv.addEventListener('pointerdown', function (e) { if (e.isTrusted && e.button === 0) pageClicks++; }, { capture: true, passive: true });
   var HOP = { 'input.sdl_left_down': 'sdl', 'input.wm_left_down': 'wm', 'input.wm_left_down_used': 'used' };
+  // NOTE: this script is inside a JS template literal, so every regex backslash is written twice.
+  // (Before 2026-12-13 they were written once, the served regex read "(d+)", and no hop counter was
+  // ever counted: "page but not SDL" fired on any two clicks and the engine-side verdicts never could.)
+  function kv(d) { var o = {}, m, re = /(\\w)=(\\S+)/g; while ((m = re.exec(d))) { if (m[1] === 'w') { o.w = d.slice(m.index + 2); break; } o[m[1]] = m[2]; } return o; }
   function ingestHops() {
     var buf = window.gxTelemetryBuffer || [];
+    var pushed = window.gxTelemetryPushed || buf.length;
     for (var i = 0; i < buf.length; i++) {
-      var m = buf[i].match(/^\{"seq":(\d+),"k":"counter","n":"(input\.[a-z_]+)","v":(\d+)/);
-      if (!m) continue;
-      var seq = +m[1]; if (seq <= lastSeq) continue;
-      lastSeq = seq; if (HOP[m[2]]) hops[HOP[m[2]]] += +m[3];
+      var line = buf[i];
+      var ms = line.match(/^\\{"seq":(\\d+),"k":"(counter|log)","n":"(input\\.[a-z_.]+)"/);
+      if (!ms) continue;
+      var seq = +ms[1]; if (seq <= lastSeq) continue;
+      lastSeq = seq;
+      if (ms[2] === 'counter') {
+        var mv = line.match(/"v":(\\d+)/);
+        if (mv && HOP[ms[3]]) hops[HOP[ms[3]]] += +mv[1];
+        continue;
+      }
+      var rec; try { rec = JSON.parse(line); } catch (e) { continue; }
+      var f = kv(String(rec.d || ''));
+      if (rec.n === 'input.click') {
+        var c = { n: +f.n, t: Math.round(performance.now()), outcome: f.o, shell: f.s === '1', route: f.r, gadget: f.g === '1', window: f.w && f.w !== '-' ? f.w : null };
+        clickById[c.n] = c; clickRing.push(c); newClicks.push(c);
+        if (clickRing.length > CLICK_RING) delete clickById[clickRing.shift().n];
+      } else if (rec.n === 'input.click_world' && clickById[+f.n]) {
+        var w = clickById[+f.n]; w.handler = f.h; w.commands = +f.c; w.firstCommand = f.m !== '-' ? f.m : null;
+      }
     }
   }
+  window.gxInputWatch = {
+    clicks: function () { ingestHops(); return clickRing.map(function (c) { var o = {}; for (var k in c) o[k] = c[k]; return o; }); },
+    hops: function () { ingestHops(); return { page: pageClicks, sdl: hops.sdl, wm: hops.wm, used: hops.used }; },
+  };
   function engineState() {
     var buf = window.gxTelemetryBuffer || [], eng = {}, want = { 'logic.paused': 1, 'gui.quit_menu_visible': 1, 'gui.options_open': 1, 'gui.input_enabled': 1, 'gui.modal': 1, 'gui.captor': 1, 'engine.active': 1 }, left = 7;
     for (var j = buf.length - 1; j >= 0 && j > buf.length - 800 && left > 0; j--) {
@@ -584,6 +613,7 @@ window.gxContextLost = function(){
     ingestHops();
     var d = { page: pageClicks - prev.page, sdl: hops.sdl - prev.sdl, wm: hops.wm - prev.wm, used: hops.used - prev.used };
     prev = { page: pageClicks, sdl: hops.sdl, wm: hops.wm, used: hops.used };
+    var win = newClicks; newClicks = [];
     // The page counts a click the instant it happens; the engine's hop counters arrive in 1 Hz
     // telemetry batches. Judged inside one 2 s window, clicks made late in the window always look
     // lost ({page:2, sdl:0} fired 5-14 times per soak run with every press accounted for once the
@@ -594,10 +624,17 @@ window.gxContextLost = function(){
     if (!d.page && !d.sdl) return;                       // nothing was clicked in this window
     var eng = engineState();
     var noMenu = eng['gui.quit_menu_visible'] === 0 && eng['gui.options_open'] === 0;
-    if (d.sdl > 0 && eng['gui.input_enabled'] === 0 && noMenu) verdict('clicks reach the engine but in-game input is disabled with no menu up (the §0o dead state)', { clicks: d, engine: eng });
-    else if (d.sdl > 0 && d.wm > 0 && d.used === d.wm && noMenu && eng['gui.modal'] !== 1) verdict('the GUI swallowed every click with no menu up (stale modal/captor?)', { clicks: d, engine: eng });
+    var by = win.map(function (c) { return (c.outcome || '?') + (c.shell ? '/shell' : '') + (c.window ? ':' + c.route + (c.gadget ? '+gadget' : '') + ':' + c.window : ''); });
+    // A press the GUI took with a gadget (button, slider, list...) or in the shell's menus is the GUI
+    // WORKING, not swallowing -- a gadget inside a modal too: that is how a dialog is answered (the
+    // soak's quit-confirmation YES; the modal is gone by the time the gauges are sampled). Only
+    // presses taken by a plain window outside the shell, or by the mouse captor or a grab (neither
+    // should exist at a fresh press), count. With no click records (an engine without GxClickTrace)
+    // every swallowed press counts, as before.
+    var suspect = !win.length ? d.used : win.filter(function (c) { return c.outcome === 'gui' && !c.shell && (!c.gadget || c.route === 'captor' || c.route === 'grab'); }).length;
+    if (d.sdl > 0 && eng['gui.input_enabled'] === 0 && noMenu) verdict('clicks reach the engine but in-game input is disabled with no menu up (the §0o dead state)', { clicks: d, engine: eng, by: by });
+    else if (d.sdl > 0 && d.wm > 0 && d.used === d.wm && noMenu && eng['gui.modal'] !== 1 && suspect > 0) verdict('the GUI swallowed every click with no menu up (stale modal/captor?)', { clicks: d, engine: eng, by: by });
   }, 2000);
-  // Watchdog: once a second, if the game is still simulating (logic.frame advancing) but no pointer
   // event has arrived for a while, dump the state -- this is the "mouse has no effect" window.
   // NOTE logic.frame advances while the match is paused, so "sim runs" does not mean unpaused; the
   // engine: {...} block in the report is what says so.

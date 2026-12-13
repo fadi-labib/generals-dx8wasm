@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# Gameplay dataset, R1: headless AI-vs-AI replays and full-information state
+# Gameplay dataset: headless AI-vs-AI replays and full-information state
 
 R1 is the first step of the opt-in gameplay dataset (docs/OPEN-ITEMS.md §0p). It needs no
 players, no network and no accounts, and it runs on one machine with a GPU. It does three things:
@@ -52,7 +52,7 @@ Check every extracted match in a directory and print sizes per game-hour:
 node web-runtime/dataset/check-dataset.mjs build/dataset/replays
 ```
 
-Run the gate (one 2-minute match end to end, plus sabotage):
+Run the gate (one 4-minute match end to end, the `-keephulks` re-extraction, plus sabotage):
 
 ```bash
 CAPGPU=1 node web-runtime/dataset-r1-test.mjs
@@ -72,13 +72,15 @@ Generator environment variables:
 | `PORT` | 8230 | local game server port |
 | `MATCH_TIMEOUT_MS` | from `MAX_FRAMES` | wall-clock limit per match |
 
-Extractor: `EVERY` (default 30, the interval K in logic frames), `PORT` (8231), and `FORCE=1`. The
-extractor refuses to play a replay whose sidecar names a different wasm build unless `FORCE=1` is
-set.
+Extractor: `EVERY` (default 30, the interval K in logic frames), `FOG_EVERY` (default 300, passed
+as `-fogevery`), `KEEP_HULKS=1` (passes `-keephulks`), `PORT` (8231), and `FORCE=1`. The extractor
+refuses to play a replay recorded by a build whose simulation may differ (see "Which build can play a replay back") unless
+`FORCE=1` is set; with `FORCE=1` it logs why it would have refused.
 
 ## How the all-AI match works
 
-The engine changes sit on engine branch `feat/dataset-r1`, behind command-line flags. Without these
+The engine changes sit on engine branches `feat/dataset-r1` and `feat/dataset-state-r7` (schema 2),
+behind command-line flags. Without these
 flags the engine behaves exactly as before:
 
 | Flag | Effect |
@@ -89,6 +91,8 @@ flags the engine behaves exactly as before:
 | `-gameseed N` | Game seed (default 1, as before). |
 | `-maxframes N` | End the match at logic frame N if nobody has won. |
 | `-statedump K` | During replay playback, write the state every K frames to `/tmp/gxdataset/states.ndjson` (MEMFS), fast-forwarded. |
+| `-fogevery N` | With `-statedump`: write the fog-of-war grids every N frames (default 300; 0 = never). The final record always has them. |
+| `-keephulks` | With `-statedump`: keep the non-gameplay objects the dump normally drops (see "Dropped objects"). |
 
 The engine (`GameLogic/DatasetDump.cpp`) decides when a match ends. It checks every rendered frame.
 The match ends when only one playable AI side is not defeated (reason `defeat`), or when
@@ -126,30 +130,55 @@ recorded local slot, so this is what makes playback compare the observer's CRCs 
 
 `schema`, `id`, `generator`, `created`, and these fields:
 
-- `build`: git rev and dirty flag for the game, engine and dx8wasm repos, the build dir, and
-  `wasm_sha256`.
+- `build`: git rev and dirty flag for the game, engine and dx8wasm repos, the build dir,
+  `wasm_sha256`, and (since R7) `sim_identity` with its parts `sim_identity_parts{code, data}`
+  (see "Which build can play a replay back"), or `sim_identity_unavailable` with the reason.
 - `map`, `slots[{slot, faction, ai_difficulty}]`, `seed`, `max_frames`.
 - `end{reason, frame, winner_player_index}`, where the winner is -1 unless the reason is `defeat`.
 - `frame_count` (from the replay header), `replay_commands`, `wall_ms`, `replay_bytes`,
   `replay_sha256`.
 - `replay_game_options` (raw string plus parsed map, seed and slots), `telemetry_records`.
 
-### State file `<id>.states.ndjson`
+### State file `<id>.states.ndjson` (schema 2)
 
-The first line is the header. Every following line is one state record.
+The first line is the header. Every following line is one state record. Schema 1 (R1) records had
+no orders, production, upgrades, sciences, supply or fog; the checker rejects a schema 1 file.
 
 ```json
-{"type":"header","schema":1,"every":30,"map":"Maps/tournament desert/tournament desert.map",
- "players":[{"index":2,"side":"America","template":"FactionAmerica","playable":true,"ai":true}, ...]}
+{"type":"header","schema":2,"every":30,"map":"Maps/alpine assault/alpine assault.map",
+ "players":[{"index":2,"side":"America","template":"FactionAmerica","playable":true,"ai":true}, ...],
+ "ai_states":["IDLE","MOVE_TO","FOLLOW_WAYPOINT_PATH_AS_TEAM", ... 44 names],
+ "ai_module_states":{"jet":{"module":"JetAIUpdate","first":1001,"names":["TAXI_FROM_HANGAR", ...]},
+                     "chinook":{"module":"ChinookAIUpdate","first":1001,"names":[...]},
+                     "hack_internet":{"module":"HackInternetAIUpdate","first":1000,"names":[...]}},
+ "fog":{"every":300,"w":60,"h":65,"cell":40.0,"origin":[0.0,0.0],"enc":"rle2-leb128-b64"},
+ "supply_box_value":75,"keep_hulks":false}
 ```
 
-The header lists all players, including neutral (0), Civilian (1) and Observer (4).
+The header lists all players, including neutral (0), Civilian (1) and Observer (4). `ai_states`
+maps the state numbers in object rows to the engine's `AIStateType` names (`AI_IDLE` ... ).
+Jets, Chinooks and Internet-hacking infantry run their own state machines with IDs from 1000 up
+(take-off, landing, reloading, unpacking...); `ai_module_states` names those, per module, from
+`first` on.
+`supply_box_value` is the money one supply box is worth.
+
+A record (frame 3000 of the gate match, shortened):
 
 ```json
-{"type":"state","frame":17970,"final":false,
- "players":[{"index":2,"money":875,"power":[50,39],"defeated":false,
-             "score":[88,48,69,25,2,1,39800,49500]}, ...],
- "objects":[[3060,"DeadPaladinHulk",2,"O",1135.0,1494.1,1.54,0,0,0,0], ...],
+{"type":"state","frame":3000,"final":false,
+ "players":[{"index":2,"money":7750,"power":[10,2],"defeated":false,"score":[8,0,0,5,0,0,600,10900],
+   "rank":1,"xp":0,"spp":0,
+   "sciences":["SCIENCE_AMERICA","SCIENCE_Rank1","SCIENCE_PaladinTank"],
+   "upgrades":["Upgrade_InfantryCaptureBuilding"],
+   "production":[[255,"U","AmericaVehicleHumvee",98.7,1],[227,"U","AmericaInfantryMissileDefender",36.7,1]],
+   "obj_upgrades":[[232,["Upgrade_AmericaAdvancedControlRods"]],[212,["Upgrade_AmericaRadar"]]]}, ...],
+ "objects":[[275,"AmericaInfantryMissileDefender",2,"I",1443.1,1687.9,0.79,100,100,0,0,[7,0,1462.0,1706.8,-1],0],
+            [272,"AmericaVehicleChinook",2,"A",1651.4,2189.0,3.08,300,300,0,0,[14,246,1655.8,2205.8,-1],0],
+            [274,"GLAVehicleQuadCannon",3,"V",1044.7,638.5,-0.87,300,300,0,0,[0,0,null,null,-1],0],
+            [255,"AmericaWarFactory",2,"S",1046.7,1862.1,0.79,2000,2000,0,0,0,"AmericaVehicleHumvee"], ...],
+ "supply":[[110,50],[108,385],[107,400]],
+ "dropped":0,
+ "fog":[{"index":2,"counts":[1262,2638,0],"rle":"ySwczQEswQE0uQE8sQFE..."}, ...],
  "ncmds":0,"cmds":[]}
 ```
 
@@ -161,16 +190,72 @@ Fields:
   - `power` is `[production, consumption]`.
   - `score` is `[unitsBuilt, unitsLost, unitsDestroyed, buildingsBuilt, buildingsLost,
     buildingsDestroyed, moneyEarned, moneySpent]`.
+  - `rank` is the general's rank, `xp` the skill points toward the next rank, `spp` the unspent
+    science purchase points. `sciences` are all sciences the player has, including the faction
+    and rank sciences the game grants.
+  - `upgrades`: completed player upgrades (`Upgrade_*` of player type), in the engine's order.
+  - `production`: every production queue entry of every object the player owns, head first:
+    `[producerObjectId, "U" unit | "R" upgrade, name, percentComplete, countLeft]`.
+    `percentComplete` can pass 100 for a finished unit still waiting to exit its factory.
+  - `obj_upgrades`: completed object upgrades, `[objectId, [names]]`, only for objects with any.
 - `objects`: one array per object: `[id, template, ownerPlayerIndex, kind, x, y, orientation, hp,
-  maxHp, veterancy, underConstruction]`.
-  - `kind` is `S` structure, `A` aircraft, `I` infantry, `V` vehicle or `O` other. "Other" includes
-    hulks and debris, which have `maxHp` 0.
+  maxHp, veterancy, underConstruction, ai, producing]`.
+  - `kind` is `S` structure, `A` aircraft, `I` infantry, `V` vehicle or `O` other.
+  - `ai` is `0` for an object without an AI (most structures), else `[state, targetId, goalX,
+    goalY, dozerTask]`. `state` indexes the header's `ai_states`. `targetId` is the dozer's current
+    build/repair target, else the current attack victim, else the AI's goal object, else 0.
+    `goalX/goalY` is the guard location for the guard states, else the AI's goal position while it
+    moves or attacks a position/area or attack-moves, else `null`. `dozerTask` is
+    `0` build, `1` repair, `2` fortify, or `-1` (none or not a dozer). A state >= 1000 is
+    module-private and the array has a sixth element, the module key (`jet`, `chinook`,
+    `hack_internet`, or `other` for a module without a table): look the name up in the header's
+    `ai_module_states[key].names[state - first]`. Jets spend most of their time in these states
+    (in one 20-minute match, 1003-1011 for every MiG).
+  - `producing`: the head of the object's production queue (unit or upgrade name), or `0`.
   - Kept: everything owned by a playable side, plus neutral structures, tech buildings and supply
-    sources.
-  - Dropped: projectiles, shrubbery and inert objects.
+    sources. Dropped: projectiles, shrubbery, inert objects, and the non-gameplay objects below.
+- `supply`: supply boxes left per supply warehouse (dock or pile), `[objectId, boxes]`. Multiply by
+  the header's `supply_box_value` for money.
+- `dropped`: how many objects this record left out under "Dropped objects" (0 with `-keephulks`).
+- `fog`: present on records whose frame is a multiple of `-fogevery`, and on the final record.
+  One entry per playable player: `index`, `counts` = cells `[clear, fogged, shrouded]`, and `rle`,
+  the player's grid (see below).
 - `cmds`: replay commands executed in this record's interval, previous record's frame <= f < this
   record's frame, as fed by the Recorder during playback: `{frame, t, type, player, args}`.
   `ncmds` is the count.
+
+#### Fog of war grid
+
+The grid is the partition manager's own cells (`fog.cell` world units, `w` x `h` cells from
+`origin`, row-major, y rows of x). Each cell is `0` clear (visible now), `1` fogged (seen before,
+not now) or `2` shrouded (never seen). Encoding `rle2-leb128-b64`: runs of equal cells, each run
+written as one unsigned LEB128 varint of `(runLength << 2) | value`, the bytes base64-encoded.
+`check-dataset.mjs` exports `decodeFog(b64, w, h)`.
+
+Size: on Alpine Assault's 60 x 65 grid (3900 cells) a player's grid was 76-304 bytes of base64
+(mean 187) in the gate match, so the `fog` field of a record is about 0.4-0.6 KB for two players,
+against 3900 bytes for one raw byte per cell. At the default `-fogevery 300` (every 10 game
+seconds, 360 records per game-hour) that is about 0.2 MB per game-hour raw; see "Measured sizes"
+for the share of the whole file. At `-fogevery 30` it is ten times that.
+
+Skirmish maps reveal the map to every player at start (the engine's multiplayer shroud is off),
+so `shrouded` is 0 in these matches; `fogged` versus `clear` is the information.
+
+#### Dropped objects
+
+An object is left out of `objects` (and counted in `dropped`) when all of these hold:
+
+1. its kind is `O` (not a structure, aircraft, infantry or vehicle);
+2. it is not a crate, mine, demo trap, booby trap, supply source, tech building or drone, and it
+   cannot attack (`KINDOF_CRATE`, `MINE`, `DEMOTRAP`, `BOOBY_TRAP`, `SUPPLY_SOURCE`,
+   `TECH_BUILDING`, `DRONE`, `CAN_ATTACK` all false);
+3. it has no hit points (`maxHp` <= 0), or it is a hulk (`KINDOF_HULK`) or a parachute
+   (`KINDOF_PARACHUTE`).
+
+In practice this drops vehicle hulks and wreck debris (`DeadPaladinHulk`, `...Debris...`) and
+parachutes, which have no gameplay effect. `-keephulks` (or `KEEP_HULKS=1`) keeps them;
+`dataset-r1-test.mjs` checks that a second extraction with `-keephulks` restores exactly the
+`dropped` objects, all of kind `O`.
 
 ### Extract summary `<id>.extract.json`
 
@@ -199,15 +284,44 @@ The engine's verdict:
   count, each lies in its interval, and the totals agree with the replay.
 - **The outcome agrees.** The players standing in the final state match the end the generator saw
   live: the winner for `defeat`, both sides for `maxframes`.
+- **The rich state is real (schema 2, `checkRichState()`).** Every object row has 13 fields; AI
+  states index the header table and goals/targets have the right shape; no object matching the
+  hulk/debris names survives unless `keep_hulks`; every side has a rank, sciences, and production
+  entries whose producer it owns in the same record, and some production advances; some unit has
+  a non-idle order with a target or goal; player upgrades never disappear and at least one is
+  completed; supply counts are integers and some warehouse's count goes down; fog appears on
+  exactly the records at the cadence plus the final one, one grid per playable side, each decoding
+  to `w x h` cells whose counts match `counts`, with clear cells, and at least two distinct grids
+  per side.
 
-`sabotageCases()` builds 9 broken copies of a passing match, one per check family. The tests
+`sabotageCases()` builds 21 broken copies (9 from R1, 12 for schema 2: schema 1 header, fog frozen,
+fog grid truncated, fog record missing, production empty, production never advances, AI state out
+of the table, every unit idle, no upgrades anywhere, an upgrade disappears, supply never consumed,
+a hulk not dropped) of a passing match, one per check family. The tests
 require every copy to be rejected. The gate also corrupts every CRC in a real replay, plays it, and
 requires the engine to report the mismatch.
 
 ## Measured sizes
 
-Measured on the dev machine. The sample is 5 matches from `GEN_SEED=13 N=5` (default 20-minute cap,
-K=30), plus one longer match. "/h" means per hour of game time.
+Measured on the dev machine. "/h" means per hour of game time; MB = 10^6 bytes, K=30.
+
+**Schema 2 (R7, 2026-12-13).** The first three matches of the R1 sample (same plan, `GEN_SEED=13`,
+so the same games: same maps, factions and end frames), extracted with the default `-fogevery 300`:
+
+| Match | Game time | State raw | gzip -6 | zstd -19 | Fog share |
+|---|---|---|---|---|---|
+| Tournament Island, Laser Gen vs USA, easy/easy, cap | 20.0 min | 7.2 MB (21.6 MB/h) | 215 KB (0.64 MB/h) | 110 KB | 0.19 MB/h (0.9%) |
+| Alpine Assault, Laser Gen vs Tank Gen, hard/medium, defeat | 17.2 min | 12.9 MB (45.0 MB/h) | 490 KB (1.71 MB/h) | 309 KB | 0.18 MB/h (0.4%) |
+| Tournament Desert, China vs Tank Gen, medium/medium, defeat | 11.5 min | 6.3 MB (33.0 MB/h) | 233 KB (1.21 MB/h) | 146 KB | 0.15 MB/h (0.5%) |
+| **Total** | **48.7 min** | **26.4 MB (32.6 MB/h)** | **0.94 MB (1.15 MB/h)** | **0.57 MB (0.70 MB/h)** | **0.17 MB/h** |
+
+The same three matches in schema 1 were 25.0 MB/h raw and 0.97 MB/h gzip, so schema 2 costs about
++30% raw and +19% gzipped: orders, production and upgrades add more than dropping hulks saves. Fog
+of war is cheap at this cadence (under 1% of the file); at `-fogevery 30` it would be about 1.7
+MB/h raw. Extraction took 30-60 s per match.
+
+**Schema 1 (R1).** The sample is 5 matches from `GEN_SEED=13 N=5` (default 20-minute cap), plus one
+longer match.
 
 | Match | Game time | Replay | State raw | State gzip -6 |
 |---|---|---|---|---|
@@ -220,25 +334,53 @@ K=30), plus one longer match. "/h" means per hour of game time.
 | Tournament Desert, USA vs GLA, hard/hard, defeat | 18.0 min | 1329 B | 13.1 MB (41.9 MB/h) | |
 
 The state size grows with army size and with K: halving K doubles it. The JSON is very repetitive,
-so gzip shrinks it about 30 times and `zstd -19` about 50 times (0.52 MB/h). Replays are
-negligible. Time per sample match: 53-82 s to generate and 28-53 s to extract, so the 88.7
-game-minutes took about 10 minutes of wall time.
+so gzip shrinks it about 30 times and `zstd -19` about 50 times. Replays are negligible. Time per
+sample match: 53-82 s to generate and 28-53 s to extract, so the 88.7 game-minutes took about 10
+minutes of wall time.
+
+## Which build can play a replay back
+
+A replay plays back only on a build whose simulation is bit-identical to the one that recorded it;
+any engine or data change can desync it. R1 compared the wasm SHA-256, which refused too much: a
+rebuild whose only change was a source comment gave a different wasm (line numbers and paths are
+compiled in), yet with `FORCE=1` it extracted a byte-identical state file.
+
+Since R7 the check compares a **sim identity**: a SHA-256 of what the simulation is built from
+(`web-runtime/dataset/sim-identity.mjs`):
+
+- **code**: every C/C++ source and header under the engine's `Core`, `GeneralsMD`, `Dependencies`
+  and the dx8wasm runtime, with comments removed and whitespace normalised (string and character
+  literals untouched), plus the CMake files and engine-shipped assets byte for byte, the `emcc`
+  version, and the compile flags from the build tree's `CMakeCache.txt`. Files are those git
+  tracks (or would track: untracked, not ignored).
+- **data**: the game-data bundle the page loads (`assets.js` SHA-256 and `assets.data` size).
+
+`scripts/build-engine.sh` writes the code part to `GeneralsMD/sim-identity.json` next to the wasm
+right after the build, together with the wasm's SHA-256. The generator copies the identity into
+the sidecar. The extractor compares it with the current build and says which part differs. If the
+wasm no longer matches its stamp (rebuilt by hand), the identity counts as unavailable and the
+extractor refuses. Pre-R7 sidecars have no identity and still get the exact wasm comparison.
+
+Why this rule: it is conservative on purpose. Any code change outside comments and whitespace
+changes the identity, including changes that cannot touch the simulation (GUI, telemetry):
+telling those apart from source is not reliable, and a false refusal only costs a rebuild. A false
+accept costs little too, because playback compares the recorded CRCs every 100 frames and the
+extractor writes no states for a replay that diverges. `FORCE=1` still overrides the check, and
+logs the reason it would have refused. To re-extract an old replay otherwise, rebuild the engine at
+the sidecar's revision. Keep the replay and its states together; the states survive a build change.
 
 ## Limits
 
-- **A replay plays back only on the build that recorded it.** The simulation must be bit-identical,
-  so any engine or data change can desync old replays. The sidecar records the wasm SHA-256, and
-  the extractor refuses a mismatch. To re-extract an old replay, rebuild the engine at the
-  sidecar's revision. Keep the replay and its states together, since the states are what survives a
-  build change. The hash check is stricter than it needs to be: a rebuild whose only change was a source comment
-  produced a different wasm hash, yet with `FORCE=1` it extracted a byte-identical state file. It
-  cannot tell harmless changes from real ones, so it refuses both.
+- **A replay plays back only on a build with the same simulation** (above).
 - **AI-vs-AI data only teaches imitation of the built-in AI.** The skirmish AI is scripted and
   predictable, and a model trained on it learns that script, including its weaknesses. Human play
   (later dataset steps) is needed for anything else.
 - **Actions are not recorded as commands** (see above); derive them from state deltas.
-- **The state is partial in other ways.** It has no production queues, upgrades, sciences, supply
-  amounts left in docks, unit targets or orders, and no shroud or fog maps.
+- **The state is still partial.** Schema 2 adds orders, production, upgrades, sciences, supply and
+  fog, but not: weapon reload or ammo, special-power timers, the AI's own plans (build lists,
+  attack teams), garrison or transport contents, or per-object visibility. `ai` is the AI state
+  machine's top state, so "attack-move" and "guard" show, but sub-states (pathing, firing) do not.
+  Fog is a 10-second sample, and shroud is always 0 in skirmish.
 - **Telemetry is unreliable at fast-forward speed.** The telemetry ring (1024 records, flushed once
   per second) saturates, and its own drop report is dropped with it. The run then shows no
   `tel.dropped` and a contiguous `seq`, yet records are missing: a run showed

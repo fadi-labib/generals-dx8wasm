@@ -23,6 +23,139 @@ export function parseStates(text) {
   return { header: lines[0], states: lines.slice(1) };
 }
 
+export const STATE_SCHEMA = 2;
+
+// Fog grid (DatasetDump.cpp appendFog): base64 of LEB128 varints, each (runLength << 2 | value),
+// value 0 clear / 1 fogged / 2 shrouded, row-major from the map's low corner. Returns the cells.
+export function decodeFog(b64, w, h) {
+  const bytes = Buffer.from(b64, 'base64');
+  const cells = new Uint8Array(w * h);
+  let n = 0; let v = 0; let shift = 0;
+  for (const byte of bytes) {
+    v |= (byte & 0x7f) << shift;
+    if (byte & 0x80) { shift += 7; continue; }
+    const val = v & 3; const len = v >>> 2;
+    assert.ok(val <= 2 && len > 0, `fog run with value ${val} length ${len}`);
+    assert.ok(n + len <= cells.length, `fog runs overflow the ${w}x${h} grid`);
+    cells.fill(val, n, n + len); n += len; v = 0; shift = 0;
+  }
+  assert.equal(n, cells.length, `fog runs cover ${n} cells, the grid has ${w}x${h} = ${w * h}`);
+  return cells;
+}
+
+// The "Dropped objects" rule (docs/DATASET.md) as far as the file can show it: names that are
+// never gameplay objects, at zero max health, must not be in a record unless keep_hulks was set.
+const NON_GAMEPLAY_NAME = /Hulk|Debris|Rubble|DeadHull|BinaryDataStream|DisableStream|LaserBeam/;
+
+// Schema-2 content: per-side production/upgrades/sciences, per-object orders, supply, fog, hulks.
+// Every family must be shown non-empty and changing in a real match, so a dump that wrote the
+// fields but never filled them fails here.
+export function checkRichState(header, states) {
+  assert.equal(header.schema, STATE_SCHEMA, `state schema ${header.schema}, expected ${STATE_SCHEMA}`);
+  const nStates = header.ai_states?.length;
+  assert.ok(nStates >= 40 && header.ai_states[0] === 'IDLE', 'header.ai_states is missing or not the AIStateType table');
+  // AI modules with their own state machines (jets, Chinooks, hackers) use state IDs from 1000 up;
+  // such a row carries the module key and the header names the states.
+  const mods = header.ai_module_states || {};
+  for (const k of ['jet', 'chinook', 'hack_internet'])
+    assert.ok(Number.isInteger(mods[k]?.first) && mods[k].first >= 1000 && mods[k].names?.length > 0, `header.ai_module_states.${k} is missing`);
+  const fog = header.fog;
+  assert.ok(fog && fog.enc === 'rle2-leb128-b64' && fog.w > 0 && fog.h > 0 && fog.every > 0, `header.fog is not a usable grid: ${JSON.stringify(fog)}`);
+  assert.ok(header.supply_box_value > 0, 'header.supply_box_value missing');
+  const sides = header.players.filter((p) => p.playable).map((p) => p.index);
+  const per = Object.fromEntries(sides.map((i) => [i, { prodRecs: 0, progress: 0, orders: 0, fogs: new Set(), clear: new Set(), upg: new Set(), objUpg: 0 }]));
+  const lastUpg = {}; const lastProd = {};
+  const boxes = new Map(); let boxesDrop = 0; let supplyRecs = 0;
+  for (const s of states) {
+    assert.ok(Number.isInteger(s.dropped) && s.dropped >= 0, `record ${s.frame}: no "dropped" count`);
+    const owner = new Map();
+    for (const o of s.objects) {
+      assert.equal(o.length, 13, `record ${s.frame}: object row of ${o.length} fields, expected 13: ${JSON.stringify(o)}`);
+      owner.set(o[0], o[2]);
+      const ai = o[11];
+      if (ai !== 0) {
+        assert.ok(Array.isArray(ai) && Number.isInteger(ai[0]), `record ${s.frame}: object ${o[0]} order ${JSON.stringify(ai)} is not [state,target,gx,gy,task(,module)]`);
+        if (ai[0] >= 1000) {
+          assert.ok(ai.length === 6 && typeof ai[5] === 'string', `record ${s.frame}: object ${o[0]} module-private AI state ${ai[0]} without its module key`);
+          const m = mods[ai[5]];
+          assert.ok(ai[5] === 'other' || (m && ai[0] >= m.first && ai[0] < m.first + m.names.length),
+            `record ${s.frame}: object ${o[0]} AI state ${ai[0]} outside module ${ai[5]}'s table`);
+        } else {
+          assert.ok(ai.length === 5, `record ${s.frame}: object ${o[0]} order ${JSON.stringify(ai)} is not [state,target,gx,gy,task]`);
+          assert.ok(ai[0] >= 0 && ai[0] < nStates, `record ${s.frame}: object ${o[0]} AI state ${ai[0]} outside the header's table`);
+        }
+        assert.ok(Number.isInteger(ai[1]) && ai[1] >= 0, `record ${s.frame}: object ${o[0]} target ${ai[1]}`);
+        assert.ok((ai[2] === null) === (ai[3] === null), `record ${s.frame}: object ${o[0]} half a goal position`);
+        assert.ok([-1, 0, 1, 2].includes(ai[4]), `record ${s.frame}: object ${o[0]} dozer task ${ai[4]}`);
+        if (per[o[2]] && ai[0] !== 0 && (ai[1] > 0 || ai[2] !== null)) per[o[2]].orders++;
+      }
+      assert.ok(o[12] === 0 || (typeof o[12] === 'string' && o[12].length), `record ${s.frame}: object ${o[0]} production field ${JSON.stringify(o[12])}`);
+      if (!header.keep_hulks) {
+        assert.ok(!(o[3] === 'O' && o[8] === 0 && NON_GAMEPLAY_NAME.test(o[1])),
+          `record ${s.frame}: ${o[1]} (${o[0]}) is a non-gameplay object that should have been dropped`);
+      }
+    }
+    for (const pl of s.players) {
+      const st = per[pl.index];
+      assert.ok(st, `record ${s.frame}: player ${pl.index} is not a playable side in the header`);
+      assert.ok(Number.isInteger(pl.rank) && pl.rank >= 1 && Number.isInteger(pl.xp) && Number.isInteger(pl.spp),
+        `record ${s.frame}: player ${pl.index} rank/xp/spp ${pl.rank}/${pl.xp}/${pl.spp}`);
+      assert.ok(Array.isArray(pl.sciences) && pl.sciences.length >= 1, `record ${s.frame}: player ${pl.index} holds no science (every faction starts with one)`);
+      assert.ok(Array.isArray(pl.upgrades), `record ${s.frame}: player ${pl.index} has no upgrades list`);
+      // Completed player upgrades are permanent: the set only grows.
+      for (const u of lastUpg[pl.index] || []) assert.ok(pl.upgrades.includes(u), `record ${s.frame}: player ${pl.index} lost upgrade ${u}`);
+      lastUpg[pl.index] = pl.upgrades;
+      pl.upgrades.forEach((u) => st.upg.add(u));
+      const prodNow = {};
+      for (const e of pl.production) {
+        assert.ok(e.length === 5 && ['U', 'R'].includes(e[1]) && typeof e[2] === 'string' && e[2] && e[3] >= 0 && e[4] >= 0,
+          `record ${s.frame}: player ${pl.index} production entry ${JSON.stringify(e)}`);
+        assert.equal(owner.get(e[0]), pl.index, `record ${s.frame}: producer ${e[0]} of ${e[2]} is not an object of player ${pl.index} in this record`);
+        const k = `${e[0]}:${e[2]}`; prodNow[k] = e[3];
+        if (lastProd[pl.index]?.[k] !== undefined && e[3] > lastProd[pl.index][k]) st.progress++;
+      }
+      lastProd[pl.index] = prodNow;
+      if (pl.production.length) st.prodRecs++;
+      for (const [id, names] of pl.obj_upgrades) {
+        assert.equal(owner.get(id), pl.index, `record ${s.frame}: object upgrade holder ${id} is not an object of player ${pl.index}`);
+        assert.ok(Array.isArray(names) && names.length, `record ${s.frame}: object ${id} upgrade list empty`);
+        st.objUpg++;
+      }
+    }
+    if (s.supply.length) supplyRecs++;
+    for (const [id, n] of s.supply) {
+      assert.ok(Number.isInteger(n) && n >= 0, `record ${s.frame}: supply source ${id} holds ${n}`);
+      if (boxes.has(id) && n < boxes.get(id)) boxesDrop++;
+      boxes.set(id, n);
+    }
+    const fogDue = s.final || s.frame % fog.every === 0;
+    assert.equal(!!s.fog, fogDue, `record ${s.frame}: fog ${s.fog ? 'present' : 'missing'}, cadence is every ${fog.every} frames + final`);
+    if (s.fog) {
+      assert.deepEqual(s.fog.map((f) => f.index).sort(), [...sides].sort(), `record ${s.frame}: fog is not one grid per playable side`);
+      for (const f of s.fog) {
+        const cells = decodeFog(f.rle, fog.w, fog.h);
+        const c = [0, 0, 0]; for (const v of cells) c[v]++;
+        assert.deepEqual(c, f.counts, `record ${s.frame}: player ${f.index} fog counts ${JSON.stringify(f.counts)} != decoded ${JSON.stringify(c)}`);
+        assert.ok(c[0] > 0, `record ${s.frame}: player ${f.index} sees nothing (0 clear cells)`);
+        per[f.index].fogs.add(f.rle); per[f.index].clear.add(c[0]);
+      }
+    }
+  }
+  for (const i of sides) {
+    const st = per[i];
+    assert.ok(st.prodRecs > 0, `player ${i} never had anything in production`);
+    assert.ok(st.progress > 0, `player ${i}: no production entry ever advanced between records`);
+    assert.ok(st.orders > 0, `player ${i}: no object ever had a non-idle order with a target or goal`);
+    assert.ok(st.fogs.size >= 2 && st.clear.size >= 2, `player ${i}: the fog grid never changed (${st.fogs.size} distinct grids)`);
+  }
+  const upgrades = sides.reduce((n, i) => n + per[i].upg.size + per[i].objUpg, 0);
+  assert.ok(upgrades > 0, 'no player or object upgrade was completed by anyone in the match');
+  assert.ok(supplyRecs > 0, 'no supply source in any record');
+  assert.ok(boxesDrop > 0, 'no supply source ever lost a box (nobody harvested, or supply is frozen)');
+  return Object.fromEntries(sides.map((i) => [i, { prodRecords: per[i].prodRecs, ordersWithTarget: per[i].orders,
+    fogGrids: per[i].fogs.size, playerUpgrades: [...per[i].upg], objUpgradeRows: per[i].objUpg }]));
+}
+
 export function checkMatch({ sidecar, replay, statesText, summary, every }) {
   // ---- the replay itself -------------------------------------------------------------------
   const rep = parseReplay(replay);
@@ -126,9 +259,12 @@ export function checkMatch({ sidecar, replay, statesText, summary, every }) {
   }
   assert.equal(fed[fed.length - 1].type, 'MSG_CLEAR_GAME_DATA', 'last fed command is not MSG_CLEAR_GAME_DATA');
 
+  // ---- schema 2: the richer state --------------------------------------------------------
+  const rich = checkRichState(header, states);
+
   return {
     frames: rep.header.frameCount, records: states.length, commands: fed.length,
-    crcCompared: summary.crc_compared, sides: perSide,
+    crcCompared: summary.crc_compared, sides: perSide, rich,
   };
 }
 
@@ -175,6 +311,66 @@ export function sabotageCases(real) {
     const b = Buffer.from(real.replay); b.writeUInt32LE(0, 14);
     cases.push({ label: 'replay never closed', input: { ...real, replay: b } });
   }
+  // ---- schema 2 families -------------------------------------------------------------------
+  const withText = (s, h = header) => ({ ...real, statesText: [h, ...s].map((x) => JSON.stringify(x)).join('\n') + '\n' });
+  cases.push({ label: 'schema 1 header', input: withText(clone(), { ...header, schema: 1 }) });
+  {
+    const s = clone(); const first = s.find((x) => x.fog);
+    for (const x of s) if (x.fog) x.fog = JSON.parse(JSON.stringify(first.fog));
+    cases.push({ label: 'fog frozen', input: withText(s) });
+  }
+  {
+    const s = clone(); const r = s.find((x) => x.fog); r.fog[0].rle = r.fog[0].rle.slice(0, -8);
+    cases.push({ label: 'fog grid truncated', input: withText(s) });
+  }
+  {
+    const s = clone(); const r = s.filter((x) => x.fog)[1]; delete r.fog;
+    cases.push({ label: 'fog record missing at its cadence', input: withText(s) });
+  }
+  {
+    const s = clone(); for (const x of s) for (const p of x.players) p.production = [];
+    cases.push({ label: 'production queues empty', input: withText(s) });
+  }
+  {
+    const s = clone(); const seen = {};
+    for (const x of s) for (const p of x.players) for (const e of p.production) { const k = e[0] + e[2]; seen[k] ??= e[3]; e[3] = seen[k]; }
+    cases.push({ label: 'production never advances', input: withText(s) });
+  }
+  {
+    const s = clone(); const o = s[Math.floor(s.length / 2)].objects.find((x) => Array.isArray(x[11])); o[11][0] = 99;
+    cases.push({ label: 'AI state outside the table', input: withText(s) });
+  }
+  {
+    const s = clone(); const o = s[Math.floor(s.length / 2)].objects.find((x) => Array.isArray(x[11])); o[11][0] = 1003;
+    cases.push({ label: 'module-private AI state without its module', input: withText(s) });
+  }
+  {
+    const s = clone(); const o = s[Math.floor(s.length / 2)].objects.find((x) => Array.isArray(x[11])); o[11][0] = 1500; o[11][5] = 'jet';
+    cases.push({ label: 'module-private AI state outside its module table', input: withText(s) });
+  }
+  {
+    const s = clone(); for (const x of s) for (const o of x.objects) if (o[11] !== 0) o[11] = [0, 0, null, null, -1];
+    cases.push({ label: 'every unit idle', input: withText(s) });
+  }
+  {
+    const s = clone();
+    for (const x of s) for (const p of x.players) { p.upgrades = []; p.obj_upgrades = []; }
+    cases.push({ label: 'no upgrades anywhere', input: withText(s) });
+  }
+  {
+    const s = clone(); const k = s.findIndex((x) => x.players.some((p) => p.upgrades.length));
+    if (k >= 0 && k < s.length - 1) { const last = s[s.length - 1]; for (const p of last.players) p.upgrades = []; }
+    cases.push({ label: 'a completed upgrade disappears', input: withText(s) });
+  }
+  {
+    const s = clone(); const first = JSON.parse(JSON.stringify(s[0].supply)); for (const x of s) x.supply = JSON.parse(JSON.stringify(first));
+    cases.push({ label: 'supply never consumed', input: withText(s) });
+  }
+  {
+    const s = clone(); const pi = header.players.find((p) => p.playable).index;
+    s[1].objects.push([999999, 'DeadPaladinHulk', pi, 'O', 10, 10, 0, 0, 0, 0, 0, 0, 0]);
+    cases.push({ label: 'hulk not dropped', input: withText(s) });
+  }
   return cases;
 }
 
@@ -185,7 +381,9 @@ async function main() {
   const { join } = await import('node:path');
   const dir = process.argv[2];
   if (!dir) { console.error('usage: node web-runtime/dataset/check-dataset.mjs <dir>'); process.exit(2); }
+  const { gzipSync } = await import('node:zlib');
   let ok = 0; let bad = 0; const LOGIC_FPS = 30;
+  const totals = { hours: 0, raw: 0, gz: 0, fog: 0 };
   for (const f of readdirSync(dir).filter((x) => x.endsWith('.rep')).sort()) {
     const id = f.slice(0, -4); const p = (ext) => join(dir, id + ext);
     if (![ '.json', '.states.ndjson', '.extract.json'].every((e) => existsSync(p(e)))) {
@@ -197,12 +395,24 @@ async function main() {
     try {
       const r = checkMatch({ sidecar, replay, statesText, summary, every: summary.every });
       const hours = r.frames / LOGIC_FPS / 3600;
+      const gz = gzipSync(Buffer.from(statesText), { level: 6 }).length;
+      // The fog field's share: re-serialise it per record (a regex would stop at the first ']').
+      const fogBytes = statesText.split('\n').slice(1).reduce((n, l) => {
+        if (!l.includes('"fog":[')) return n;
+        const r = JSON.parse(l); return n + (r.fog ? JSON.stringify(r.fog).length + 7 : 0);
+      }, 0);
       console.log(`${id}: OK ${sidecar.map} ${sidecar.slots.map((s) => s.faction).join(' vs ')} ` +
         `${sidecar.end.reason}@${r.frames} (${(hours * 60).toFixed(1)} game-min), ${r.records} records, ` +
         `${r.crcCompared} CRC checks | replay ${replay.length} B (${Math.round(replay.length / hours / 1024)} KB/h), ` +
-        `states ${statesText.length} B (${(statesText.length / hours / 1048576).toFixed(1)} MB/h)`);
+        `states ${statesText.length} B (${(statesText.length / hours / 1048576).toFixed(1)} MB/h raw, ` +
+        `${(gz / hours / 1048576).toFixed(2)} MB/h gzip -6; fog ${(fogBytes / hours / 1048576).toFixed(2)} MB/h raw)`);
+      totals.hours += hours; totals.raw += statesText.length; totals.gz += gz; totals.fog += fogBytes;
       ok++;
     } catch (e) { console.log(`${id}: FAIL ${e.message}`); bad++; }
+  }
+  if (totals.hours) {
+    console.log(`total ${(totals.hours * 60).toFixed(1)} game-min: states ${(totals.raw / totals.hours / 1048576).toFixed(1)} MB/h raw, ` +
+      `${(totals.gz / totals.hours / 1048576).toFixed(2)} MB/h gzip -6, fog ${(totals.fog / totals.hours / 1048576).toFixed(2)} MB/h raw`);
   }
   console.log(`${ok} ok, ${bad} failed`);
   process.exit(bad || !ok ? 1 : 0);

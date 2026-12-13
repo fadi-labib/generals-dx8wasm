@@ -93,7 +93,10 @@ if (frames.length >= 30) {
 
 console.log('\n3. it draws');
 // Polled, not one shot: a skirmish opens on a fade from black, and the first sample can land in
-// it (seen: stddev 1.1 at 19 s, the same build drawing the base at 20 s in another run).
+// it (seen: stddev 1.1 at 19 s, the same build drawing the base at 20 s in another run). A
+// Firefox screenshot can take several seconds, so 30 s gave as few as 3 samples, and runs on both
+// the v0.3.2 and the R7 engine drew only at the 3rd sample (2026-12-13: 1 fail in 10 under a
+// full CI_HEAVY run). The gate is "it draws at all", so allow 60 s.
 const lumaOf = (b64) => page.evaluate(async (b64) => {
   const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
   const c = document.createElement('canvas'); c.width = 160; c.height = 100;
@@ -105,7 +108,7 @@ const lumaOf = (b64) => page.evaluate(async (b64) => {
 }, b64);
 let luma = 0;
 const lumas = [];
-for (const end = Date.now() + 30000; luma <= 20 && Date.now() < end && !fatal.length; ) {
+for (const end = Date.now() + 60000; luma <= 20 && Date.now() < end && !fatal.length; ) {
   const png = await page.screenshot({ path: SHOT });
   luma = await lumaOf(png.toString('base64'));
   lumas.push(luma.toFixed(1));
