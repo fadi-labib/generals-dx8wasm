@@ -41,7 +41,7 @@
 
   var REPO_ISSUES = 'https://github.com/fadi-labib/generals-dx8wasm/issues/new';
   var TEMPLATE = 'bug_report.yml';
-  var MAX_URL = 8000;
+  var MAX_URL = 6000;   // github.com answered 500 above ~6900 chars (measured 2026-12-13, field report: the link failed)
   var OFF_KEY = 'gx-problem-toast-off';
   var RING = { verdicts: 20, errors: 10, glloss: 5 };
   var PAGE_BUT_NOT_SDL = 'clicks reach the page but not SDL';
@@ -223,7 +223,9 @@
       var by = (detail && detail.by) || [];
       // Strong: a captor or grab took a press, or a modal's plain window did (a gadget in a modal is
       // a dialog being answered). "by" entries read outcome[/shell]:route[+gadget]:window.
-      var strong = !by.length || by.some(function (b) { return /:(captor|grab)(\+gadget)?:|:modal:/.test(String(b)); });
+      // An empty `by` is strong only for an engine without click records (detail.trace false/absent
+      // there); with records the watchdog never sends an empty one.
+      var strong = (!by.length && !(detail && detail.trace)) || by.some(function (b) { return /:(captor|grab)(\+gadget)?:|:modal:/.test(String(b)); });
       return strong || repeated(swallowTimes, t);
     }
     return true;
