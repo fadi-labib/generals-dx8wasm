@@ -1,0 +1,13 @@
+[Unit]
+Description=GeneralsX dataset: monthly pull from Cloudflare R2
+
+[Timer]
+# Early in the month so the previous month is complete; random delay spreads the load.
+OnCalendar=*-*-02 03:30:00
+RandomizedDelaySec=3h
+# Run at next boot/login if the PC was off at the scheduled time.
+Persistent=true
+Unit=gx-dataset-pull.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,25 @@
+[Unit]
+Description=GeneralsX dataset: pull last month from Cloudflare R2 to the local archive, verify, delete from R2
+Documentation=file://%h/projects/personal/generals/docs/DATASET.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Installed copy of scripts/dataset-pull.sh (see docs/DATASET.md "Local archive").
+# GX_ARCHIVE_ROOT (required) and optional GX_RCLONE_REMOTE / GX_BUCKET live in this file.
+EnvironmentFile=%h/.config/gx-dataset-pull.env
+ExecStart=%h/.local/bin/gx-dataset-pull
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=6h
+# Outbound-only: it opens HTTPS connections to R2 and listens on nothing.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes

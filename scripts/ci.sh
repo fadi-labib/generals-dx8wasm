@@ -143,6 +143,9 @@ node web-runtime/about-panel-test.mjs
 # round-trip, and every sabotage case must be rejected. Pure node; the real-engine run is
 # dataset-r1-test.mjs in the CI_HEAVY list. docs/DATASET.md.
 node web-runtime/dataset-check-test.mjs
+# Dataset R5 local-archive pull (scripts/dataset-pull.sh) against a local rclone remote: month
+# selection, verify-before-delete, dry-run, idempotence. Skips itself when rclone is missing.
+node web-runtime/dataset-pull-test.mjs
 
 # web-mp/broker-test.mjs is a plain WebSocket/MQTT client against the standalone
 # broker (web-mp/broker-server.mjs) -- no browser, no engine boot. Spawn the broker,
