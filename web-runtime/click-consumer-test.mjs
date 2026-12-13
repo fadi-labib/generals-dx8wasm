@@ -315,9 +315,9 @@ if (snap) {
     "it carries SDL's own button mask (input.sdl_buttons, 0: SDL holds no button, so the presses were blocked before SDL, not ignored by it)");
   check(snap.viewport.dpr === 1 && snap.viewport.inner[0] === 1280, `viewport and DPR recorded (${JSON.stringify(snap.viewport)})`);
 }
-check(await page.evaluate(() => window.gxProblem.build().full.includes('Last left presses as the engine saw them')), 'the problem report lists the click outcomes');
-const reportClicks = await page.evaluate(() => window.gxProblem.build().full.split('\n').filter((l) => /press #\d+/.test(l)));
-check(reportClicks.some((l) => /ButtonReturn/.test(l)) || reportClicks.some((l) => /world -> /.test(l)), `the report names who took recent presses (${reportClicks.length} lines)`, reportClicks.join(' | '));
+check(await page.evaluate(() => window.gxProblem.build().full.includes('Last left presses, who took each')), 'the problem report lists the click outcomes');
+const reportClicks = await page.evaluate(() => window.gxProblem.build().full.split('\n').filter((l) => /#\d+ (gui|world)/.test(l)));
+check(reportClicks.some((l) => /ButtonReturn/.test(l)) || reportClicks.some((l) => / world /.test(l)), `the report names who took recent presses (${reportClicks.length} lines)`, reportClicks.join(' | '));
 // 2c. unblocked again
 const sdl1 = c('input.sdl_left_down');
 await clickAt(send, undefined, tx, ty + 20, { approachFrom: away });
