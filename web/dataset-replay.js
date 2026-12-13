@@ -168,7 +168,7 @@
       }
       o = end; n++;
     }
-    return { commands: n, blankedChars: blanked, truncated: truncated };
+    return { commands: n, blankedChars: blanked, truncated: truncated, end: o };
   }
 
   function utcSystemTime(dv, o, startTime) {
@@ -192,6 +192,15 @@
     utcSystemTime(dv, h.systemTimeOffset, h.startTime);
     var shift = opt.length - (h.optionsEnd - h.optionsStart);
     var cmd = blankText(out, h.commandsStart + shift);
+    // Fail closed on a partial trailing record: its bytes were not parsed, so any typed text in
+    // them was not blanked. Drop everything after the last complete command (playback treats a
+    // short read as the end of the stream), then prove the kept stream parses to its end.
+    if (cmd.truncated) {
+      out = out.slice(0, cmd.end);
+      dv = new DataView(out.buffer);
+      var re = blankText(out, h.commandsStart + shift);
+      if (re.truncated || re.commands !== cmd.commands) fail('could not cut the replay at a complete command');
+    }
     var check = parseHeader(out);
     var again = anonymiseOptions(check.gameOptions);
     if (again.options !== check.gameOptions) fail('anonymisation is not stable');

@@ -51,6 +51,20 @@ const has = (buf, s) => buf.includes(Buffer.from(Buffer.from(s, 'utf8').toString
   const h = readReplayHeader(new Uint8Array(b));
   ok(isAnonymised(h) && !isAnonymised(readReplayHeader(new Uint8Array(raw))), 'the relay\'s independent check agrees: anonymised vs not');
 }
+// --- fail closed: a partial trailing record (typed text in it never parsed) is cut off ---
+{
+  const raw = synthReplay();
+  const full = anon(raw);
+  // Cut inside the beacon command's typed text: the partial record still holds "meet".
+  const at = raw.indexOf(Buffer.from('m\0e\0e\0t\0', 'latin1')) + 6;
+  ok(at > 6, 'found the typed text to cut inside');
+  const { b, info } = anon(raw.subarray(0, at));
+  ok(info.truncated === true, 'partial record detected');
+  ok(!has(b, 'm\0e\0e\0') && !has(b, 'm\0e\0'), 'no unblanked typed text survives from the partial record');
+  ok(info.commands < full.info.commands && b.length < at, 'output ends at the last complete command');
+  const re = R.anonymise(new Uint8Array(b));
+  ok(!re.info.truncated && re.info.commands === info.commands, 'the kept stream parses cleanly to its end');
+}
 // --- multiplayer: commas and Unicode in names, shared and distinct addresses ---
 {
   const raw = synthReplay({ options: MP_OPTIONS, localIndex: 1 });
