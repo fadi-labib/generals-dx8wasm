@@ -333,7 +333,7 @@ reach the page but not SDL" verdict was a false alarm caused by comparing instan
 (from 5-14 per soak run to 4) but did not remove them, so that verdict alone is not evidence
 of a lost click on any version. Still open; needs a capture from a real machine.
 
-**Opt-in gameplay dataset (scheduled 2026-12-13; nothing is built or collected yet).**
+**Opt-in gameplay dataset (scheduled 2026-12-13; R1 built, nothing collected from players yet).**
 Scope, replay-first: at match end, a consenting player's replay (player names replaced by P1..P8,
 plus the build stamp) is compressed and sent through a small relay to object storage, then archived
 by the maintainer. Replays plus the deterministic simulation are the training data; the raw
@@ -341,7 +341,9 @@ per-frame performance stream is not uploaded. The same opt-in also sends a short
 input watchdog fires (verdict, click-hop counters, focus and viewport), which is what this item
 needs. Default off, a toggle in the About panel, a random session ID only, no IPs kept, and
 `PRIVACY.md` changes in the same release that ships it. First step needs no players: headless
-AI-vs-AI replays and a replay-to-state extractor. To close §0p the watchdog also needs a counter
+AI-vs-AI replays and a replay-to-state extractor. **R1 exists:** `-aivsai` skirmish generator,
+`-statedump` full-information extractor, and the CI_HEAVY gate `web-runtime/dataset-r1-test.mjs`
+(docs/DATASET.md); nothing leaves the machine. To close §0p the watchdog also needs a counter
 naming which GUI window or handler consumed a click, since a click swallowed inside the engine
 passes every current hop.
 Earlier sketch: The page already produces OTel-shaped telemetry (~120
