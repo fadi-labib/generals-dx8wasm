@@ -104,7 +104,8 @@ const assetPrefetchScript = `<script>
     .then(function(){ return inject('cursors.js'); })
     .then(function(){ return inject('assets.js'); })
     .then(function(){ return inject('GeneralsXZH.js'); })
-    .catch(function(e){ console.error('engine load failed: ' + e.message); });
+    .catch(function(e){ console.error('engine load failed: ' + e.message);
+      try { window.gxProblem && window.gxProblem.engineAbort('engine load failed: ' + e.message); } catch (x) {} });
 })();
 </script>`;
 
@@ -283,6 +284,11 @@ export function gameHtml(opts = {}) {
   const manageRow = byoAssets
     ? `<div class=gxrow><button id=gxmanage title="Change, check or delete the game files stored in this browser">Manage game data…</button></div>\n  `
     : '';
+  // web/problem-report.js loads in the head, before every other script, so its error and
+  // unhandled-rejection hooks see failures from all of them; the watchdog, the context-loss hook
+  // and Module.printErr/onAbort below feed it. It reads the build stamp from window.__gxBuild.
+  const problemTag = '<script>window.__gxBuild=' + JSON.stringify(build || null).replace(/</g, '\\u003c') +
+    ';</script>\n<script src="problem-report.js"></script>\n';
   const aboutPanel = `<button id=gxaboutbtn title="About this build">i</button>
 <div id=gxabout hidden>
   <div class=gxrow><b>GeneralsX built for Web</b> — by Fadi Labib, <a href="https://fadilabib.com" target=_blank rel=noopener>fadilabib.com</a></div>
@@ -293,7 +299,8 @@ export function gameHtml(opts = {}) {
     <a href="https://github.com/fadi-labib/dx8wasm" target=_blank rel=noopener>dx8wasm</a> (DirectX 8 on WebGL2).</div>
   <div class=gxrow><a href="https://github.com/fadi-labib/generals-dx8wasm/blob/main/docs/PRIVACY.md" target=_blank rel=noopener>Privacy</a>
     (what this page stores and which servers multiplayer contacts) ·
-    <a href="https://github.com/fadi-labib/generals-dx8wasm/issues/new/choose" target=_blank rel=noopener>Report a bug</a></div>
+    <a href="https://github.com/fadi-labib/generals-dx8wasm/issues/new/choose" target=_blank rel=noopener>Report a bug</a> ·
+    <button id=gxreportbtn title="Show a diagnostic report of this session that you can review and file as a GitHub issue">Report a problem…</button></div>
   <div class=gxrow>EA has not endorsed and does not support this product. Not affiliated with or endorsed by Electronic Arts. "Command &amp; Conquer" is an EA trademark. No game assets are distributed: you bring your own copy of the game.</div>
   ${stamp}
   ${manageRow}<div class=gxrow><button id=gxaboutclose>Close</button></div>
@@ -336,7 +343,7 @@ canvas{display:block;width:100vw;height:100vh;background:#000;outline:none;
   font:13px/1.45 system-ui,sans-serif;padding:12px 14px;border-radius:8px;border:1px solid #fff3;box-shadow:0 10px 30px #0008}
 #gxabout a{color:#8fc1ff}#gxabout code{font:12px monospace;color:#cbd5e1}#gxabout .gxrow{margin:0 0 8px}#gxabout .gxrow:last-child{margin:0}
 #gxabout button{font:12px system-ui;cursor:pointer}</style>
-<canvas id=canvas tabindex=0></canvas>
+${problemTag}<canvas id=canvas tabindex=0></canvas>
 <!-- Multiplayer room rendezvous overlay: establishes the WebRTC mesh + window.gxNet
      BEFORE you enter the game's in-game LAN lobby, which then runs unchanged over it
      (WebUDP.cpp answers Bind/Write/Read from gxNet). Host generates a key if blank.
@@ -447,6 +454,7 @@ window.gxContextLost = function(){
   d.querySelector('#gxlostr').onclick = function(){ location.reload(); };
   // Flush player data first: a lost context often precedes the tab being discarded outright.
   try { if (typeof gxFlushUserData === 'function') gxFlushUserData(); } catch(e){}
+  try { window.gxProblem && window.gxProblem.contextLost('the engine reported a lost WebGL context'); } catch(e){}
 };
 // Browser input capture for the game canvas. (1) Suppress the context menu so a
 // RIGHT-click reaches SDL as SDL_BUTTON_RIGHT -> GWM_RIGHT_DOWN: this is the engine's
@@ -512,7 +520,9 @@ window.gxContextLost = function(){
     return out;
   }
   function resumeAudio(){ audioContexts().forEach(function(a){ try { if (a && a.state === 'suspended') a.resume().catch(function(){}); } catch(e){} }); }
-  function editing(){ var a = document.activeElement; return a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); }
+  // Also the problem-report dialog (data-gx-keep-focus): while the player reads or copies a report,
+  // a keystroke must not yank focus back to the canvas.
+  function editing(){ var a = document.activeElement; return a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || !!(a.closest && a.closest('[data-gx-keep-focus]'))); }
   function heal(reason){
     resumeAudio();                              // always safe
     if (editing()) return;                      // never steal focus from a text field (MP room key, rename)
@@ -553,6 +563,7 @@ window.gxContextLost = function(){
     var now = Date.now(); if (lastVerdict[kind] && now - lastVerdict[kind] < 8000) return;
     lastVerdict[kind] = now;
     try { console.warn('[gxinput] ' + kind + ' -> ' + JSON.stringify(detail)); } catch (e) {}
+    try { window.gxProblem && window.gxProblem.verdict(kind, detail); } catch (e) {}   // problem report ring + toast rule
   }
   var prev = { page: 0, sdl: 0, wm: 0, used: 0 };
   var prevWin = { page: 0, sdl: 0, wm: 0, used: 0 };
@@ -609,6 +620,7 @@ window.gxContextLost = function(){
         backing: [cv.width, cv.height], css: [Math.round(r.width), Math.round(r.height), Math.round(r.left), Math.round(r.top)],
         viewport: [window.innerWidth, window.innerHeight], secSincePointer: ((Date.now() - lastPointer) / 1000) | 0 };
       try { console.warn('[gxinput] mouse idle while sim runs -> ' + JSON.stringify(st)); } catch(e){}
+      try { window.gxProblem && window.gxProblem.verdict('mouse idle while sim runs', st); } catch(e){}   // recorded, never toasts
     }
   }, 1000);
 })();
@@ -617,7 +629,10 @@ window.gxContextLost = function(){
 // F12 opens. Keep only real errors/warnings on the console; drop the routine spam.
 var Module={canvas:document.getElementById('canvas'), arguments:${mapArg},
   print:function(t){},
-  printErr:function(t){ if(/error|fatal|fail|warn|exception|abort/i.test(t)${tagTest}) console.error(t); }};
+  printErr:function(t){ if(/error|fatal|fail|warn|exception|abort/i.test(t)${tagTest}) { console.error(t);
+    try { window.gxProblem && window.gxProblem.engineLine(t); } catch(e){} } },
+  // Emscripten calls this when the module aborts; the problem report records it and offers a report.
+  onAbort:function(w){ try { window.gxProblem && window.gxProblem.engineAbort('Module aborted: ' + w); } catch(e){} }};
 </script>
 <!-- MP transport bridge: define window.gxNet on the main thread before the engine,
      so WebUDP.cpp's MAIN_THREAD_EM_ASM(gxNet.bind/send/recv) resolve during LAN play. -->
@@ -636,6 +651,10 @@ ${controlTag}${brokerTag}${iceTag}<script src="${mpPrefix}lobby.js"></script>
     var ab = document.getElementById('gxabout'), btn = document.getElementById('gxaboutbtn');
     btn.onclick = function(e){ e.stopPropagation(); ab.hidden = !ab.hidden; };
     document.getElementById('gxaboutclose').onclick = function(){ ab.hidden = true; };
+    document.getElementById('gxreportbtn').onclick = function(){
+      ab.hidden = true;
+      if (window.gxProblem) window.gxProblem.openDialog(); else console.error('[gx] problem-report.js not loaded');
+    };
     ab.addEventListener('pointerdown', function(e){ e.stopPropagation(); });
     document.addEventListener('pointerdown', function(e){ if (!ab.hidden && !ab.contains(e.target) && e.target !== btn) ab.hidden = true; }, true);
     window.addEventListener('keydown', function(e){ if (e.key === 'Escape' && !ab.hidden) ab.hidden = true; }, true);

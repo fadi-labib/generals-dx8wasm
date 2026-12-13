@@ -150,6 +150,10 @@ copyFileSync(join(repo, 'web', 'gl-backend.js'), join(out, 'gl-backend.js'));
 // keyboard-lock affordance. A 404 here is silent: the game still runs, but Ctrl+1 switches
 // tabs mid-match instead of assigning a control group.
 copyFileSync(join(repo, 'web', 'game-keys.js'), join(out, 'game-keys.js'));
+// Problem report (window.gxProblem): error/abort/watchdog rings, the "Report a problem" dialog and
+// the something-went-wrong toast. Loaded first in the page head; a 404 here is silent too -- the
+// game runs, but the About button does nothing and no failure is ever offered for reporting.
+copyFileSync(join(repo, 'web', 'problem-report.js'), join(out, 'problem-report.js'));
 // The game's own icon as the browser-tab favicon, from the GPL-3.0 engine tree. EA open-sourced
 // Generals and Zero Hour under GPL v3 and this project is GPL-3.0-or-later, so this art ships with us --
 // unlike anything from the player's retail install, which is read-only source data and is never

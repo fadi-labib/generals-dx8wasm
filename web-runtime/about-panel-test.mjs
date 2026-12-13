@@ -44,4 +44,15 @@ assert.match(byo, /r\.action === 'installed' \|\| r\.action === 'deleted'\)\) lo
   'BYO: reloads only after the stored files changed');
 assert.doesNotMatch(html.slice(html.indexOf('<div id=gxabout'), html.indexOf('<div id=mpbar')), /id=gxmanage/,
   'bundled build: no Manage row (there is no stored game data to manage)');
-console.log('ok — about panel + title + build stamp + BYO Manage entry');
+// "Report a problem" (web/problem-report.js; behaviour in problem-report-test.mjs): a button in the
+// About panel next to the plain "Report a bug" link, the script loaded in the head before any other
+// script so its error hooks see everything, and the build stamp handed to it as window.__gxBuild.
+const about = html.slice(html.indexOf('<div id=gxabout'), html.indexOf('<div id=mpbar'));
+assert.match(about, /<button id=gxreportbtn\b[^>]*>Report a problem/, 'About: Report a problem button');
+assert.match(about, /issues\/new\/choose[^>]*>Report a bug</, 'About: the Report a bug link stays');
+assert.match(html, /window\.gxProblem\.openDialog\(\)/, 'the button opens the report dialog');
+assert.ok(html.indexOf('<script src="problem-report.js">') > 0 && html.indexOf('<script src="problem-report.js">') < html.indexOf('<script>\n// Browser autoplay'),
+  'problem-report.js loads before the page\'s other scripts');
+assert.match(html, /window\.__gxBuild=\{"game":"abc1234","engine":"def5678","sdk":"0123abc","date":"2026-09-03"\};/, 'build stamp for the report');
+assert.match(dev, /window\.__gxBuild=null;/, 'no stamp on the dev server: null, not undefined');
+console.log('ok — about panel + title + build stamp + BYO Manage entry + Report a problem');
