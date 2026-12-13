@@ -34,7 +34,7 @@ Content is verbatim; relative links resolve because both files live in `docs/`.
     `/gxuser/Options.ini` through `Module.FS` and reloading — the setting *is* the whole input to
     the boot path, so the un-clickable menu was never actually needed to test it.
   - **Follow-up audit (2026-07-29): every other lying stub in dx8wasm was hunted down and fixed**
-    upstream (dx8wasm `aeddc36..`, internal plan, not published).
+    upstream (dx8wasm `aeddc36..`).
     The rule now documented in `dx8wasm/docs/SDK_REFERENCE.md` ("Stubs fail loudly"): a `Get*` for
     tracked state answers from it; anything unimplemented returns `D3DERR_INVALIDCALL`; capability
     queries derive from the same predicate the implementation enforces. What that turned up:

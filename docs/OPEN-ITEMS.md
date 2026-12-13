@@ -4,7 +4,7 @@ Living inventory of everything **not done, not tested, or parked** as of 2026-07
 after the persistence + MP-hardening session, then after the telemetry-and-verification
 program — see [`RESULTS-2026-07-31-telemetry-verification-program.md`](RESULTS-2026-07-31-telemetry-verification-program.md),
 which carries the evidence and the next experiment for each item added below), then after
-**Tiers A and B** of the close-the-backlog plan (internal, not published) —
+**Tiers A and B** of the close-the-backlog plan —
 see [`RESULTS-2026-08-01-close-the-backlog.md`](RESULTS-2026-08-01-close-the-backlog.md) for that
 session's narrative — which closed §4d entirely, the §4c heavy-path gap, and both §1d input
 defects. Then **Tiers C and D1** on 2026-08-04 ([`SESSION-RECORD-2026-08.md`](SESSION-RECORD-2026-08.md)):
@@ -45,7 +45,7 @@ six hours the one time nobody did, so close items in the same commit that fixes 
 ## 0e. Verification gaps found by auditing this session ⚠️ (2026-08-07)
 
 > **Ordered plan for picking this up:**
-> the internal session notes (not published). This file stays the authority on
+> earlier session notes. This file stays the authority on
 > *what* is open; that one says *in what order* and why.
 
 - [x] ~~`pack-assets.sh` was missing `Data/WaterPlane`~~ — **fixed 2026-08-07**. Audited by indexing
@@ -318,12 +318,14 @@ These lines exist only in that tab today; field telemetry (below) would keep the
 reproduce it: no lost press in any run on either engine. It did show that the watchdog's "clicks
 reach the page but not SDL" verdict was a false alarm caused by comparing instant page counts with
 1 Hz engine counters. The watchdog now judges one window late, which reduced the false alarms
-(4 in a 5-round run, from 5 to 14) but did not remove them, so that verdict alone is not evidence
+(from 5-14 per soak run to 4) but did not remove them, so that verdict alone is not evidence
 of a lost click on any version. Still open; needs a capture from a real machine.
 
-**Field telemetry (planned, deferred: internal plan, not published).**
-The owner wants the raw stream and replays kept long term for model training. That plan replaces the
-summary-only sketch below with gzipped raw batches → relay → Cloudflare R2 → a monthly local archive.
+**Field telemetry (planned, deferred; nothing is built or collected).**
+A design exists on paper for an opt-in gameplay dataset for research, including training
+game-playing models: gzipped raw batches → relay → object storage → a periodic archive. It would
+be opt-in, disclosed in the About panel, and `PRIVACY.md` will change before any of it is switched
+on. It replaces the summary-only sketch below.
 Earlier sketch: The page already produces OTel-shaped telemetry (~120
 records/s: frame spans, the click-hop counters, `gui.*` gauges) but keeps it in-tab
 (`window.gxTelemetryBuffer`, console). Shipping a *summary* — watchdog verdicts, errors, gauges
@@ -448,13 +450,13 @@ validated against their schemas; telemetry times are integers. Reference:
   rates.
 
 **Live match 2026-09-24 confirmed the observe placeholders cost matches** (base dismantled while
-`under_attack` said `false`; report in the internal results log, not published). The fix set —
+`under_attack` said `false`; report in an earlier results log). The fix set —
 real combat state, losses, threats, match result, production, semantic regions, `build_now` /
 `train_now`, honest `effect` on every reply, game-time `wait`, `-slowmofps`, and the MCP server
 exiting with its client (the orphan that held port 8100) — was implemented in
-the internal plan (not published)
+an earlier plan
 and verified 2026-09-25 by the scripted E2E under both `-control` and `-bridge` plus the wire
-suite (internal results log, not published, "v2 verification"). Closed by that plan:
+suite (an earlier results log, "v2 verification"). Closed by that plan:
 
 - ~~The MCP server never exits when its client disconnects, orphaning port 8100.~~ **Closed**:
   the server now exits on stdin close, `SIGTERM` or `SIGINT`.
@@ -481,7 +483,7 @@ suite (internal results log, not published, "v2 verification"). Closed by that p
 - `-slowmofps N` (`1..30`, `30` = real time) makes the slow-mo rate configurable, new this plan.
 
 **Follow-up fix wave, verified 2026-09-25 (repo `e82c3cf`, engine `684a873a3`,
-the internal results log (not published) "v2 verification"). Closed:**
+an earlier results log "v2 verification"). Closed:**
 
 - ~~`wait` does not notice a match reset or a loss of readiness mid-wait.~~ **Closed**: `wait`
   detects a `match_id` change or the game no longer being ready and returns
@@ -508,7 +510,7 @@ Multi-agent / orchestrator is the plan after it, pending the one-army-vs-many-ar
 Still open from this feature (unchanged by this plan): single-tab channel with no reconnect/auth,
 the `match` telemetry span never ending, `-bridge` designating China for the session, the
 Easy-vs-Medium default, no in-browser chat UI, no human-playable bridge seat (a spectator overlay
-is planned; internal plan, not published), `attack` committing every
+is planned), `attack` committing every
 idle team (its ignored `commit` argument was removed from the schema), and `scout` picking the
 first mobile unit.
 `under_attack`/`last_attacked_seconds_ago` use the player's last-attacked frame
@@ -521,7 +523,7 @@ center and cached; other starts are `start_N`; `map.alias_owners` is the oracle
 (`regions.wire.test.mjs`, `regions-4start.wire.test.mjs`). Also still open: `match` going
 `won`/`lost` (rather than `ongoing`) is proven only by a live, played-to-completion match — no
 automated test has observed either terminal state. **Update (2026-09-28, three headless
-model-driven matches, the internal results log (not published) "Model-driven matches, headless
+model-driven matches, an earlier results log "Model-driven matches, headless
 (2026-09-28)"):** ~~`won`/`lost` proven live~~ **Closed** — run 2 proved `lost` makes the model
 stop on its own; run 4 (repo `bd978b5`, engine `c859036d0`, `--disallowedTools Bash`, no Bash
 calls, no reply timeouts) proved the same for `won`: `match` flipped to `won`, the model's own
@@ -535,7 +537,7 @@ cause unknown**: the win path is now ruled out (run 4 kept answering past a win)
 heap was measured at ~2.1 GB at the time, which is the remaining suspect but unconfirmed — nothing
 on record ties the stop to memory pressure, only that no other cause has been found. Evidence
 (screenshots, numbers, the models' own summaries):
-the internal run evidence (not published). Also open from run 2, confirmed again by run
+earlier run evidence. Also open from run 2, confirmed again by run
 4's report: **an unexplained windfall/vanishing** of 24 `ChinaArtilleryCannon` with no order and
 nothing in `changes` saying why, and **`attack`'s recall semantics** — whether `attack my_base`
 redirects units still moving toward an earlier `attack` target. New from run 4's final summary,
@@ -689,63 +691,49 @@ the base and ZH archives as on desktop.
 Still worth knowing: upstream removed the `references/fbraz3-dxvk` submodule, which the bring-up
 `m2_interop` proof defaulted to.
 
-## CMP. A parallel browser port exists upstream: `feat/wasm-browser-prototype` ⚠️ (compared 2026-09-24)
+## CMP. Upstream's browser port: how the two differ ⚠️ (branch compared 2026-09-24; upstream `main` and play.generalsx.org checked 2026-12-13)
 
-fbraz3/GeneralsX carries a branch by "Amir" (27 commits, all 2026-08-29/30, 231 files, +31k lines,
-`Co-authored-by: Copilot`) that integrates **meerzulee's GeneralsXWeb** prototype into the GeneralsX
-tree. It is not on their `main`. Its renderer (`d8web`) is not in the branch either: it is pulled
-from `meerzulee/dvijoke` at a pinned commit. Read-only profile taken from the branch, no checkout.
+Upstream fbraz3/GeneralsX now carries its own browser port. On 2026-09-24 it was a prototype branch,
+`feat/wasm-browser-prototype`, profiled read-only from the branch with no checkout. As of
+2026-12-13 upstream's README describes the browser build as live at https://play.generalsx.org/
+(WebAssembly and WebGPU, single-player, your own game data, "multiplayer is currently desktop-only").
+The table below was written from the 2026-09-24 branch profile plus that README; I have not
+re-profiled upstream `main` since, so treat the right-hand column as a dated snapshot, not as current
+fact. Corrections are welcome.
 
-**Same design, arrived at independently** — which is evidence the design is right: keep
-`dx8wrapper.cpp` and swap a static `Direct3DCreate8`; leave lockstep alone and replace only the
-`UDP` class with WebRTC DataChannels between synthetic per-slot IPs; SDL3; Zero Hour; bring-your-own
-retail data verified in the browser, stored in OPFS.
+**Design overlap.** Both keep `dx8wrapper.cpp` and swap in a static `Direct3DCreate8`, leave lockstep
+alone, target Zero Hour with SDL3, and use bring-your-own retail data held in OPFS.
 
-**Where it is ahead of us** (each is a candidate item for us, in this order of value):
-1. **Asset integrity** — SHA-256 per file (incremental, resumable `Range`/`If-Range`, atomic
-   promotion, GC). Ours compares byte sizes only (`web/byo-manifest.js` says so itself). *Weakest
-   thing in our BYO flow; adopt.*
-2. **Compatibility gating** — rooms carry `{engine, protocol, determinism}` derived from the build
-   and bound to the SHA-256 of the exact JS/wasm; mismatched clients are refused before a slot.
-   We let a stale tab join and desync. *Adopt.*
-3. **Signaling + TURN we own** — Cloudflare Worker + Durable Objects, TURN behind HMAC room-scoped
-   admission tokens with per-IP/deployment quotas, release IDs, dry-run deploy, rollback, smoke.
-   Ours defaults to three free public MQTT brokers; TURN is open (§FUTURE). Two symmetric NATs
-   connect there and may not here. *Own the relay first, then TURN.*
-4. **Deterministic-math build check** — CI verifies `SAGE_USE_DETERMINISTIC_MATH=ON` and
-   `-ffp-contract=off`. Our wasm build turns determinism off (M3.2). Only matters if browser↔native
-   play becomes a goal.
-5. **Native↔browser interop** — optional libdatachannel backend lets a desktop client join a
-   browser room.
-6. **Upstreamable shape** — a CMake preset + `cmake/wasm-deps.cmake` + workflows inside GeneralsX.
-   If upstream ever ships an official browser build, that shape merges and ours (integration repo
-   around a submodule) does not. Positioning question, not technical.
-7. Single-threaded, so no COOP/COEP and no COI service worker. ~533 vitest tests on the web side.
+**Differences (snapshot, dated above).**
 
-**Where we are ahead:**
-- **Renderer**: dx8wasm is ours, independently written, in its own repo with pixel smokes. Theirs is an
-  external single-author dependency whose caps report no vertex/pixel shaders, 2 texture stages,
-  4096 px cap, no stencil (shadows default OFF), `SetRenderTarget` "pretend success"; terrain is
-  forced multipass and tiled at 128 px to fit. We render the in-game scene proven identical.
-- **Threads**: `PROXY_TO_PTHREAD`; the page stays live during loads. Theirs blocks the main thread
-  on map load (no ASYNCIFY/JSPI) and drains the texture loader synchronously.
-- **Memory**: theirs copies OPFS→MEMFS before `main()` (~1.9 GB in the heap, under the 4 GiB
-  ceiling); their docs say escaping it needs "a worker-hosted synchronous OPFS backend". We built
-  that (on-demand OPFS reads, default; −1133 MiB measured).
-- **Build**: their link is pinned to `-O1` (binaryen `-O3` crashes with wasm exceptions). We ship
-  a Release tree.
-- **Game surface**: campaign, save/load, replays, settings persistence, 147 maps, skirmish-only
-  variant, touch controls, LLM General. Theirs: skirmish/LAN; Bink not handled at all.
-- **Audio**: OpenAL + FFmpeg (music, SFX, voices). Theirs: threadless MiniAudio, per-file
-  in-memory decode.
-- **In-match verification**: 3- and 4-player lockstep asserted headless, real-GPU capture gates,
-  `HARNESS-TRAPS.md`. Theirs: a build-flag check, a transport probe, one manual 30-minute
-  observation; no automated in-match CRC comparison; their docs say real-match validation is pending.
-- **Onboarding**: the 8-step wizard with repair. Theirs: an operator-run manifest script.
-- Their docs contradict each other on whether anything is deployed.
+| Area | This project | Upstream's browser port |
+|---|---|---|
+| Renderer | WebGL2, through the dx8wasm Direct3D 8 translation layer (own repo, pixel smokes) | WebGPU (README, 2026-12-13); on the 2026-09-24 branch the renderer was an external dependency pinned at one commit |
+| Multiplayer | WebRTC DataChannels in the browser, 2 to 4 players asserted headless; public MQTT signaling brokers and a shared public TURN relay by default | README (2026-12-13): desktop-only multiplayer. On the 2026-09-24 branch: WebRTC DataChannels over a Cloudflare Worker and Durable Objects signaling service, TURN behind room-scoped tokens |
+| Threads | `PROXY_TO_PTHREAD`; the page stays live during loads | Single-threaded on the 2026-09-24 branch |
+| Game data import | 8-step import wizard with repair; archives read on demand from OPFS (default) | Operator-run manifest script on the 2026-09-24 branch; README: your own data files |
+| Asset integrity | Byte-size comparison (`web/byo-manifest.js`) | SHA-256 per file on the 2026-09-24 branch |
+| Room compatibility | Not checked: a stale tab can join and desync | Rooms carried `{engine, protocol, determinism}` bound to the build hash on the 2026-09-24 branch |
+| Game surface | Skirmish, campaign, save/load, replays, settings persistence, 147 maps, skirmish-only variant, touch controls, LLM General | Skirmish and LAN on the 2026-09-24 branch; single-player per the README |
+| Audio | OpenAL + FFmpeg (music, SFX, voices) | MiniAudio on the 2026-09-24 branch |
+| Build shape | Integration repo around an engine submodule | CMake preset and workflows inside GeneralsX (2026-09-24 branch) |
+| Verification | Headless in-match lockstep checks and real-GPU capture gates, see `HARNESS-TRAPS.md` | Not assessed beyond the 2026-09-24 branch docs |
 
-**Pick-up:** items 1–3 above as separate tasks (none needs their code; all are ours to build in
-our stack). Re-check the branch's status against upstream `main` when §UP is done.
+**Candidates for this project** (ordered by value; none needs upstream's code):
+1. **Asset integrity.** SHA-256 per file, incremental and resumable, atomic promotion. Ours compares
+   byte sizes only (`web/byo-manifest.js` says so itself). The weakest part of our import flow.
+2. **Compatibility gating.** Rooms carry `{engine, protocol, determinism}` bound to the hash of the
+   exact JS and wasm, and mismatched clients are refused before a slot.
+3. **Signaling and TURN we own.** Own the relay first, then TURN. Our defaults are free public
+   services (see `docs/MULTIPLAYER.md`, `docs/SECURITY-MP.md`).
+4. **Deterministic-math build check** (`SAGE_USE_DETERMINISTIC_MATH=ON`, `-ffp-contract=off`). Our
+   wasm build turns determinism off (M3.2). Only matters if browser-to-native play becomes a goal.
+5. **Native-to-browser interop** through an optional libdatachannel backend.
+6. **Upstreamable shape.** Now that upstream ships its own browser build, how our fixes flow back is
+   a positioning question rather than a technical one.
+
+**Pick-up:** items 1-3 above as separate tasks, built in our stack. Re-check against upstream `main`
+before starting, since this snapshot is dated.
 
 ---
 
@@ -946,7 +934,7 @@ hiding a proxy behind the FS layer — the main thread is forbidden to block, so
 unavailable exactly where the handler runs. On-demand reads are still open, but one layer up: at the
 **engine's file layer**, where the caller is the engine thread and blocking is legal. That is the
 approved design — see
-the internal design spec (not published).
+an earlier design spec.
 
 The capability evidence, with the engine's own threading model (`-pthread -sPROXY_TO_PTHREAD`,
 nothing else in the picture):
@@ -1072,7 +1060,7 @@ The intro never plays in a live tab even with the movies correctly packed — se
 [`VIDEO.md`](VIDEO.md) for the measurement and the two unexamined candidate causes. The decode
 path passes its headless test, so this is a "works in isolation, absent in the product" gap rather
 than a broken decoder. Consequence for distribution: the BYO onboarding wizard does **not** offer
-cinematics (internal design spec, not published, D6).
+cinematics (decision D6 of the earlier design spec).
 
 #### Turning the movies back on once it plays — the exact recipe (written 2026-08-07)
 
@@ -1244,7 +1232,7 @@ expires the moment the videos play.
   from the player's own copy — no "Everything" preset; cinematics were cut, see below), a review
   step, the import, and a boot-time verifier (`.gx-manifest.json`, byte-size check) that repairs
   rather than re-imports on drift. Installs made before the wizard shipped are adopted, not
-  re-imported. Design: the internal design spec (not published).
+  re-imported. Design: an earlier design spec.
   Gated in CI (fast path: `byo-groups-test.mjs`, `byo-manifest-test.mjs`, `byo-probe-test.mjs`,
   `byo-scan-test.mjs`, `byo-ingest-test.mjs`, `byo-handle-test.mjs`, `byo-wizard-nav-test.mjs`,
   `byo-wizard-steps-test.mjs`, `byo-repair-test.mjs`, `byo-manage-test.mjs`,
@@ -1567,7 +1555,6 @@ import actually needs. Two touchpoints: the probe (`byo-assets.js:311`) and the 
 - `TELEMETRY.md` — getting numbers out of a wasm build; the clock trap behind the dead spine
 - `D3D8-MEASURED-GAP.md` — the measured D3D8 gap, split implement vs no-op
 - `INPUT-WALL-wasm.md` — what CDP can and cannot drive; both §1d items in full
-- an internal session summary (not published): overview of both sessions
 - `CURSORS-AND-FONTS-wasm.md §3` — the full stub audit (audio false-alarm lesson)
 - `DISTRIBUTION.md` — hosting, BYO, broker
 - `ARCHIVE-PRECEDENCE-wasm.md` — the map-cache keystone

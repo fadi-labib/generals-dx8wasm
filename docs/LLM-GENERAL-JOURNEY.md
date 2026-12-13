@@ -9,12 +9,10 @@ to open.
 |---|---|
 | How it works, the wire contract, the nine tools, testing, security | [`LLM-GENERAL.md`](LLM-GENERAL.md) |
 | To play a match with a model, step by step | [`PLAY-WITH-AN-LLM.md`](PLAY-WITH-AN-LLM.md) |
-| Phase-by-phase results, verification tables, the headless matches | the internal results log (not published) |
 | The three review passes of the v1 merge | [`REVIEW-2026-09-24-llm-general.md`](REVIEW-2026-09-24-llm-general.md) |
 | What is still open | [`OPEN-ITEMS.md` §LG](OPEN-ITEMS.md) |
 | What it taught, what the record supports, housekeeping found | [`LESSONS-2026-09-29.md`](LESSONS-2026-09-29.md) |
 | The MCP server's own README (for the model) | [`../tools/mcp-general/AGENT.md`](../tools/mcp-general/AGENT.md) |
-| Evidence from the unattended matches | the internal run evidence (not published) |
 
 ## 1. What it is
 
@@ -34,22 +32,22 @@ model ─MCP/stdio─▶ mcp-server.mjs ─WS /control─▶ browser tab (contro
 
 | Date | Step | Repo / engine | Documents |
 |---|---|---|---|
-| 2026-07-21 | Design spec, tool reference, implementation plan (spike first, 8 phases) | `55856be` … `a92feb5` | spec (internal, not published), plan (internal, not published) |
+| 2026-07-21 | Design spec, tool reference, implementation plan (spike first, 8 phases) | `55856be` … `a92feb5` | spec, plan |
 | 2026-07-21 | Phase 0 spike: can the AI's build list and team priorities be mutated at runtime? Yes, proceed | `8586036` | RESULTS "Phase 0" |
 | 2026-07-21 → 23 | v1 built: bridge skeleton, `gxControl` browser singleton, Node control channel, wire tests per op, 6 MCP tools, autonomous mode + system prompt, OpenTelemetry file traces, scripted-agent E2E | `a6487e5` … `a0ee7f4` | RESULTS Phases 1–8 |
 | 2026-09-23 | Two review passes, then merge of v1 into `main`; bridge made opt-in | `ce77652`, `3f9d136`, merge `0c2c481` | [review](REVIEW-2026-09-24-llm-general.md) |
 | 2026-09-24 | Third review pass (flag isolation), reference docs, user manual | `b609256`, `e987b10` | LLM-GENERAL.md, PLAY-WITH-AN-LLM.md |
-| 2026-09-24 | **First live match** played by a Claude Code session; China lost. The report drove v2 | RESULTS "Live match 2026-09-24" | v2 plan (internal, not published) |
+| 2026-09-24 | **First live match** played by a Claude Code session; China lost. The report drove v2 | RESULTS "Live match 2026-09-24" | v2 plan |
 | 2026-09-24 → 25 | **v2**: real combat awareness, match result, `build_now`/`train_now`, game-time `wait`, `ready:false` before bind, configurable slow motion, port fix | `4627aa0` … `c355c92` | v2 plan |
-| 2026-09-25 | Four independent reviews of v2; follow-up plan; `wait` correctness (baseline, carry, cancellation, match reset), `build_plan`, `team_queue`, `match_id` | `429a50f` … `e15e5a6` | follow-up plan (internal, not published), RESULTS "v2 verification" |
-| 2026-09-26 → 28 | **Readable, slim tool results**: report first, changes since last look, factual alerts, `list_regions`, one-call loop | `d6393c9` … `314f852` | tool-results plan (internal, not published) |
+| 2026-09-25 | Four independent reviews of v2; follow-up plan; `wait` correctness (baseline, carry, cancellation, match reset), `build_plan`, `team_queue`, `match_id` | `429a50f` … `e15e5a6` | follow-up plan, RESULTS "v2 verification" |
+| 2026-09-26 → 28 | **Readable, slim tool results**: report first, changes since last look, factual alerts, `list_regions`, one-call loop | `d6393c9` … `314f852` | tool-results plan |
 | 2026-09-28 | Four unattended headless model-driven matches (one lost, one cut short, one report check, one **won**); fixes from the model's own feedback | `6a953e1` … `6e50b32` | RESULTS "Model-driven matches, headless" |
 | 2026-09-28 | Final review fixes: order-safe change baseline, losses from cumulative counters, alias owners, GLA rebuild handling, unit suite in CI | `ea3e90e` … `f1912b1` | RESULTS, OPEN-ITEMS §LG |
 | 2026-09-29 | **v2 merged**: engine PR first, then repo PR (§7) | merge `029c24b`; engine merge `54a4dd8d0` | this page |
 
-Plans written but not built (internal, not published): the spectator seat and overlay
+Plans written but not built: the spectator seat and overlay
 (watch a model play, panel and map overlay) and one army, an orchestrator and specialists.
-Both carry a note listing what changed since they were written; read it before executing either.
+
 
 ## 3. v1 — what shipped on 2026-09-23
 

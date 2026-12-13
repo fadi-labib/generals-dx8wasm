@@ -318,8 +318,7 @@ candidate, but `touch-controls.js` calls `stopImmediatePropagation()` on the tou
 precisely to suppress it, so it cannot be the answer. Some second input path is carrying those
 taps and nobody has characterised it — worth resolving before anything is built on it.
 
-Related: Task 8's test and report,
-the program's untracked task-8 report (not published).
+Related: Task 8's test (its report was never committed).
 
 ## Method note: worker-thread logging is invisible to the page console
 

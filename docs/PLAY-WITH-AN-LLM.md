@@ -57,9 +57,7 @@ A match typically lasts 20–40 minutes of real time.
 | **Watch the model play** | `-bridge` | AI vs AI. The model steers the China AI; a USA AI fights it. The match runs in slow motion (8 logic fps by default) so the model keeps up. |
 
 **`-bridge` has no spectator seat yet.** The tab shows the USA AI's raw view without a usable HUD.
-A spectator overlay is planned
-(internal plan, not published)
-but not built. If you want to see and understand the match, use `-control`.
+A spectator overlay is planned but not built. If you want to see and understand the match, use `-control`.
 
 **Speed.** Under `-control` the game runs in real time: 30 game seconds pass in 30 real seconds,
 whether or not the model is thinking. A model that takes 10–20 s per turn therefore reacts slowly to
@@ -361,13 +359,13 @@ of those runs the session also used Bash (`sleep`) to wait between retries, beca
 Claude Code settings allowed Bash. Add `--disallowedTools Bash` if an unattended session must not
 run shell commands — tested in run 4: with the flag set, the session made zero Bash calls over 48
 tool uses and no reply timeouts. Details and logs:
-the internal run evidence (not published).
+earlier run evidence.
 
 ## 10. The human-watched validation match
 
 Every review of this work asked for one full match played by a live model, with a human watching.
 The branch was merged on 2026-09-29 without it; it is still the outstanding check. Three unattended model-driven matches have been played (headless, 2026-09-28, see
-the internal results log, not published); they proved both `lost` and `won` flip and stop the model on
+an earlier results log); they proved both `lost` and `won` flip and stop the model on
 their own, but nobody compared the signals with the screen. This match is the check that the
 signals match what is on screen.
 
@@ -460,7 +458,7 @@ claude mcp add generals -s user -e PORT=8100 -e 'MAP=Maps\Alpine Assault.map' \
 
 ---
 
-*Automated verification (see the internal results log, not published) covers every tool and signal
+*Automated verification (see an earlier results log) covers every tool and signal
 under both modes with a scripted client. Three full matches played by a live model without a human
 watching are recorded there (2026-09-28: one lost, one cut short by the game stopping, one won); a
 match watched by a human has not been recorded yet. [Section 10](#10-the-human-watched-validation-match)

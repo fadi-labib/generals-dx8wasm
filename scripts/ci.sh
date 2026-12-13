@@ -35,7 +35,10 @@ echo "  clean"
 
 echo "== commit author guardrail =="
 # -20: a PR-sized push, not "check all history" -- deliberately a window, not a shortcut.
-if git log --format='%an <%ae>' -20 | grep -v '^Fadi Labib <github@fadilabib.com>$' | grep -q .; then
+# Dependabot's own commits are the one other author allowed: its PRs (dependency bumps under
+# tools/mcp-general and web-runtime) could never pass this gate otherwise, and 9 of them sat red the
+# day the repository went public.
+if git log --format='%an <%ae>' -20 | grep -v -e '^Fadi Labib <github@fadilabib.com>$' -e '^dependabot\[bot\] <[0-9]*+dependabot\[bot\]@users.noreply.github.com>$' | grep -q .; then
   echo "  FAIL: unexpected commit author in the last 20 commits"; exit 1
 fi
 if git log --format='%B' -20 | grep -qi 'co-authored-by'; then

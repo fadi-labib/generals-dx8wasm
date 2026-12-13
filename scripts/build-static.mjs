@@ -19,7 +19,7 @@ import { writeFileSync, mkdirSync, copyFileSync, existsSync, symlinkSync, rmSync
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execSync } from 'node:child_process';
-import { gameHtml, parseIceEnv } from '../web/game-html.mjs';
+import { gameHtml, parseIceEnv, socialMeta, SITE_URL } from '../web/game-html.mjs';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 // Build stamp for the page's About panel: the three repos the served wasm is built from, plus the
@@ -122,11 +122,21 @@ console.log(`  build stamp: game ${buildStamp.game}, engine ${buildStamp.engine}
 // thing a person types — it 404'd live on generals.fadilabib.com before this existed. A meta
 // refresh (not vercel.json or host config) keeps it host-agnostic, and the RELATIVE target
 // keeps it correct if dist/ is ever served under a path prefix.
+// It is also what link unfurlers fetch for the URL people share, and they run no JS and often ignore
+// the refresh, so it carries the same Open Graph / Twitter tags as the game page plus a canonical.
 writeFileSync(join(repo, 'dist', 'index.html'), `<!doctype html><meta charset=utf-8>
 <meta http-equiv="refresh" content="0; url=GeneralsMD/">
-<title>GeneralsX - Zero Hour in the browser</title>
-<p><a href="GeneralsMD/">GeneralsX</a></p>
+<title>GeneralsX for Web</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="canonical" href="${SITE_URL}">
+${socialMeta()}
+<p><a href="GeneralsMD/">GeneralsX for Web</a>: an unofficial browser port of the Zero Hour engine. Opening the game&hellip;</p>
 <script>location.replace('GeneralsMD/' + location.search + location.hash);</script>`);
+
+// Link-preview card (web/og-card.png: the project name over one in-game frame from this port).
+// Absolute URL in the tags:
+// https://generals.fadilabib.com/GeneralsMD/og-card.png.
+copyFileSync(join(repo, 'web', 'og-card.png'), join(out, 'og-card.png'));
 
 copyFileSync(join(repo, 'web', 'coi-serviceworker.js'), join(out, 'coi-serviceworker.js'));
 // Page-side telemetry sink (window.gxTelemetry). Must load before the engine module — see

@@ -1,6 +1,6 @@
 # Results: in-game HUD + slowdown (2026-07-16/17)
 
-Consolidated record of the two problems from the internal session notes (not published):
+Consolidated record of the two problems from earlier session notes:
 what was wrong, the root causes, the fixes, and how to reproduce/verify. Slowdown detail lives in
 [`SLOWDOWN-investigation.md`](SLOWDOWN-investigation.md); this is the summary + the HUD solution.
 

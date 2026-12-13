@@ -95,11 +95,12 @@
   }
 
   var welcome = {
-    id: 'welcome', title: 'Command & Conquer Generals: Zero Hour',
+    id: 'welcome', title: 'GeneralsX for Web',
     nextLabel: 'Get started',
     render: function (host) {
-      host.appendChild(h('p', P, 'This is the real game, running in your browser. It plays from ' +
-        'your own copy of Zero Hour. No game files are bundled with this page.'));
+      host.appendChild(h('p', P, 'An unofficial browser port of the open-source engine of Command & Conquer ' +
+        'Generals: Zero Hour. It plays from your own copy of the game. No game files are ' +
+        'bundled with this page.'));
       host.appendChild(callout('good', I_SHIELD,
         '<b>Your files never leave this PC.</b> They are copied into private browser storage on ' +
         'this machine, and nothing is uploaded. The only thing that comes down from the server ' +

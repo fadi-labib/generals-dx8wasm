@@ -389,7 +389,6 @@ placeholder row). They cost nothing next to the ~4-minute boot they save.
 | [`RESULTS-2026-08-06-hardcoded-paths.md`](RESULTS-2026-08-06-hardcoded-paths.md) | why the harness suite only ran on one machine; the install step; `HP-01`–`HP-08` |
 | [`RESULTS-2026-08-06-angle-backend.md`](RESULTS-2026-08-06-angle-backend.md) | 2.3× from Chrome's ANGLE backend; why an iGPU beat a 4080; `AB-01`–`AB-09`; every measurement from that session |
 | [`RESULTS-2026-08-07-frame-cost-and-platforms.md`](RESULTS-2026-08-07-frame-cost-and-platforms.md) | the 4× (31.5 → 7.7 ms), what is left, and what Windows/Android do and do not need |
-| internal session notes (not published) — the 2026-08-07 hand-off | **what to do next**, ordered, with the setup that invalidates measurements if skipped |
 | [`ASSET-COMPLETENESS.md`](ASSET-COMPLETENESS.md) | everything the game needs that is NOT in a `.big` — both asset paths have shipped missing part of it |
 | [`LESSONS-2026-08-06.md`](LESSONS-2026-08-06.md) | **index** of all 34 findings from 2026-08-06 — `HP`, `GT`, `BY`, `AB` — with the ledger of what shipped |
 | [`INPUT-WALL-wasm.md`](INPUT-WALL-wasm.md) | what CDP can and cannot drive; both input defects in full |

@@ -1,9 +1,9 @@
 # Results — on-demand OPFS archive reads (2026-08-05)
 
 Execution record for
-the internal plan (not published),
+an earlier plan,
 against the design in
-the internal design spec (not published).
+an earlier design spec.
 All six tasks done, both repos' CI green. Remaining work stays in
 [`OPEN-ITEMS.md`](OPEN-ITEMS.md) — this file is the narrative.
 
