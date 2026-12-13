@@ -10,6 +10,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { simIdentity } from './sim-identity.mjs';
 
 export const ENG = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -108,17 +109,41 @@ function repoStamp(dir) {
   return rev ? { rev, dirty: !!dirty } : null;
 }
 
-// Which build recorded a replay. A replay plays back only on the build that recorded it, so the
-// wasm hash is the real identity; the git revisions say how to rebuild it.
+// Which build recorded a replay. `sim_identity` is what decides whether another build may play it
+// back (sim-identity.mjs: the sources the wasm was built from, comments ignored, plus the game
+// data); the git revisions say how to rebuild it; the wasm hash is kept for the record.
 export function buildStamp() {
   const wasm = join(ENG, BUILD_DIR, 'GeneralsMD', 'GeneralsXZH.wasm');
+  const id = simIdentity(join(ENG, BUILD_DIR));
   return {
     game: repoStamp(ENG),
     engine: repoStamp(join(ENG, 'engine', 'GeneralsX')),
     dx8wasm: repoStamp(join(ENG, '..', 'dx8wasm')),
     build_dir: BUILD_DIR,
     wasm_sha256: createHash('sha256').update(readFileSync(wasm)).digest('hex'),
+    sim_identity: id.stale ? null : id.sha256,
+    sim_identity_parts: { code: id.code, data: id.data },
+    ...(id.stale ? { sim_identity_unavailable: id.stale } : {}),
   };
+}
+
+// May the current build play back a replay recorded by `recorded` (a sidecar's `build`)?
+// Returns null if yes, else the reason. Sidecars from before R7 carry no sim_identity and fall back
+// to the old exact-wasm rule.
+export function buildMismatch(recorded, now = buildStamp()) {
+  if (!recorded) return 'the sidecar has no build stamp';
+  if (recorded.sim_identity) {
+    if (!now.sim_identity) return `this build has no usable source identity (${now.sim_identity_unavailable}); rebuild with scripts/build-engine.sh`;
+    if (recorded.sim_identity === now.sim_identity) return null;
+    const parts = [];
+    if (recorded.sim_identity_parts?.code !== now.sim_identity_parts?.code) parts.push('engine/runtime code or toolchain');
+    if (JSON.stringify(recorded.sim_identity_parts?.data) !== JSON.stringify(now.sim_identity_parts?.data)) parts.push('game data bundle');
+    return `recorded by sim identity ${recorded.sim_identity.slice(0, 12)}…, this build is ${now.sim_identity.slice(0, 12)}… ` +
+      `(differs in: ${parts.join(', ') || 'unknown'}); rebuild at the sidecar's engine revision ${recorded.engine?.rev?.slice(0, 9) ?? '?'}`;
+  }
+  if (recorded.wasm_sha256 === now.wasm_sha256) return null;
+  return `recorded by wasm ${recorded.wasm_sha256?.slice(0, 12)}… (a pre-R7 sidecar without a source identity), this build is ` +
+    `${now.wasm_sha256.slice(0, 12)}…; rebuild at the sidecar's engine revision`;
 }
 
 export const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');

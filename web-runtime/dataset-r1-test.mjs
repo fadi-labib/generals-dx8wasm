@@ -16,7 +16,7 @@
 //
 // Usage (copy/paste):
 //   CAPGPU=1 node web-runtime/dataset-r1-test.mjs
-// Env: MAX_FRAMES (default 3600 = 2 game minutes), OUT (default build/dataset/gate, gitignored),
+// Env: MAX_FRAMES (default 7200 = 4 game minutes: long enough for hulks, upgrades and fog to change), OUT (default build/dataset/gate, gitignored),
 //      GEN_PORT / EXTRACT_PORT (8234 / 8235), GX_BUILD_DIR (default the Release tree).
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
@@ -24,7 +24,7 @@ import { join, isAbsolute } from 'node:path';
 import { generateOne } from './dataset/generate-replays.mjs';
 import { extractStates } from './dataset/replay-to-states.mjs';
 import { checkMatch, sabotageCases } from './dataset/check-dataset.mjs';
-import { ENG, requireGpu, parseReplay } from './dataset/lib.mjs';
+import { ENG, requireGpu, parseReplay, buildMismatch } from './dataset/lib.mjs';
 
 const NAME = 'dataset-r1-test.mjs';
 const EVERY = 30;
@@ -47,7 +47,7 @@ async function main() {
   const outArg = process.env.OUT || 'build/dataset/gate';
   const out = isAbsolute(outArg) ? outArg : join(ENG, outArg);
   mkdirSync(out, { recursive: true });
-  const maxFrames = Number(process.env.MAX_FRAMES || 3600);
+  const maxFrames = Number(process.env.MAX_FRAMES || 7200);
   const plan = { map: 'Maps\\Alpine Assault.map', factions: ['FactionAmerica', 'FactionGLA'], diffs: ['hard', 'hard'], seed: 4242 };
 
   // ---- generate --------------------------------------------------------------------------
@@ -71,6 +71,34 @@ async function main() {
   const r = checkMatch(real);
   console.error(`${NAME}: checks passed: ${JSON.stringify(r)}`);
 
+  // ---- the build-match rule: this build may play back what it just recorded ---------------
+  assert.ok(sidecar.build.sim_identity, `the sidecar carries no source identity (${sidecar.build.sim_identity_unavailable})`);
+  assert.equal(buildMismatch(sidecar.build), null, 'the build that recorded the match refuses to play it back');
+  const otherCode = { ...sidecar.build, sim_identity: 'f'.repeat(64), sim_identity_parts: { ...sidecar.build.sim_identity_parts, code: 'e'.repeat(64) } };
+  assert.match(buildMismatch(otherCode) || '', /engine\/runtime code/, 'a replay stamped with other code is not refused');
+  console.error(`${NAME}: build-match rule: own replay accepted (sim identity ${sidecar.build.sim_identity.slice(0, 12)}…), other code refused`);
+
+  // ---- the dropped-objects rule, non-vacuously: -keephulks must give back exactly what was dropped
+  const dropped = states.toString('utf8').split('\n').filter(Boolean).slice(1).map((l) => JSON.parse(l));
+  const droppedTotal = dropped.reduce((n, s) => n + s.dropped, 0);
+  assert.ok(droppedTotal > 0, `no object was dropped in ${dropped.length} records -- the match had no hulks to prove the rule on (raise MAX_FRAMES)`);
+  const keep = await extractStates(replay, { every: EVERY, port, flags: '-keephulks' });
+  assert.ok(keep.states, 'the -keephulks extraction produced no states');
+  const kept = keep.states.toString('utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  assert.equal(kept[0].keep_hulks, true, '-keephulks did not reach the dump (header.keep_hulks false)');
+  assert.equal(kept.length - 1, dropped.length, 'the -keephulks run has a different number of records');
+  let extraNonO = 0;
+  for (let i = 0; i < dropped.length; i++) {
+    const a = dropped[i]; const b = kept[i + 1];
+    assert.equal(b.dropped, 0, `record ${b.frame}: -keephulks still dropped ${b.dropped}`);
+    assert.equal(b.objects.length, a.objects.length + a.dropped,
+      `record ${a.frame}: ${a.objects.length} kept + ${a.dropped} dropped != ${b.objects.length} with -keephulks`);
+    const ids = new Set(a.objects.map((o) => o[0]));
+    extraNonO += b.objects.filter((o) => !ids.has(o[0]) && o[3] !== 'O').length;
+  }
+  assert.equal(extraNonO, 0, `${extraNonO} dropped objects were structures/units/aircraft -- the rule dropped gameplay objects`);
+  console.error(`${NAME}: dropped-objects rule: ${droppedTotal} object-records dropped by default, all of kind O, all restored by -keephulks`);
+
   // ---- in-process sabotage: every check family must be able to fail ------------------------
   for (const c of sabotageCases(real)) mustReject(c.label, () => checkMatch(c.input));
 
@@ -93,9 +121,10 @@ async function main() {
     }));
   }
 
-  console.log(`PASS: dataset R1 -- ${r.frames} frames, ${r.records} contiguous state records (every ${EVERY}), ` +
+  console.log(`PASS: dataset R1+R7 state -- ${r.frames} frames, ${r.records} contiguous state records (every ${EVERY}), ` +
     `${r.commands} commands matched the replay, ${r.crcCompared} CRC comparisons / 0 mismatches, ` +
-    `sides ${JSON.stringify(r.sides)}; sabotage rejected as expected`);
+    `sides ${JSON.stringify(r.sides)}, rich ${JSON.stringify(r.rich)}, ${droppedTotal} dropped object-records; ` +
+    `${sabotageCases(real).length} sabotage cases rejected as expected`);
   verdict = true;
 }
 

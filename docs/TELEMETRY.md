@@ -85,6 +85,80 @@ One JSON object per line, no envelope:
   vacuously — the fix is to require `replay.crc_compared > 0` alongside
   `replay.crc_mismatch` being absent.
 
+### Who consumed a left click (OPEN-ITEMS §0p)
+
+A left press passes these hops: page `pointerdown` on the canvas → SDL3 (`input.sdl_left_down`,
+`SDL3Mouse::addSDLEvent`) → the window manager (`input.wm_left_down`, and
+`input.wm_left_down_used` if a GUI window took it) → for a press the GUI let through, the message
+translators. The keys below say which hop ended it and who the consumer was. All are emitted from
+client code only (`#ifdef __EMSCRIPTEN__`); none reads or writes simulation state, and the replay
+determinism gate runs with them in.
+
+- `input.click` — a **log**, one per left press, written when `WindowXlat` has decided the press.
+  `d` is `n=<press #> o=<outcome> s=<0|1 shell active> r=<route> g=<0|1 gadget> w=<window>`:
+  - `o`: `gui` (a GUI window took it), `shell` (shell up, nothing took it), `disabled` (in-game
+    input disabled), `world` (passed through to the game world) or `locked` (the tactical view
+    had the mouse locked).
+  - `r`: how the window manager found the window — `captor` (mouse captor), `grab` (a grabbed
+    window), `hit` (topmost window under the cursor), `modal` (inside the modal stack) — or
+    `none`.
+  - `w`: the window's decorated name, e.g. `QuitMenu.wnd:ButtonReturn`. An unnamed window shows
+    its nearest named ancestor prefixed with `~`; long names keep their tail. `-` when no window.
+- `input.click.<outcome>` — a **counter** per outcome, the same split as `o` above.
+- `input.click_world` — a **log** for a press that reached the world, written by
+  `MessageStream::propagateMessages` when a translator destroys `MSG_MOUSE_LEFT_CLICK` (or the
+  double click). `d` is `n=<press #> h=<translator> c=<network commands it produced> m=<first
+  command or ->`; `h` is one of `window meta hotkey place guicommand selection lookat command
+  hintspy none other`. A terrain click with nothing selected shows `h=command`.
+- `input.sdl_ring_full_dropped`, `input.sdl_left_down_dropped` — **counters**: mouse events
+  (all, and left presses) dropped because SDL3Mouse's 256-event ring was full. Such a press is
+  never counted as `input.sdl_left_down`.
+- `input.sdl_buttons` — a **gauge**, once a second: SDL's own button mask
+  (`SDL_GetMouseState`, 1 = left). SDL ignores a button-down while it believes the button is
+  already held (a lost button-up), and that press never becomes an SDL event. A dead-input
+  snapshot with `input.sdl_buttons=1` and no press in flight names that cause.
+
+The page side (`web/game-html.mjs`) parses these into `window.gxInputWatch`:
+`clicks()` returns the last 8 presses as `{n, t, outcome, shell, route, gadget, window, handler,
+commands, firstCommand}` (the world fields only once `input.click_world` arrived), and `hops()`
+returns `{page, sdl, wm, used}` totals. The watchdog's "GUI swallowed every click" verdict now
+only counts presses taken by a plain window outside the shell, or by a captor, modal or grab — a
+gadget press (a button) or a shell press is the GUI working.
+
+Note: until 2026-12-13 the watchdog's counter regexes sat inside a template literal with single
+backslashes, so the served page searched for `(d+)` and never counted any hop (since 583beeb).
+Every "page but not SDL" comparison before then compared page presses with zero.
+
+### Dead-input snapshot
+
+When the dead-input rule fires (the same rule as the problem-report toast:
+"clicks reach the page but not SDL" three times within 60 s, "GUI swallowed" once if a
+captor/modal/grab took a press or there are no click records (older engine), three times in 60 s otherwise, the §0o dead state once; never "mouse idle"),
+`web/problem-report.js` waits 5 s for the telemetry after the verdict, builds one object and calls
+`window.gxDataset.snapshot(obj)` if the page has it (the opt-in dataset, `web/dataset.js`).
+Once per verdict kind, at most 3 per page load, at most 32 KB serialized (telemetry lines
+farthest from the verdict are dropped first). Fields:
+
+| Field | Content |
+|---|---|
+| `schema` | `gx-input-snapshot/1` |
+| `verdict`, `detail` | the watchdog verdict and its detail (hop deltas, gui.* gauges) |
+| `at_s` | seconds since page load |
+| `hops` | `gxInputWatch.hops()` |
+| `clicks` | `gxInputWatch.clicks()` |
+| `focus` | `hasFocus`, `visibility`, `active` (tag#id), `pointerLock`, `fullscreen` |
+| `viewport` | `inner`, `screen`, `dpr`, `canvas_backing`, `canvas_css` |
+| `gauges` | the latest engine gauges the problem report shows |
+| `build` | `__gxBuild` game/engine/sdk/date, or null |
+| `browser` | `family`, `major`, `os` |
+| `telemetry` | lines that arrived within ±5 s, only `input.*`, `gui.*`, `logic.paused`, `logic.frame`, `engine.active`, `tel.dropped`; each with `dt` (seconds from the verdict, by arrival) |
+
+Every string passes the problem report's `scrub()`: no player names, room keys, host codes,
+fingerprints, IPs, paths or typed text. `web/telemetry.js` records when each chunk arrived
+(`window.gxTelemetryArrivals`, `[performance.now(), firstLine, lineAfterLast]`, and
+`window.gxTelemetryPushed`) so the window can be cut by time. Gate:
+`web-runtime/click-consumer-test.mjs` (CI_HEAVY).
+
 Frame spans are the only keys guaranteed to appear in *every* capture that reaches the
 in-game state, because they are emitted unconditionally once per frame — unlike the
 D3D8-unhandled counters, which depend on which tokens a given scene actually exercises,

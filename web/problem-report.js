@@ -45,10 +45,14 @@
   var OFF_KEY = 'gx-problem-toast-off';
   var RING = { verdicts: 20, errors: 10, glloss: 5 };
   var PAGE_BUT_NOT_SDL = 'clicks reach the page but not SDL';
+  var GUI_SWALLOWED = 'the GUI swallowed every click';
   var REPEAT_N = 3, REPEAT_MS = 60000;
+  var SNAP_WINDOW_MS = 5000, SNAP_MAX = 3, SNAP_TEL_MAX = 200, SNAP_BYTES = 32000;   // the relay takes <= 64 KB
 
   var verdicts = [], errors = [], glloss = [];
   var pnsTimes = [];                  // when "page but not SDL" fired, for the repeat rule
+  var swallowTimes = [];              // when "GUI swallowed" fired with only plain-window hits, same rule
+  var snapTaken = {}, snapCount = 0;  // dead-input snapshots handed over: once per kind, SNAP_MAX per page
   var toastShown = {};                // kind -> true, once per page session
   var lastTrigger = null;             // what made the toast appear, for the report's Trigger line
 
@@ -195,20 +199,41 @@
     else if (/Assertion failed|\bfatal\b/i.test(t)) recordError('engine error line', t);
   }
   // The page watchdog (web/game-html.mjs) reports every [gxinput] verdict here as well.
+  //
+  // THE DEAD-INPUT RULE. One rule decides both the "Something went wrong" toast and the dead-input
+  // snapshot handed to the opt-in dataset (window.gxDataset.snapshot):
+  //   * "mouse idle while sim runs": never (an idle player);
+  //   * "clicks reach the page but not SDL": only the 3rd within 60 s (a single one is the known
+  //     false alarm, OPEN-ITEMS §0p);
+  //   * "the GUI swallowed every click": at once if a mouse captor, a modal or a grab took a press;
+  //     if every press was taken by a plain window under the cursor (no gadget, outside the shell --
+  //     the watchdog already drops gadget and shell presses), only the 3rd within 60 s, because a
+  //     player clicking the HUD background or a disabled button looks the same once;
+  //   * anything else (the §0o dead state): at once.
+  function repeated(list, t) {
+    list.push(t);
+    while (list.length && t - list[0] > REPEAT_MS) list.shift();
+    return list.length >= REPEAT_N;
+  }
+  function deadInput(kind, detail, t) {
+    if (/^mouse idle while sim runs/.test(kind)) return false;
+    if (kind.indexOf(PAGE_BUT_NOT_SDL) === 0) return repeated(pnsTimes, t);
+    if (kind.indexOf(GUI_SWALLOWED) === 0) {
+      var by = (detail && detail.by) || [];
+      var strong = !by.length || by.some(function (b) { return /:(captor|modal|grab)/.test(String(b)); });
+      return strong || repeated(swallowTimes, t);
+    }
+    return true;
+  }
   function verdict(kind, detail) {
     var d = '';
     try { d = JSON.stringify(detail); } catch (e) {}
     var t = now();
-    push(verdicts, { t: t, kind: String(kind), detail: d || '' }, RING.verdicts);
-    if (/^mouse idle while sim runs/.test(kind)) return;            // benign: an idle player
-    if (kind.indexOf(PAGE_BUT_NOT_SDL) === 0) {
-      // Known false alarm (judged against 1 Hz engine counters; ~4 per soak run with no press
-      // lost, OPEN-ITEMS §0p). Only a repeat within a minute counts as a real symptom.
-      pnsTimes.push(t);
-      pnsTimes = pnsTimes.filter(function (x) { return t - x <= REPEAT_MS; });
-      if (pnsTimes.length < REPEAT_N) return;
-    }
+    kind = String(kind);
+    push(verdicts, { t: t, kind: kind, detail: d || '' }, RING.verdicts);
+    if (!deadInput(kind, detail, t)) return;
     maybeToast('input', 'the input watchdog: ' + kind);
+    scheduleSnapshot(kind, detail, t);
   }
 
   // ---- report ---------------------------------------------------------------------------------
@@ -292,6 +317,18 @@
     return 'backend=' + i.backend + ' vendor=' + i.vendor + (i.software ? ' software' : '') + (i.slow ? ' SLOW' : '') +
       ' :: ' + (i.renderer || 'renderer unavailable');
   }
+  // The engine's click outcomes (web/game-html.mjs gxInputWatch, engine GxClickTrace.h): for each of
+  // the last few left presses, who took it.
+  function clickLines() {
+    var w = window.gxInputWatch, list = [];
+    try { list = w ? w.clicks() : []; } catch (e) {}
+    return list.map(function (c) {
+      var s = ts(c.t) + ' press #' + c.n + ': ' + (c.outcome || '?') + (c.shell ? ' (shell)' : '');
+      if (c.window) s += ' -> ' + c.route + (c.gadget ? ' gadget ' : ' window ') + c.window;
+      if (c.handler) s += ' -> ' + c.handler + ', ' + c.commands + ' command(s)' + (c.firstCommand ? ' first ' + c.firstCommand : '');
+      return s;
+    });
+  }
   // The data, as lists the length fitter can shorten. Free text is scrubbed here.
   function model(trigger) {
     var sec = secrets(), g = gauges(), sc = function (s) { return scrub(s, sec); };
@@ -323,6 +360,7 @@
           (e.stack ? ' | ' + sc(e.stack) : '');
       }),
       glloss: glloss.map(function (x) { return ts(x.t) + ' ' + x.how; }),
+      clicks: clickLines().map(sc),
       sec: sec,
     };
   }
@@ -337,6 +375,7 @@
     }
     var text = m.head.join('\n') + '\n\n' +
       section('Input watchdog verdicts, oldest first (t = seconds since page load)', m.verdicts, lim.v, lim.line, 'none') + '\n\n' +
+      section('Last left presses as the engine saw them (who took each click)', m.clicks, lim.c, lim.line, 'none recorded') + '\n\n' +
       section('Errors and engine aborts', m.errors, lim.e, lim.line, 'none') + '\n\n' +
       section('WebGL context loss', m.glloss, null, lim.line, 'none');
     return scrub(text, m.sec);
@@ -352,8 +391,8 @@
     return REPO_ISSUES + '?' + q;
   }
   // Shorten until the URL fits: fewer old entries, then shorter lines, then a cut at a line end.
-  var STEPS = [{}, { line: 600 }, { v: 12, e: 8, line: 400 }, { v: 8, e: 5, line: 300 }, { v: 5, e: 3, line: 240 },
-    { v: 3, e: 2, line: 200 }, { v: 1, e: 1, line: 160 }];
+  var STEPS = [{}, { line: 600 }, { v: 12, e: 8, line: 400 }, { v: 8, e: 5, c: 6, line: 300 }, { v: 5, e: 3, c: 4, line: 240 },
+    { v: 3, e: 2, c: 3, line: 200 }, { v: 1, e: 1, c: 2, line: 160 }];
   var CUT = '\n[shortened to fit a link: use "Copy report" in the game page for the full text]';
   function build(trigger) {
     trigger = trigger || 'opened from the About panel';
@@ -369,6 +408,87 @@
       sent = lines.join('\n') + CUT;
     }
     return { full: full, sent: sent, truncated: sent !== full, fields: f, url: issueUrl(f, sent) };
+  }
+
+  // ---- dead-input snapshot (OPEN-ITEMS §0p) -----------------------------------------------------
+  // When the dead-input rule fires, wait SNAP_WINDOW_MS so the telemetry after the verdict arrives,
+  // then build ONE plain object and hand it to the opt-in dataset if the page has it:
+  //   if (window.gxDataset && typeof window.gxDataset.snapshot === 'function') window.gxDataset.snapshot(obj)
+  // This file never sends anything and never asks for consent; window.gxDataset (the upload code)
+  // owns both. Once per verdict kind and at most SNAP_MAX per page load. Every string in it passes
+  // scrub() (the same exclusions as a report: no names, room keys, host codes, IPs, paths, typed
+  // text), and it carries only the fields listed in docs/TELEMETRY.md "Dead-input snapshot".
+  var SNAP_TEL = /"n":"(input\.[a-z_.]+|gui\.[a-z_]+|logic\.(paused|frame)|engine\.active|tel\.dropped)"/;
+  function deepScrub(v, sec) {
+    if (typeof v === 'string') return scrub(v, sec);
+    if (Array.isArray(v)) return v.map(function (x) { return deepScrub(x, sec); });
+    if (v && typeof v === 'object') { var o = {}; Object.keys(v).forEach(function (k) { o[k] = deepScrub(v[k], sec); }); return o; }
+    return v;
+  }
+  // Telemetry lines that ARRIVED between from and to (performance.now() ms), input/GUI/pause only.
+  function telemetryBetween(from, to, at) {
+    var buf = window.gxTelemetryBuffer || [], arr = window.gxTelemetryArrivals || [];
+    var base = (window.gxTelemetryPushed || buf.length) - buf.length;   // line number of buf[0]
+    var out = [];
+    for (var i = 0; i < arr.length; i++) {
+      var tArr = arr[i][0];
+      if (tArr < from || tArr > to) continue;
+      for (var g = Math.max(arr[i][1], base); g < arr[i][2]; g++) {
+        var line = buf[g - base];
+        if (!line || !SNAP_TEL.test(line)) continue;
+        var rec; try { rec = JSON.parse(line); } catch (e) { continue; }
+        rec.dt = Math.round(tArr - at) / 1000;      // seconds from the verdict (arrival; up to 1 s after production)
+        out.push(rec);
+      }
+    }
+    return out.length > SNAP_TEL_MAX ? out.slice(out.length - SNAP_TEL_MAX) : out;
+  }
+  function browserParts() {
+    var b = browserAndOs(), m = b.match(/^(.*?)(?: (\d+))? on (.*)$/);
+    return m ? { family: m[1], major: m[2] ? Number(m[2]) : null, os: m[3] } : { family: b, major: null, os: null };
+  }
+  function buildSnapshot(kind, detail, at) {
+    var sec = secrets(), cv = document.getElementById('canvas'), r = cv ? cv.getBoundingClientRect() : null;
+    var watch = window.gxInputWatch, a = document.activeElement, b = window.__gxBuild;
+    var snap = {
+      schema: 'gx-input-snapshot/1',
+      verdict: kind,
+      detail: detail && typeof detail === 'object' ? detail : null,
+      at_s: Math.round(at) / 1000,
+      hops: watch ? watch.hops() : null,
+      clicks: watch ? watch.clicks() : [],
+      focus: {
+        hasFocus: document.hasFocus(), visibility: document.visibilityState,
+        active: a ? a.tagName + (a.id ? '#' + a.id : '') : null,
+        pointerLock: !!document.pointerLockElement, fullscreen: !!document.fullscreenElement,
+      },
+      viewport: {
+        inner: [innerWidth, innerHeight], screen: screen ? [screen.width, screen.height] : null,
+        dpr: Math.round((devicePixelRatio || 1) * 100) / 100,
+        canvas_backing: cv ? [cv.width, cv.height] : null, canvas_css: r ? [Math.round(r.width), Math.round(r.height)] : null,
+      },
+      gauges: gauges(),
+      build: b ? { game: b.game || null, engine: b.engine || null, sdk: b.sdk || null, date: b.date || null } : null,
+      browser: browserParts(),
+      telemetry: telemetryBetween(at - SNAP_WINDOW_MS, at + SNAP_WINDOW_MS, at),
+    };
+    snap = deepScrub(snap, sec);
+    // Stay well under the relay's 64 KB: drop the telemetry lines farthest from the verdict first.
+    while (snap.telemetry.length && JSON.stringify(snap).length > SNAP_BYTES) {
+      var far = 0;
+      for (var i = 1; i < snap.telemetry.length; i++) if (Math.abs(snap.telemetry[i].dt) > Math.abs(snap.telemetry[far].dt)) far = i;
+      snap.telemetry.splice(far, 1);
+    }
+    return snap;
+  }
+  function scheduleSnapshot(kind, detail, at) {
+    if (snapTaken[kind] || snapCount >= SNAP_MAX) return;
+    snapTaken[kind] = true; snapCount++;
+    setTimeout(function () {
+      var snap;
+      try { snap = buildSnapshot(kind, detail, at); } catch (e) { return; }
+      try { if (window.gxDataset && typeof window.gxDataset.snapshot === 'function') window.gxDataset.snapshot(snap); } catch (e) {}
+    }, SNAP_WINDOW_MS + 200);
   }
 
   // ---- UI -------------------------------------------------------------------------------------
@@ -512,7 +632,8 @@
     closeDialog: closeDialog,
     scrub: function (s) { return scrub(s); },
     // for tests and DevTools
-    _state: function () { return { verdicts: verdicts.length, errors: errors.length, glloss: glloss.length, toastShown: Object.assign({}, toastShown), toastsOff: toastsOff() }; },
+    _state: function () { return { verdicts: verdicts.length, errors: errors.length, glloss: glloss.length, toastShown: Object.assign({}, toastShown), toastsOff: toastsOff(), snapshots: snapCount }; },
+    snapshotNow: function (kind) { return buildSnapshot(String(kind || 'manual'), null, now()); },   // DevTools / tests
     MAX_URL: MAX_URL, OFF_KEY: OFF_KEY, TEMPLATE: TEMPLATE,
   };
 })();

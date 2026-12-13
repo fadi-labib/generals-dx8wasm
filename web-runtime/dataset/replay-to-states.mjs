@@ -9,12 +9,14 @@
 // replay-determinism-test.mjs), waits for the engine's own dataset.dump_done, reads the file out
 // of MEMFS in chunks, and writes it next to a summary that carries the playback's CRC verdict.
 //
-// A replay plays back only on the build that recorded it. The sidecar's wasm hash is compared
-// with the current build and a mismatch is refused (FORCE=1 overrides, for experiments only).
+// A replay plays back only on a build with the same simulation. The sidecar's source-level identity
+// (sim-identity.mjs) is compared with the current build's and a mismatch is refused (FORCE=1
+// overrides; playback still stops at the first CRC mismatch, so a wrong guess costs time, not data).
 //
 // Usage (copy/paste):
 //   CAPGPU=1 node web-runtime/dataset/replay-to-states.mjs build/dataset/replays/m0001-0000.rep
 //   CAPGPU=1 EVERY=15 node web-runtime/dataset/replay-to-states.mjs <replay.rep> [out.ndjson]
+//   CAPGPU=1 FOG_EVERY=150 KEEP_HULKS=1 node web-runtime/dataset/replay-to-states.mjs <replay.rep>
 //
 // Output: <replay>.states.ndjson and <replay>.extract.json (unless an output path is given).
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -22,7 +24,7 @@ import { join, dirname, basename } from 'node:path';
 import { withSession } from '../../scripts/cdp-session.mjs';
 import {
   ENG, sleep, requireGpu, startServer, waitForServerUp, stopServer, withDeadline, readPageFile,
-  buildStamp, sha256, REPLAY_PATH, STATE_PATH, FAST_CHROME_FLAGS,
+  buildStamp, buildMismatch, sha256, REPLAY_PATH, STATE_PATH, FAST_CHROME_FLAGS,
 } from './lib.mjs';
 
 const NAME = 'replay-to-states.mjs';
@@ -67,12 +69,12 @@ function injector(b64) {
 // Plays `replay` (a Buffer) back with -statedump `every`. Returns the raw NDJSON Buffer plus the
 // engine's verdicts. Throws on plumbing failures; CRC verdicts are returned, not thrown, so the
 // caller decides (the gate asserts them, a bulk run records them).
-export async function extractStates(replay, { every = 30, port = 8231, timeoutMs = 1800000, gpu = !!process.env.CAPGPU } = {}) {
+export async function extractStates(replay, { every = 30, port = 8231, timeoutMs = 1800000, gpu = !!process.env.CAPGPU, flags = '' } = {}) {
   if (!process.env.GX_CHROME_FLAGS) process.env.GX_CHROME_FLAGS = FAST_CHROME_FLAGS;
   if (!existsSync(REDUCER)) throw new Error(`missing sibling dx8wasm checkout: ${REDUCER}`);
   const { reduce } = await import(REDUCER);
   const t0 = Date.now();
-  const srv = startServer(port, { map: null, extra: `-replay 00000000.rep -statedump ${every}` });
+  const srv = startServer(port, { map: null, extra: `-replay 00000000.rep -statedump ${every}${flags ? ' ' + flags : ''}` });
   await waitForServerUp(srv);
   let states = null; let doneLine = null; let logsCopy = [];
   try {
@@ -150,23 +152,26 @@ async function main() {
   const repPath = process.argv[2];
   if (!repPath) { console.error(`usage: CAPGPU=1 node web-runtime/dataset/${NAME} <replay.rep> [out.ndjson]`); process.exit(2); }
   const every = Number(process.env.EVERY || 30);
+  // -fogevery N (shroud grid cadence, default 300; 0 = none) and -keephulks (keep hulks/debris).
+  const flags = [process.env.FOG_EVERY !== undefined ? `-fogevery ${Number(process.env.FOG_EVERY)}` : '',
+    process.env.KEEP_HULKS ? '-keephulks' : ''].filter(Boolean).join(' ');
   const outPath = process.argv[3] || repPath.replace(/\.rep$/i, '') + '.states.ndjson';
   const sumPath = outPath.replace(/\.states\.ndjson$|\.ndjson$/i, '') + '.extract.json';
   const replay = readFileSync(repPath);
   const sidePath = repPath.replace(/\.rep$/i, '.json');
   if (existsSync(sidePath)) {
     const side = JSON.parse(readFileSync(sidePath, 'utf8'));
-    const now = buildStamp().wasm_sha256;
-    if (side.build?.wasm_sha256 !== now && !process.env.FORCE) {
-      console.error(`${NAME}: ${basename(repPath)} was recorded by wasm ${side.build?.wasm_sha256?.slice(0, 12)}…, ` +
-        `this build is ${now.slice(0, 12)}…. A replay only plays back on the build that recorded it ` +
-        `(rebuild at the sidecar's engine revision). FORCE=1 to try anyway.`);
+    const why = buildMismatch(side.build);
+    if (why && !process.env.FORCE) {
+      console.error(`${NAME}: ${basename(repPath)}: ${why}. A replay only plays back on a build with the same ` +
+        `simulation. FORCE=1 to try anyway (playback still stops at the first CRC mismatch).`);
       process.exit(2);
     }
+    if (why) console.error(`${NAME}: FORCE=1: playing despite: ${why}`);
   } else {
     console.error(`${NAME}: no sidecar at ${sidePath}; cannot check the build, playing anyway`);
   }
-  const { states, summary } = await extractStates(replay, { every, port: Number(process.env.PORT || 8231) });
+  const { states, summary } = await extractStates(replay, { every, flags, port: Number(process.env.PORT || 8231) });
   if (!states || summary.crc_mismatches.length) {
     console.error(`${NAME}: playback DIVERGED (${summary.crc_mismatches.join('; ')}) -- no state file written`);
     process.exit(1);

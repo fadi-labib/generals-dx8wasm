@@ -59,3 +59,10 @@ elif ! grep -qF "GX_WEB_CREDIT:STRING=$GX_WEB_CREDIT" "$BD/CMakeCache.txt" 2>/de
 fi
 echo "building $BUILD_TYPE in $BD"
 cmake --build "$BD" --target "${1:?usage: build-engine.sh <target>}"
+
+# The dataset's source-level build identity (docs/DATASET.md "Which build can play a replay back"):
+# what this wasm was compiled from, comments and whitespace ignored, stamped next to it with its hash.
+# Cheap (~2 s); a failure here never fails the build, it only leaves replay extraction without a stamp.
+if [ "$1" = "z_generals" ] && [ -f "$BD/GeneralsMD/GeneralsXZH.wasm" ]; then
+  node web-runtime/dataset/sim-identity.mjs "$BD" || echo "warning: could not write $BD/GeneralsMD/sim-identity.json"
+fi
