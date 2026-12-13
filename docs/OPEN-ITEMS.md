@@ -312,7 +312,19 @@ Not covered by that: a real OS window and mouse, the BYO import flow before boot
 - `the GUI swallowed every click with no menu up` -> stale modal/captor in the engine GUI;
 - `mouse idle while sim runs -> {...}` -> its JSON has focus, fullscreen, pointer lock, canvas
   coverage, backing vs CSS size and the engine gauges.
-These lines exist only in that tab today; field telemetry (below) would keep them.
+These lines exist only in that tab; field telemetry (below) would keep them.
+
+**Capture path for launch (2026-12-13): the problem report.** `web/problem-report.js` keeps the last
+20 watchdog verdicts, the last 10 uncaught errors / rejections / engine aborts, WebGL context losses
+and the latest `gui.*` / `logic.*` / `engine.active` gauges in the tab, and turns them into a
+GitHub issue the player reviews and files: About (i) -> **Report a problem**, or the "Something went
+wrong. Help fix it?" toast. The toast appears for an uncaught error, an engine abort, a context loss,
+the §0o dead-state or GUI-swallowed verdicts, and for "clicks reach the page but not SDL" only after
+**3 within 60 s** (one or two is the known false alarm above); never for "mouse idle". Once per kind
+per page load; "Don't show again" persists. The issue lands in `bug_report.yml`'s `report` field with
+build, browser and GPU prefilled. Nothing is sent automatically, so a report needs a player who
+clicks. Gate: `web-runtime/problem-report-test.mjs` (CI_HEAVY), including that a click through the
+toast still reaches SDL. What a report excludes: `docs/PRIVACY.md` "Problem reports".
 
 **2026-12-12:** `skirmish-soak-test.mjs` (repeated skirmishes in one page, real input) did not
 reproduce it: no lost press in any run on either engine. It did show that the watchdog's "clicks
