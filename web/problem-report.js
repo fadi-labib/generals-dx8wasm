@@ -205,7 +205,8 @@
   //   * "mouse idle while sim runs": never (an idle player);
   //   * "clicks reach the page but not SDL": only the 3rd within 60 s (a single one is the known
   //     false alarm, OPEN-ITEMS §0p);
-  //   * "the GUI swallowed every click": at once if a mouse captor, a modal or a grab took a press;
+  //   * "the GUI swallowed every click": at once if a mouse captor or a grab took a press, or a plain
+  //     (non-gadget) window inside a modal did;
   //     if every press was taken by a plain window under the cursor (no gadget, outside the shell --
   //     the watchdog already drops gadget and shell presses), only the 3rd within 60 s, because a
   //     player clicking the HUD background or a disabled button looks the same once;
@@ -220,7 +221,9 @@
     if (kind.indexOf(PAGE_BUT_NOT_SDL) === 0) return repeated(pnsTimes, t);
     if (kind.indexOf(GUI_SWALLOWED) === 0) {
       var by = (detail && detail.by) || [];
-      var strong = !by.length || by.some(function (b) { return /:(captor|modal|grab)/.test(String(b)); });
+      // Strong: a captor or grab took a press, or a modal's plain window did (a gadget in a modal is
+      // a dialog being answered). "by" entries read outcome[/shell]:route[+gadget]:window.
+      var strong = !by.length || by.some(function (b) { return /:(captor|grab)(\+gadget)?:|:modal:/.test(String(b)); });
       return strong || repeated(swallowTimes, t);
     }
     return true;
@@ -427,6 +430,8 @@
     return v;
   }
   // Telemetry lines that ARRIVED between from and to (performance.now() ms), input/GUI/pause only.
+  // logic.frame is a gauge per logic update (~30 a second): one per chunk (1 Hz) is kept, the last.
+  // Over SNAP_TEL_MAX lines, the lines farthest from the verdict go first, so both sides survive.
   function telemetryBetween(from, to, at) {
     var buf = window.gxTelemetryBuffer || [], arr = window.gxTelemetryArrivals || [];
     var base = (window.gxTelemetryPushed || buf.length) - buf.length;   // line number of buf[0]
@@ -434,15 +439,23 @@
     for (var i = 0; i < arr.length; i++) {
       var tArr = arr[i][0];
       if (tArr < from || tArr > to) continue;
+      var frame = null;
       for (var g = Math.max(arr[i][1], base); g < arr[i][2]; g++) {
         var line = buf[g - base];
         if (!line || !SNAP_TEL.test(line)) continue;
         var rec; try { rec = JSON.parse(line); } catch (e) { continue; }
         rec.dt = Math.round(tArr - at) / 1000;      // seconds from the verdict (arrival; up to 1 s after production)
+        if (rec.n === 'logic.frame') { frame = rec; continue; }
         out.push(rec);
       }
+      if (frame) out.push(frame);
     }
-    return out.length > SNAP_TEL_MAX ? out.slice(out.length - SNAP_TEL_MAX) : out;
+    while (out.length > SNAP_TEL_MAX) {
+      var far = 0;
+      for (var k = 1; k < out.length; k++) if (Math.abs(out[k].dt) > Math.abs(out[far].dt)) far = k;
+      out.splice(far, 1);
+    }
+    return out;
   }
   function browserParts() {
     var b = browserAndOs(), m = b.match(/^(.*?)(?: (\d+))? on (.*)$/);

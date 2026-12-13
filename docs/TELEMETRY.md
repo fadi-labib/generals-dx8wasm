@@ -122,8 +122,9 @@ The page side (`web/game-html.mjs`) parses these into `window.gxInputWatch`:
 `clicks()` returns the last 8 presses as `{n, t, outcome, shell, route, gadget, window, handler,
 commands, firstCommand}` (the world fields only once `input.click_world` arrived), and `hops()`
 returns `{page, sdl, wm, used}` totals. The watchdog's "GUI swallowed every click" verdict now
-only counts presses taken by a plain window outside the shell, or by a captor, modal or grab — a
-gadget press (a button) or a shell press is the GUI working.
+only counts presses taken by a plain window outside the shell, or by a mouse captor or grab — a
+gadget press (a button, also one inside a modal dialog) or a shell press is the GUI working. (The
+first version also counted gadgets inside a modal; the soak's quit-confirmation YES tripped it.)
 
 Note: until 2026-12-13 the watchdog's counter regexes sat inside a template literal with single
 backslashes, so the served page searched for `(d+)` and never counted any hop (since 583beeb).
@@ -133,7 +134,7 @@ Every "page but not SDL" comparison before then compared page presses with zero.
 
 When the dead-input rule fires (the same rule as the problem-report toast:
 "clicks reach the page but not SDL" three times within 60 s, "GUI swallowed" once if a
-captor/modal/grab took a press or there are no click records (older engine), three times in 60 s otherwise, the §0o dead state once; never "mouse idle"),
+captor or grab, or a plain window inside a modal, took a press, or there are no click records (older engine), three times in 60 s otherwise, the §0o dead state once; never "mouse idle"),
 `web/problem-report.js` waits 5 s for the telemetry after the verdict, builds one object and calls
 `window.gxDataset.snapshot(obj)` if the page has it (the opt-in dataset, `web/dataset.js`).
 Once per verdict kind, at most 3 per page load, at most 32 KB serialized (telemetry lines
@@ -151,7 +152,7 @@ farthest from the verdict are dropped first). Fields:
 | `gauges` | the latest engine gauges the problem report shows |
 | `build` | `__gxBuild` game/engine/sdk/date, or null |
 | `browser` | `family`, `major`, `os` |
-| `telemetry` | lines that arrived within ±5 s, only `input.*`, `gui.*`, `logic.paused`, `logic.frame`, `engine.active`, `tel.dropped`; each with `dt` (seconds from the verdict, by arrival) |
+| `telemetry` | lines that arrived within ±5 s, only `input.*`, `gui.*`, `logic.paused`, `logic.frame`, `engine.active`, `tel.dropped`, with `logic.frame` (a per-update gauge) thinned to one per 1 Hz chunk; each with `dt` (seconds from the verdict, by arrival); at most 200 lines, the farthest from the verdict dropped first |
 
 Every string passes the problem report's `scrub()`: no player names, room keys, host codes,
 fingerprints, IPs, paths or typed text. `web/telemetry.js` records when each chunk arrived

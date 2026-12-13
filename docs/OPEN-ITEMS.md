@@ -366,7 +366,10 @@ regexes live inside a template literal in `web/game-html.mjs` and had single bac
 served page matched `(d+)` instead of `(\d+)` (since 583beeb). Every "clicks reach the page but
 not SDL" verdict before the fix compared page presses with zero, which explains the false alarms
 in the soak runs better than the 1 Hz timing did; the soak test's own oracle read the console and
-was not affected. Fixed in the same change. (2) In one of six runs of the new gate, on the Release
+was not affected. Fixed in the same change. With the hops counted, the "GUI swallowed every click"
+verdict could fire for the first time, and the soak showed it would have fired on every quit
+confirmation (YES is a gadget inside a modal, and the modal is gone when the gauges are read).
+That verdict now ignores gadget presses unless a mouse captor or grab took them. (2) In one of six runs of the new gate, on the Release
 engine at 1280x800, the ESC menu opened and every later press -- RETURN TO GAME and the clicks after
 it -- reached the page but never `input.sdl_left_down`, with the canvas focused, no pointer lock,
 `gui.quit_menu_visible=1` and `logic.paused=1`. That is this item's symptom at the first hop, live.

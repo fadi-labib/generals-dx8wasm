@@ -288,6 +288,9 @@ if (snap) {
   check(snap.clicks.some((e) => e.window && /QuitMenu\.wnd:ButtonReturn$/.test(e.window)) || snap.clicks.some((e) => e.outcome === 'world'), 'it carries the recent click outcomes');
   check(snap.telemetry.some((t) => t.n === 'gui.test_secret') && JSON.stringify(snap.telemetry).includes('[redacted]'), 'the seeded telemetry line is inside the window and came out redacted');
   check(snap.telemetry.some((t) => /^gui\./.test(t.n) && t.k === 'gauge'), 'the +-5 s telemetry includes gui.* gauges');
+  const dts = snap.telemetry.map((t) => t.dt), frameLines = snap.telemetry.filter((t) => t.n === 'logic.frame').length;
+  check(Math.min(...dts) <= -2 && Math.max(...dts) >= 2, `its telemetry spans both sides of the verdict (dt ${Math.min(...dts)}..${Math.max(...dts)} s)`);
+  check(frameLines > 0 && frameLines <= 12, `logic.frame is thinned to one per telemetry chunk (${frameLines} lines)`);
   check(snap.telemetry.some((t) => t.n === 'input.sdl_buttons' && t.k === 'gauge' && t.v === 0),
     "it carries SDL's own button mask (input.sdl_buttons, 0: SDL holds no button, so the presses were blocked before SDL, not ignored by it)");
   check(snap.viewport.dpr === 1 && snap.viewport.inner[0] === 1280, `viewport and DPR recorded (${JSON.stringify(snap.viewport)})`);

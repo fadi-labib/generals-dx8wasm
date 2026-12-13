@@ -626,10 +626,12 @@ window.gxContextLost = function(){
     var noMenu = eng['gui.quit_menu_visible'] === 0 && eng['gui.options_open'] === 0;
     var by = win.map(function (c) { return (c.outcome || '?') + (c.shell ? '/shell' : '') + (c.window ? ':' + c.route + (c.gadget ? '+gadget' : '') + ':' + c.window : ''); });
     // A press the GUI took with a gadget (button, slider, list...) or in the shell's menus is the GUI
-    // WORKING, not swallowing: only presses taken by a plain window outside the shell -- or by the
-    // mouse captor, a modal or a grab -- count. With no click records (an engine without
-    // GxClickTrace) every swallowed press counts, as before.
-    var suspect = !win.length ? d.used : win.filter(function (c) { return c.outcome === 'gui' && !c.shell && (!c.gadget || c.route === 'captor' || c.route === 'modal' || c.route === 'grab'); }).length;
+    // WORKING, not swallowing -- a gadget inside a modal too: that is how a dialog is answered (the
+    // soak's quit-confirmation YES; the modal is gone by the time the gauges are sampled). Only
+    // presses taken by a plain window outside the shell, or by the mouse captor or a grab (neither
+    // should exist at a fresh press), count. With no click records (an engine without GxClickTrace)
+    // every swallowed press counts, as before.
+    var suspect = !win.length ? d.used : win.filter(function (c) { return c.outcome === 'gui' && !c.shell && (!c.gadget || c.route === 'captor' || c.route === 'grab'); }).length;
     if (d.sdl > 0 && eng['gui.input_enabled'] === 0 && noMenu) verdict('clicks reach the engine but in-game input is disabled with no menu up (the §0o dead state)', { clicks: d, engine: eng, by: by });
     else if (d.sdl > 0 && d.wm > 0 && d.used === d.wm && noMenu && eng['gui.modal'] !== 1 && suspect > 0) verdict('the GUI swallowed every click with no menu up (stale modal/captor?)', { clicks: d, engine: eng, by: by });
   }, 2000);
