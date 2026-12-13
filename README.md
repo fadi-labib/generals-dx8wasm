@@ -2,6 +2,10 @@
 
 An unofficial browser port of the open-source engine of Command & Conquer Generals: Zero Hour.
 
+<p align="center">
+  <a href="https://generals.fadilabib.com"><img src="web/og-card.png" alt="GeneralsX for Web: the Zero Hour engine running in a browser tab, showing a GLA base and units in a campaign mission" width="720"></a>
+</p>
+
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 [![Latest tag](https://img.shields.io/github/v/tag/fadi-labib/generals-dx8wasm?label=release)](https://github.com/fadi-labib/generals-dx8wasm/tags)
 [![fast checks](https://img.shields.io/github/actions/workflow/status/fadi-labib/generals-dx8wasm/ci.yml?branch=main&label=fast%20checks)](https://github.com/fadi-labib/generals-dx8wasm/actions/workflows/ci.yml)
@@ -28,6 +32,30 @@ reimplementation of the D3D8 subset the engine uses. Everything web-specific sit
 > [Disclaimer and legal](#disclaimer-and-legal).
 
 ---
+
+## How it works
+
+```mermaid
+flowchart LR
+  subgraph tab["Browser tab"]
+    direction LR
+    eng["Zero Hour engine<br/>(GeneralsX, C++)<br/>compiled to WebAssembly"]
+    d3d["dx8wasm<br/>Direct3D 8 calls<br/>translated to WebGL2"]
+    gl["WebGL2 canvas"]
+    fs["Your game data<br/>in private browser storage (OPFS)"]
+    net["Multiplayer bridge<br/>(game LAN packets)"]
+    eng --> d3d --> gl
+    fs -->|"files read on demand"| eng
+    eng <--> net
+  end
+  inst["Your Zero Hour install"] -->|"first-run import wizard,<br/>nothing is uploaded"| fs
+  net <-->|"WebRTC DataChannels,<br/>peer to peer"| peers["Other players"]
+  net -.->|"signaling only"| brk["MQTT signaling brokers"]
+```
+
+The engine runs on a worker thread and draws through WebGL2; audio goes through OpenAL to Web Audio.
+In multiplayer, each player's browser talks to the others directly over WebRTC once a public signaling
+broker has introduced them (a relay server is used only when a direct connection is impossible).
 
 ## Play it
 
@@ -98,6 +126,7 @@ GeneralsX is merged here regularly, and fixes should flow both ways.
 
 ## Contents
 
+- [How it works](#how-it-works)
 - [Play it](#play-it)
 - [Reporting a bug](#reporting-a-bug)
 - [Source](#source)
