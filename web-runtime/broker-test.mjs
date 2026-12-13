@@ -38,11 +38,23 @@ const result = await page.evaluate(async (url) => {
   const got = [];
   const topic = 'p2pt/TEST-ROOM/req';
   b.subscribe(topic, (t, m) => got.push(m));
-  await new Promise(r => setTimeout(r, 300));              // let SUBSCRIBE land
+  // The client does not surface SUBACK, and a fixed 300 ms wait raced the page's own boot
+  // (2026-12-13: count 0 in 1 of 4 runs under load -- the publishes beat the SUBSCRIBE). MQTT
+  // keeps nothing for late subscribers, so prove the subscription is live first: ping until B
+  // hears one (up to 10 s), then send the real pair and wait for both (up to 5 s).
+  const until = async (cond, ms) => { for (const end = Date.now() + ms; !cond() && Date.now() < end; ) await new Promise(r => setTimeout(r, 50)); };
+  for (let i = 0, end = Date.now() + 10000; !got.length && Date.now() < end; i++) {
+    a.publish(topic, { t: 'ping', _from: 'A', i });
+    await until(() => got.length > 0, 250);
+  }
+  if (!got.length) return { count: 0, reason: 'subscription never became live' };
+  await new Promise(r => setTimeout(r, 300));              // let any in-flight pings drain
+  got.length = 0;
   const big = 'x'.repeat(4000);                            // SDP-sized (>125, <65536)
   a.publish(topic, { t: 'join', _from: 'A', big });
   a.publish(topic, { t: 'ice', _from: 'A', n: 2 });
-  await new Promise(r => setTimeout(r, 500));              // let fan-out arrive
+  await until(() => got.length >= 2, 5000);
+  await new Promise(r => setTimeout(r, 200));              // a third (unexpected) message would show
   return {
     count: got.length,
     firstType: got[0] && got[0].t,
