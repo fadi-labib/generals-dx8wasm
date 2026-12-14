@@ -152,12 +152,13 @@ check(titleAfterStartOver === 'Find your game',
 // FS.stat) says the engine booted; a window-scoped marker that any reload would destroy says it
 // happened in place.
 //   showOpenFilePicker cannot run headless, so it is stubbed to hand back a File holding a real
-//   ustar built right here (one 64-byte INIZH.big). Everything downstream -- the button handler,
+//   ustar built right here (the eight required Zero Hour archives, tiny fakes -- a package
+//   missing any of them is now refused before anything is written). Everything downstream -- the button handler,
 //   GXByo.ingestPackage's tar parser, the OPFS writes, the manifest, the boot verifier, the mount
 //   -- is production code.
 await page.evaluate(() => {
   window.__gxNoReloadMarker = 'set-before-package-import';
-  function tarFile(name, bytes) {
+  function tarEntry(name, bytes) {
     const hdr = new Uint8Array(512);
     const put = (s, off) => { for (let i = 0; i < s.length; i++) hdr[off + i] = s.charCodeAt(i); };
     put(name, 0); put('0000644\0', 100); put('0000000\0', 108); put('0000000\0', 116);
@@ -166,9 +167,13 @@ await page.evaluate(() => {
     let sum = 0; for (let i = 0; i < 512; i++) sum += hdr[i];
     put(sum.toString(8).padStart(6, '0') + '\0 ', 148);
     const body = new Uint8Array(Math.ceil(bytes.length / 512) * 512); body.set(bytes);
-    return new File([hdr, body, new Uint8Array(1024)], 'ZeroHour.gxpkg');
+    return [hdr, body];
   }
-  const file = tarFile('INIZH.big', new Uint8Array(64));
+  const parts = [];
+  for (const n of ['INIZH.big', 'EnglishZH.big', 'W3DEnglishZH.big', 'WindowZH.big',
+                   'TexturesZH.big', 'TerrainZH.big', 'W3DZH.big', 'MapsZH.big'])
+    parts.push(...tarEntry(n, new Uint8Array(64)));
+  const file = new File([...parts, new Uint8Array(1024)], 'ZeroHour.gxpkg');
   window.showOpenFilePicker = async () => [{ getFile: async () => file }];
 });
 consoleLog.length = 0;

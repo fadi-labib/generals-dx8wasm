@@ -89,6 +89,35 @@ const fresh = () => { _resetLimiter(); const r2 = new R2Stub(); return { r2, env
   eq(r2.keys().length, 2, 'no extra object written');
   ok(r2.rejectedPuts >= 1, 'the refusal came from the conditional put');
 }
+// Orphan repair: the sidecar put fails after the replay put succeeded (client sees 500); the retry
+// with the same bytes must complete the pair, and a retry with different bytes must not.
+{
+  const { r2, env } = fresh();
+  const anon = anonymise(synthReplay());
+  const gz = gzipSync(anon.bytes);
+  const base = `v1/replays/2026/12/13/68bd801/${SESSION}/${MATCH}`;
+  const realPut = r2.put.bind(r2); let failNext = true;
+  r2.put = async (k, v, o) => { if (failNext && k.endsWith('.json')) { failNext = false; throw new Error('injected R2 failure'); } return realPut(k, v, o); };
+  const res1 = await handle(await replayRequest({ gz, sidecar: sidecarFor(anon) }), env, NOW);
+  eq(res1.status, 500, 'sidecar put failure -> 500');
+  eq(r2.keys(), [`${base}.rep.gz`], 'orphan: replay stored, no sidecar');
+  // A different body for the same key must NOT get a sidecar attached to the stored replay.
+  const anon2 = anonymise(synthReplay({ beacon: 'different' }));
+  const resBad = await handle(await replayRequest({ gz: gzipSync(anon2.bytes), sidecar: sidecarFor(anon2) }), env, NOW + 500);
+  eq(resBad.status, 409, 'retry with a different replay body -> 409');
+  eq(r2.keys(), [`${base}.rep.gz`], '...and no sidecar is written');
+  // The honest retry completes the pair.
+  const res2 = await handle(await replayRequest({ gz, sidecar: sidecarFor(anon) }), env, NOW + 1000);
+  eq(res2.status, 201, 'retry with the same body completes the pair (201)');
+  eq(r2.keys(), [`${base}.json`, `${base}.rep.gz`], 'pair complete after retry');
+  const storedRep = Buffer.from(await (await r2.get(`${base}.rep.gz`)).arrayBuffer());
+  eq(storedRep, Buffer.from(gz), 'replay bytes untouched by the repair');
+  const sideBefore = await (await r2.get(`${base}.json`)).text();
+  // Both objects exist now: a further retry is 409 and changes nothing.
+  const res3 = await handle(await replayRequest({ gz, sidecar: sidecarFor(anon) }), env, NOW + 2000);
+  eq(res3.status, 409, 'complete pair -> 409');
+  eq(await (await r2.get(`${base}.json`)).text(), sideBefore, 'sidecar not overwritten');
+}
 // Multiplayer replay with names, addresses, commas and Unicode: anonymised by the page, accepted.
 {
   const { r2, env } = fresh();

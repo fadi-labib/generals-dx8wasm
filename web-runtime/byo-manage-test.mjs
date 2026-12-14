@@ -3,8 +3,10 @@
 // check.
 //
 // The deep check is the ONE place this feature may speak about contents at all, because it is
-// the only one that reads the bytes. It still computes no hash -- it re-reads every byte and
-// compares the length -- so it may not claim more than that, and the boot check must not borrow
+// the only one that reads the bytes. It hashes every file and compares with the SHA-256 recorded
+// at import; a manifest from before hashing has no hash, so for those it can only say each file
+// read back at the expected length -- which is what this fixture (no sha256 fields) exercises.
+// The hashed comparison itself is covered by byo-ingest-test. The boot check must not borrow
 // even this much language. That is why the two are tested separately.
 //
 // Usage: node web-runtime/byo-manage-test.mjs

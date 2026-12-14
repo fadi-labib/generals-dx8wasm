@@ -24,6 +24,9 @@
 //     mapping keeps distinct addresses distinct and equal ones equal.
 //   * WIDECHAR command arguments (typed text: the only network message carrying any is the beacon
 //     label, MSG_SET_BEACON_TEXT) are overwritten in place with '_' (same byte count).
+//   * The replay name (localised "Last Replay"; playback only reads it) is replaced by "Last Replay".
+//     The version and build-time strings are kept (playback compares them with the running
+//     build's) and must be printable ASCII.
 //   * The SYSTEMTIME (local wall clock, which would reveal the time zone) is rewritten as the UTC
 //     time of startTime. It is display-only.
 // The slot list changes length, so everything after it moves; nothing in the file holds an
@@ -31,8 +34,9 @@
 // The proof that playback is unaffected is web-runtime/dataset-e2e-test.mjs: an anonymised replay
 // plays back with 0 CRC mismatches.
 //
-// FAIL CLOSED. Anything that does not parse exactly as above throws: a replay we cannot fully
-// account for is not uploaded at all.
+// FAIL CLOSED. Anything that does not parse exactly as above throws (the slot fields that are
+// written back verbatim must be ints / the T/F flag pair, and the version and build-time strings
+// must be printable ASCII): a replay we cannot fully account for is not uploaded at all.
 (function (root) {
   'use strict';
 
@@ -53,6 +57,16 @@
     for (var p = o; p < b.length; p++) if (b[p] === 0) return p;
     fail('unterminated string at ' + o);
   }
+  // A header string (UTF-16, NUL-terminated) that is carried through verbatim: it must be printable
+  // ASCII, so it cannot hold a name, a host or anything else we did not account for. Returns the end.
+  function u16asciiz(b, dv, o, what) {
+    var e = u16z(b, dv, o);
+    for (var p = o; p < e - 2; p += 2) {
+      var c = dv.getUint16(p, true);
+      if (c < 0x20 || c > 0x7e) fail(what + ' is not printable ASCII');
+    }
+    return e;
+  }
   function latin1(b, s, e) { var r = ''; for (var i = s; i < e; i++) r += String.fromCharCode(b[i]); return r; }
   function toBytes(s) { var a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i) & 0xff; return a; }
 
@@ -66,10 +80,11 @@
     var h = { startTime: dv.getInt32(6, true), endTime: dv.getInt32(10, true), frameCount: dv.getUint32(14, true),
       desync: b[18], quitEarly: b[19] };
     var o = 28;
-    o = u16z(b, dv, o);                 // replay name ("Last Replay", localised)
+    o = u16z(b, dv, o);                 // replay name ("Last Replay", localised): replaced, see anonymise()
+    h.nameEnd = o;
     h.systemTimeOffset = o; o += 16;    // SYSTEMTIME
-    o = u16z(b, dv, o);                 // version string
-    o = u16z(b, dv, o);                 // build time string
+    o = u16asciiz(b, dv, o, 'version string'); // version string
+    o = u16asciiz(b, dv, o, 'build time string'); // build time string
     o += 12;                            // versionNumber, exeCRC, iniCRC
     if (o >= b.length) fail('truncated before the slot list');
     h.optionsStart = o;
@@ -98,13 +113,20 @@
         if (f.length < 9) fail('human slot ' + i + ' has ' + f.length + ' fields');
         var tail = f.slice(f.length - 8);
         if (!/^[0-9A-Fa-f]{1,8}$/.test(tail[0])) fail('human slot ' + i + ' has a bad address');
+        // After the address (engine: ",%X,%d,%c%c,%d,%d,%d,%d,%d"): port, accepted/hasMap flags
+        // (TT/TF/FT/FF), color, template, startPos, team, NAT behaviour. They are written back
+        // verbatim, so each must be exactly that and nothing else (a hostname would survive here).
+        for (var k = 1; k < 8; k++)
+          if (!(k === 2 ? /^[TF]{2}$/ : /^-?\d+$/).test(tail[k])) fail('human slot ' + i + ' has a bad field ' + k);
         return { slot: i, type: 'human', raw: s, name: f.slice(0, f.length - 8).join(','), ip: tail[0], rest: tail.slice(1),
           color: Number(tail[3]), template: Number(tail[4]), startPos: Number(tail[5]), team: Number(tail[6]) };
       }
       if (c === 'C') {
         f = s.slice(2).split(',');
         if (f.length !== 5 || !(s.charAt(1) in AI_LEVEL) || s.charAt(2) !== ',') fail('bad AI slot ' + i);
+        if (f[0] !== '') fail('bad AI slot ' + i);
         f = f.slice(1);
+        for (var m = 0; m < 4; m++) if (!/^-?\d+$/.test(f[m])) fail('AI slot ' + i + ' has a bad field');
         return { slot: i, type: 'ai', raw: s, ai: AI_LEVEL[s.charAt(1)], color: Number(f[0]), template: Number(f[1]),
           startPos: Number(f[2]), team: Number(f[3]) };
       }
@@ -179,18 +201,30 @@
     for (var i = 0; i < 8; i++) dv.setUint16(o + 2 * i, v[i], true);
   }
 
+  var FIXED_NAME = 'Last Replay';
+  function fixedName() {
+    var a = new Uint8Array((FIXED_NAME.length + 1) * 2);
+    for (var i = 0; i < FIXED_NAME.length; i++) a[2 * i] = FIXED_NAME.charCodeAt(i);
+    return a;
+  }
+
   // anonymise(bytes) -> { bytes: Uint8Array (a new buffer), info: {...} }. Throws if the replay
   // does not parse completely (fail closed).
   function anonymise(input) {
     var h = parseHeader(input);
     var a = anonymiseOptions(h.gameOptions);
     var opt = toBytes(a.options);
-    var head = input.subarray(0, h.optionsStart), tail = input.subarray(h.optionsEnd);
-    var out = new Uint8Array(head.length + opt.length + tail.length);
-    out.set(head, 0); out.set(opt, head.length); out.set(tail, head.length + opt.length);
+    // The replay name (the engine writes the localised "Last Replay"; playback only reads it) is
+    // replaced by a fixed string, so whatever else it held is dropped.
+    var name = fixedName();
+    var head1 = input.subarray(0, 28), head2 = input.subarray(h.nameEnd, h.optionsStart), tail = input.subarray(h.optionsEnd);
+    var out = new Uint8Array(head1.length + name.length + head2.length + opt.length + tail.length);
+    out.set(head1, 0); out.set(name, 28); out.set(head2, 28 + name.length);
+    out.set(opt, 28 + name.length + head2.length); out.set(tail, 28 + name.length + head2.length + opt.length);
     var dv = new DataView(out.buffer);
-    utcSystemTime(dv, h.systemTimeOffset, h.startTime);
-    var shift = opt.length - (h.optionsEnd - h.optionsStart);
+    var nameShift = name.length - (h.nameEnd - 28);
+    utcSystemTime(dv, h.systemTimeOffset + nameShift, h.startTime);
+    var shift = nameShift + opt.length - (h.optionsEnd - h.optionsStart);
     var cmd = blankText(out, h.commandsStart + shift);
     // Fail closed on a partial trailing record: its bytes were not parsed, so any typed text in
     // them was not blanked. Drop everything after the last complete command (playback treats a

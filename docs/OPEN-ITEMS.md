@@ -783,6 +783,76 @@ If a version bump is wanted for the CVE fix alone, 6.0.12 is the newest that avo
 
 ---
 
+## SAN. Sanitizer pass, 2026-12-14 — all findings fixed ✅ (anonymiser fuzz follow-up open ⚠️)
+
+How to build and run each check: [SANITIZERS.md](SANITIZERS.md).
+
+**Fixed: the engine thread had a 64 KB stack.** Emscripten's default `STACK_SIZE` is 64 KB and
+every pthread inherits it, including the PROXY_TO_PTHREAD thread the whole engine runs on.
+`PathfindZoneManager::calculateZones` alone takes a 144 KB frame (`zoneEquivalency[24000]` and
+more) and runs on every map load and zone rebuild. wasm has no guard page and the Release build no
+stack check, so every shipped version up to v0.3.5 silently wrote ~80 KB past the end of that stack
+into the memory below it. Evidence: the Release objects relinked with `-sSTACK_OVERFLOW_CHECK=2`
+abort at map load of an `-aivsai` match; with `-sSTACK_SIZE=1048576` the same check passes a full
+9000-frame match. Other large frames (from `wasm-dis`): `GameTextManager::parseCSF` 41 KB,
+`RTS3DScene::Flush` 33 KB, `W3DShadowManager::addShadow` 32 KB, all now well inside 1 MB. Fix:
+GeneralsX `43fa6d3ac` (1 MB, same as Windows and upstream's own wasm build). What the overflow
+corrupted in the field was not measured.
+
+**Fixed: critical sections leaked lock levels.** The `CRITICAL_SECTION` shim in
+`threads_compat.h` (both the `Generals/` and `GeneralsMD/` copies, both on the Zero Hour include
+path, wasm included) locked a recursive mutex on every enter but unlocked it only on the outermost
+leave, so every nested enter leaked a level. The first thread to nest held the lock for good; any
+other thread taking it would block forever. Found when TSan stopped itself: `TheAsciiStringCriticalSection`
+was 16305 levels deep. Fix: GeneralsX `303d440d6`. Upstream has the same code.
+
+**TSan (native Linux, gcc 13, `-DRTS_BUILD_OPTION_TSAN=ON`):** headless replays (the CI replay plus
+three long dataset replays, ~58 game minutes) and two offscreen windowed replays to the score screen
+(lavapipe Vulkan, DXVK and miniaudio threads live): **0 races in engine code.** 18 distinct reports,
+all third party: 17 in Mesa lavapipe/LLVM (uninstrumented futex locks, likely false positives), 1 in
+SDL3's signal flag (`SDL_quit.c`, only because the run was stopped with SIGINT). Limits: native
+Linux has little engine-owned threading (the texture-loader thread is a no-op on Unix, GameSpy not
+exercised), and TSan cannot see the browser-main-thread vs engine-worker split behind §0p. Recipe
+and caveats (gcc not clang, `setarch -R`, NVIDIA driver crashes TSan) in SANITIZERS.md. Also seen:
+the windowed runs crash at exit after SIGINT (call into an unmapped address); not investigated.
+
+**ASan:** a full 9000-frame AI-vs-AI match (China vs GLA, Alpine Assault, both AIs hard): 0 reports.
+
+**UBSan, same match: 66 distinct sites, all fixed (GeneralsX `91a84fa1b`).** After the fix the
+same match reports only fdlibm's `e_sqrt.c`/`e_sqrtf.c` bit tricks (Emscripten's libc, not ours).
+- Negative float to `unsigned char` (`REAL_TO_UNSIGNEDBYTE`: radar flicker, `W3DParticleSys.cpp:367`
+  particle angle): now converted via `Int`, so it wraps as on Windows/x86 (-6 -> 250). The wasm build
+  used to saturate to 0, so this is a small visible change in rendering only; logic and replays
+  are unaffected.
+- `Dict` pairs were misaligned by 6 bytes: `DictPairData` padded to 8, key enum given a fixed type.
+- `SDL3Mouse.cpp` RIFF/ANI headers packed to 1 and each chunk bounds-checked before reading.
+- `WWMath::Float_To_Int*` shift counts masked; `setVeterancyLevelFlag` shift by -1 spelled `& 31`;
+  `WorldHeightMap::ParseObjectData` made static (was called through a null `this`).
+
+**Emscripten bug:** `-sASSERTIONS=2` falsely aborts on 64-bit GL query results above 2^32
+(`writeI53ToI64` range-checks its deliberately truncating low-word store); dx8wasm's GPU frame timer
+hits it when one frame spans a slow load. Sanitizer builds use `ASSERTIONS=1`. Worth reporting
+upstream to emscripten-core.
+
+**Static analysis and fuzzing** (cppcheck + clang-tidy over dx8wasm and our engine changes; ~470k
+mutated + 240k generated replays through the anonymiser; ~460k requests through the relay): no
+exploitable defect. Fixed:
+- Relay (`relay/src/worker.mjs` `handleReplay`): the `.rep.gz` and its `.json` are two write-once
+  puts; if the second failed, the retry got 409 and the sidecar was never written. Now a 409 retry
+  writes the missing sidecar and returns 201.
+- Anonymiser (`web/dataset-replay.js`): slot trailing fields, AI slot fields and the header's
+  name/version/build strings are now validated (ints / `[TF]{2}` / printable ASCII) and fail closed.
+- `OpfsFile::read`/`seek`: 64-bit offset math (GeneralsX `91a84fa1b`).
+
+Open follow-up: the anonymiser fuzz pass did not cover the command stream, option values such as
+the map name, or the replay trailer. Fuzz those before the dataset relay goes live.
+
+**BYO import hardening (same day):** every file is SHA-256 hashed while copied, read back and
+hashed again; the hash goes in the manifest and "Check game data" compares it. A missing required
+archive blocks the import (named in the folder step), non-English installs get a clear message,
+free space is checked first, `.gxpkg` headers are validated before any write, and a tab close
+mid-copy asks first. Tests: `web-runtime/byo-ingest-test.mjs` (hardening checks).
+
 ## HEAP. `-file … -stress` aborted at logic frame ~315: heap address zero overwritten — **FIXED 2026-11-15** ✅
 
 Found 2026-09-23: a 180 s headless soak (`MAP='Maps\Alpine Assault.map' EXTRA=-stress`, Debug, real GPU)

@@ -27,28 +27,168 @@
     return root.getDirectoryHandle(OPFS_DIR, { create: !!create });
   }
 
-  // Find a named file in the picked directory (root first, then base subdirs).
+  // Find a named file in the picked directory (root first, then base subdirs). An exact-name
+  // lookup first, because it is one call; then a case-insensitive pass, because a copy that went
+  // through a FAT/exFAT stick, a zip tool or another OS can arrive as "inizh.BIG", and OPFS-era
+  // Chrome on Linux/ChromeOS compares names case-sensitively where Windows never did.
   async function findFile(dirHandle, name) {
-    try { return await dirHandle.getFileHandle(name, { create: false }); } catch (e) {}
+    var dirs = [dirHandle];
     for (var i = 0; i < BASE_SUBDIRS.length; i++) {
+      try { dirs.push(await dirHandle.getDirectoryHandle(BASE_SUBDIRS[i], { create: false })); }
+      catch (e) {}
+    }
+    for (var d = 0; d < dirs.length; d++) {
+      try { return await dirs[d].getFileHandle(name, { create: false }); } catch (e) {}
+    }
+    var lower = name.toLowerCase();
+    for (var k = 0; k < dirs.length; k++) {
       try {
-        var sub = await dirHandle.getDirectoryHandle(BASE_SUBDIRS[i], { create: false });
-        return await sub.getFileHandle(name, { create: false });
+        for await (var entry of dirs[k].values()) {
+          if (entry.kind === 'file' && entry.name.toLowerCase() === lower) return entry;
+        }
       } catch (e) {}
     }
     return null;
   }
 
-  async function writeToOPFS(assetDir, relPath, file, onProgress) {
-    // relPath may contain '/', create intermediate OPFS dirs.
+  // findFile plus the File itself, with an empty file treated as absent: a 0-byte INIZH.big is
+  // what an interrupted copy or a cloud-sync placeholder leaves behind, and importing it would
+  // pass every size check (the manifest would simply record 0) and then fail deep in the engine.
+  async function locate(dirHandle, name) {
+    var fh = await findFile(dirHandle, name);
+    if (!fh) return null;
+    var file = await fh.getFile();
+    return file.size > 0 ? file : null;
+  }
+
+  // ---- errors the player can act on ----
+  //
+  // The raw DOMException names are what used to reach the install screen. Each of these has a
+  // concrete cause and a concrete fix, so say both.
+  function readError(e, name) {
+    var n = e && e.name;
+    if (n === 'NotReadableError' || n === 'NotFoundError') {
+      var err = new Error('Could not read ' + name + ' from your game folder. The file changed while it ' +
+        'was being copied, or the drive was disconnected. Check the folder is still there and try again.');
+      err.code = 'source-unreadable';
+      return err;
+    }
+    return e;
+  }
+  function writeError(e) {
+    if (e && e.name === 'QuotaExceededError') {
+      var err = new Error('The browser ran out of storage space while copying. Free up disk space ' +
+        '(or remove other site data in the browser settings) and try again.');
+      err.code = 'quota';
+      return err;
+    }
+    return e;
+  }
+
+  // Copy a File/Blob into OPFS and prove it landed: the bytes are hashed (SHA-256) on the way
+  // in, the written file is read back and hashed again, and anything short of an exact match is
+  // an error rather than an install. Before this, createWritable().write(file) was trusted
+  // outright, and the only later check anywhere was the size.
+  //
+  // Chunked through File.slice so nothing larger than one chunk is ever in memory: the biggest
+  // archive is ~330 MB. Returns the hex digest for the manifest.
+  var CHUNK = 8 * 1048576;
+  async function writeVerified(assetDir, relPath, blob, onBytes, label) {
+    var M = window.GXByoManifest, name = label || relPath;
     var parts = relPath.split('/');
     var dir = assetDir;
     for (var i = 0; i < parts.length - 1; i++) dir = await dir.getDirectoryHandle(parts[i], { create: true });
     var fh = await dir.getFileHandle(parts[parts.length - 1], { create: true });
-    var w = await fh.createWritable();
-    await w.write(file);
-    await w.close();
-    if (onProgress) onProgress(file.size);
+
+    var sha = new M.Sha256(), w;
+    try { w = await fh.createWritable(); } catch (e) { throw writeError(e); }
+    try {
+      for (var off = 0; off < blob.size; off += CHUNK) {
+        var u8;
+        try {
+          u8 = new Uint8Array(await blob.slice(off, Math.min(off + CHUNK, blob.size)).arrayBuffer());
+        } catch (e) { throw readError(e, name); }
+        sha.update(u8);
+        try { await w.write(u8); } catch (e) { throw writeError(e); }
+        if (onBytes) onBytes(u8.length);
+      }
+      try { await w.close(); } catch (e) { throw writeError(e); }
+    } catch (e) {
+      // abort() discards the swap file, so a failed copy never replaces a good file on disk.
+      try { await w.abort(); } catch (e2) {}
+      throw e;
+    }
+    var want = sha.hex();
+
+    var back = await fh.getFile();
+    var got = back.size === blob.size ? await M.hashBlob(back) : null;
+    if (got !== want) {
+      var err = new Error(name + ' did not copy correctly (' +
+        (got === null ? 'wrong size on disk' : 'contents differ on disk') +
+        '). Try the import again; if it keeps happening, the browser storage may be failing.');
+      err.code = 'verify';
+      throw err;
+    }
+    return want;
+  }
+
+  // Free space for a copy of `needBytes`, less what it overwrites. createWritable() writes to a
+  // swap file and swaps it in on close, so the largest single file is briefly stored twice.
+  // estimate() is approximate and some browsers return nothing; only a clear shortfall blocks.
+  async function checkSpace(assetDir, plan) {
+    var est;
+    try { est = await navigator.storage.estimate(); } catch (e) { return; }
+    if (!est || !est.quota) return;
+    var need = 0, largest = 0, reclaimed = 0;
+    for (var i = 0; i < plan.length; i++) {
+      need += plan[i].size;
+      if (plan[i].size > largest) largest = plan[i].size;
+      try { reclaimed += (await (await window.GXByoManifest.handleAt(assetDir, plan[i].path)).getFile()).size; }
+      catch (e) {}
+    }
+    var free = est.quota - (est.usage || 0) + reclaimed;
+    if (free < need + largest) {
+      var MB = 1048576;
+      var err = new Error('Not enough browser storage for the game data: about ' +
+        Math.ceil((need + largest) / MB) + ' MB is needed and about ' + Math.floor(free / MB) +
+        ' MB is free. Free up disk space and try again.');
+      err.code = 'quota';
+      throw err;
+    }
+  }
+
+  // The archives a game cannot boot without. The base-game ones (Textures.big, W3D.big, ...) are
+  // NOT here: a Zero-Hour-only install lacks them and still plays, with some content missing,
+  // which the scan step already warns about.
+  function requiredArchives() {
+    var G = window.GXByoGroups;
+    return G.GROUPS.core.zh.concat(G.GROUPS.ingame.zh);
+  }
+
+  // A non-English install has GermanZH.big etc. instead of EnglishZH.big. The browser build
+  // always runs in English (no registry, so the language is the default), so that install is
+  // missing required files -- and "EnglishZH.big is missing" alone would confuse its owner.
+  var LANGUAGE_RE = /^(German|French|Spanish|Italian|Korean|Chinese|Polish|Brazilian|Japanese|Russian)ZH\.big$/i;
+  async function otherLanguages(dirHandle) {
+    var out = [];
+    try {
+      for await (var e of dirHandle.values()) {
+        var m = e.kind === 'file' && LANGUAGE_RE.exec(e.name);
+        if (m) out.push(m[1][0].toUpperCase() + m[1].slice(1).toLowerCase());
+      }
+    } catch (e2) {}
+    return out;
+  }
+
+  function missingMessage(missing, langs) {
+    var msg = 'Required game files are missing from this folder: ' + missing.join(', ') + '.';
+    if (langs.length) {
+      msg += ' This looks like a ' + langs.join('/') + ' installation; the browser version needs ' +
+        'the English game files.';
+    } else {
+      msg += ' Pick the Zero Hour folder that contains INIZH.big.';
+    }
+    return msg;
   }
 
   // ---- ingest (wizard step 6, and repair) ----
@@ -72,36 +212,54 @@
 
     // Pre-pass: locate and total. getFile() is metadata-only, so this reads no bytes and gives
     // the progress bar a real denominator instead of a file count.
-    var found = [], total = 0;
+    var found = [], total = 0, missing = [], required = requiredArchives();
     for (var i = 0; i < wanted.length; i++) {
       status('Checking ' + wanted[i].name + ' (' + (i + 1) + '/' + wanted.length + ')');
-      var fh = await findFile(dirHandle, wanted[i].name);
-      if (!fh) { console.warn('[byo] not found (skipping):', wanted[i].name); continue; }
-      var file = await fh.getFile();
+      var file = await locate(dirHandle, wanted[i].name);
+      if (!file) {
+        if (required.indexOf(wanted[i].name) >= 0) missing.push(wanted[i].name);
+        else console.warn('[byo] not found (skipping):', wanted[i].name);
+        continue;
+      }
       found.push({ name: wanted[i].name, group: wanted[i].group, file: file });
       total += file.size;
     }
 
-    // A first run that finds no archives has the wrong folder, and saying so before writing
-    // anything is the kindest failure available. A REPAIR is different: `wanted` holds archives
-    // only, so a repair whose damaged entries are all loose Data/Scripts files filters to an
-    // empty list against a folder that is perfectly fine. Throwing there would tell the player
-    // their install folder is wrong and leave a full re-import as the only way out, so the
-    // emptiness check moves past the Data/Scripts pass below and fires only if the run genuinely
-    // copies nothing.
+    // A first run that finds no archive at all has the wrong folder; say that plainly rather
+    // than listing eight missing files.
     if (found.length === 0 && !opts.only) {
       throw new Error('No game files found here — pick the folder that contains INIZH.big.');
     }
 
+    // A required archive that is absent fails the import BEFORE anything is written. It used to
+    // be skipped with a console.warn, which produced an "installed" game that could not boot.
+    // This holds for a repair too: a repair asked for MapsZH.big and cannot find it has nothing
+    // to repair with.
+    if (missing.length) {
+      var e = new Error(missingMessage(missing, await otherLanguages(dirHandle)));
+      e.code = 'missing'; e.missing = missing;
+      throw e;
+    }
+
+    // A REPAIR whose damaged entries are all loose Data/Scripts files filters `wanted` (archives
+    // only) to an empty list against a folder that is perfectly fine. Throwing there would tell
+    // the player their install folder is wrong and leave a full re-import as the only way out,
+    // so for repairs the emptiness check sits after the Data/Scripts pass below and fires only
+    // if the run genuinely copies nothing.
+
+    await checkSpace(assetDir, found.map(function (f) { return { path: f.name, size: f.file.size }; }));
+
     var GB = 1073741824, written = 0, entries = [];
+    function tick(n) {
+      written += n;
+      progress(total ? Math.min(written / total, 1) : 1,
+        (written / GB).toFixed(2) + ' of ' + (total / GB).toFixed(2) + ' GB');
+    }
     for (var j = 0; j < found.length; j++) {
       status('Copying ' + found[j].name + ' (' + (j + 1) + '/' + found.length + ')');
-      await writeToOPFS(assetDir, found[j].name, found[j].file);
-      written += found[j].file.size;
+      var sha = await writeVerified(assetDir, found[j].name, found[j].file, tick, found[j].name);
       entries.push({ name: found[j].name, path: found[j].name,
-        size: found[j].file.size, group: found[j].group });
-      progress(total ? written / total : 1,
-        (written / GB).toFixed(2) + ' of ' + (total / GB).toFixed(2) + ' GB');
+        size: found[j].file.size, group: found[j].group, sha256: sha });
     }
 
     // Loose Data\<dir> content that lives OUTSIDE the .big archives. Under a megabyte in total,
@@ -132,10 +290,14 @@
           var rel = 'Data/' + sub + '/' + se.name;
           status('Copying ' + rel);
           var sf = await se.getFile();
-          await writeToOPFS(assetDir, rel, sf);
-          entries.push({ name: se.name, path: rel, size: sf.size, group: 'core' });
+          var lsha = await writeVerified(assetDir, rel, sf, null, rel);
+          entries.push({ name: se.name, path: rel, size: sf.size, group: 'core', sha256: lsha });
         }
-      } catch (e) { /* this directory is optional; the others still get their turn */ }
+      } catch (e) {
+        // The directory itself is optional (NotFoundError from getDirectoryHandle). A copy that
+        // started and then failed is not: it is the same disk/quota/verify failure as above.
+        if (e && (e.code === 'quota' || e.code === 'verify' || e.code === 'source-unreadable')) throw e;
+      }
     }
 
     // Nothing at all was copied -- no archive matched and no loose script file existed either.
@@ -187,33 +349,69 @@
     var progress = opts.onProgress || function () {};
     var assetDir = await getAssetDir(true);
     var G = window.GXByoGroups;
-    var entries = [], off = 0, GB = 1073741824;
+    var plan = [], off = 0, GB = 1073741824;
     function str(u8, s, n) { var t = ''; for (var i = s; i < s + n && u8[i]; i++) t += String.fromCharCode(u8[i]); return t; }
+    function bad(why) {
+      var e = new Error('This package is damaged (' + why + '). Make it again from the game folder.');
+      e.code = 'package'; return e;
+    }
+
+    // Pass 1, headers only: build the plan and validate it before a single byte is written, so a
+    // truncated download or a package missing INIZH.big fails up front instead of half-installed.
+    status('Reading package');
     while (off + 512 <= file.size) {
-      var hdr = new Uint8Array(await file.slice(off, off + 512).arrayBuffer());
+      var hdr;
+      try { hdr = new Uint8Array(await file.slice(off, off + 512).arrayBuffer()); }
+      catch (e) { throw readError(e, file.name || 'the package'); }
       var name = str(hdr, 0, 100);
       if (!name) break;                                        // two zero blocks end a tar
       var prefix = str(hdr, 345, 155);                         // ustar long-path field
       if (prefix) name = prefix + '/' + name;
-      var size = parseInt(str(hdr, 124, 12).trim(), 8) || 0;
+      var sizeField = str(hdr, 124, 12).trim();
+      if (!/^[0-7]*$/.test(sizeField)) throw bad('unreadable entry header');
+      var size = parseInt(sizeField || '0', 8);
       var type = hdr[156];
       name = name.replace(/^(\.\/|\/)+/, '');
       var dataOff = off + 512;
+      if (dataOff + size > file.size) throw bad('it ends early, likely an incomplete download');
       off = dataOff + Math.ceil(size / 512) * 512;
       if (type !== 0 && type !== 48) continue;                 // regular files only ('\0' or '0')
+      // No '..' segments: a crafted package must not write outside the asset directory's layout.
+      if (name.split('/').indexOf('..') >= 0) continue;
       var base = name.split('/').pop();
       var dest = null, group = 'core';
       if (/\.big$/i.test(base)) { dest = base; group = G.groupOf(base) || 'core'; }
       else if (name.indexOf('Data/') === 0) dest = name;
-      if (!dest) continue;
-      status('Extracting ' + dest);
-      await writeToOPFS(assetDir, dest, file.slice(dataOff, dataOff + size));
-      entries.push({ name: base, path: dest, size: size, group: group });
-      progress(Math.min(off / file.size, 1),
-        (Math.min(off, file.size) / GB).toFixed(2) + ' of ' + (file.size / GB).toFixed(2) + ' GB');
+      if (!dest || size === 0) continue;
+      plan.push({ name: base, path: dest, size: size, group: group, off: dataOff });
     }
-    if (!entries.some(function (e) { return /\.big$/i.test(e.name); })) {
+    if (!plan.some(function (e) { return /\.big$/i.test(e.name); })) {
       throw new Error('No archives found in this package — is it a .gxpkg made from a Zero Hour install?');
+    }
+    var have = {};
+    plan.forEach(function (p) { have[p.path.toLowerCase()] = true; });
+    var missing = requiredArchives().filter(function (n) { return !have[n.toLowerCase()]; });
+    if (missing.length) {
+      var me = new Error('This package is missing required game files: ' + missing.join(', ') +
+        '. Make it again from a complete English Zero Hour install.');
+      me.code = 'missing'; me.missing = missing;
+      throw me;
+    }
+    await checkSpace(assetDir, plan);
+
+    // Pass 2: copy and verify.
+    var total = 0, written = 0, entries = [];
+    plan.forEach(function (p) { total += p.size; });
+    function tick(n) {
+      written += n;
+      progress(Math.min(written / total, 1),
+        (written / GB).toFixed(2) + ' of ' + (total / GB).toFixed(2) + ' GB');
+    }
+    for (var k = 0; k < plan.length; k++) {
+      var p = plan[k];
+      status('Extracting ' + p.path);
+      var sha = await writeVerified(assetDir, p.path, file.slice(p.off, p.off + p.size), tick, p.path);
+      entries.push({ name: p.name, path: p.path, size: p.size, group: p.group, sha256: sha });
     }
     var manifest = { schema: 1, createdAt: new Date().toISOString(),
       selection: { music: true, speech: true }, skirmishOnly: false, files: entries };
@@ -420,10 +618,10 @@
 
       var wanted = def.zh.concat(def.base);
       for (var j = 0; j < wanted.length; j++) {
-        var fh = await findFile(dirHandle, wanted[j]);
-        if (!fh) { missing.push(wanted[j]); continue; }
+        var sf = await locate(dirHandle, wanted[j]);
+        if (!sf) { missing.push(wanted[j]); continue; }
         found.push(wanted[j]);
-        bytes += (await fh.getFile()).size;
+        bytes += sf.size;
       }
 
       groups[def.id] = { id: def.id, label: def.label, required: def.required,
@@ -433,8 +631,16 @@
     var totalRequired = 0;
     ids.forEach(function (id) { if (G.GROUPS[id].required) totalRequired += groups[id].bytes; });
 
+    // Every required Zero Hour archive must be present to continue (ingest enforces the same).
+    var missingRequired = requiredArchives().filter(function (n) {
+      return groups.core.missing.indexOf(n) >= 0 || groups.ingame.missing.indexOf(n) >= 0;
+    });
+    var langs = missingRequired.length ? await otherLanguages(dirHandle) : [];
+
     return { groups: groups, hasBase: hasBase, bikCount: bikCount, bikBytes: bikBytes,
-      totalRequiredBytes: totalRequired };
+      totalRequiredBytes: totalRequired, missingRequired: missingRequired,
+      otherLanguages: langs,
+      missingMessage: missingRequired.length ? missingMessage(missingRequired, langs) : null };
   }
 
   // ---- boot in place after the wizard ----
