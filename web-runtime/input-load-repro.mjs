@@ -6,7 +6,7 @@
 // load stops, 45 s of recovery probes classify an occurrence TRANSIENT (input comes back) or STICKY
 // (still dead >= 30 s after the load stopped -- the player-facing bug).
 //
-// Usage: LOAD_PCT=0|50|100|200 [MODE=outside|blur|esc|clicks: single-shape mechanism runs] [RUN=label] [DUR_S=150] [THROTTLE=4] [MODE=stuck] \
+// Usage: LOAD_PCT=0|50|100|200 [MODE=outside|blur|esc|clicks|flood: single-shape mechanism runs; flood = page-thread pointermove bursts, FLOOD_MS=1500] [RUN=label] [DUR_S=150] [THROTTLE=4] [MODE=stuck] \
 //          node web-runtime/input-load-repro.mjs
 //   LOAD_PCT   stress-ng workers = round(LOAD_PCT/100 * logical cores); load runs from just before START
 //              until the match phase ends (the shell/boot runs on a quiet machine).
@@ -377,6 +377,8 @@ if (MODE === 'stuck') {
 }
 
 // ---- match phase: the owner's case, first ~30 s emphasised (shorter cycle) ----
+const FLOOD_MS = Number(process.env.FLOOD_MS || 1500);
+let floodEvents = 0;
 const tEnd = T() + (MODE === 'stuck' ? 0 : DUR_S);
 let cycle = 0;
 while (T() < tEnd) {
@@ -386,6 +388,22 @@ while (T() < tEnd) {
     await escProbe();
     if (cycle % 3 === 0) await afterPress(await pressRecord('click', normalClick));
     if (!batteryDone && !process.env.NO_BATTERY && keyboard.length >= 2 && keyboard.slice(-2).every((k) => !k.opened)) { batteryDone = true; healedBy = await deadBattery(); }
+    if (T() > tEnd + 120) break;
+    continue;
+  }
+  if (MODE === 'flood') {   // race run: a burst of page-thread pointermoves (SDL pushes each one into its event
+    // queue from the BROWSER MAIN thread while the engine thread polls it), then a trusted click to see if input survived
+    const n = await page.evaluate(async (ms) => { const cv = document.getElementById('canvas'); const r = cv.getBoundingClientRect();
+      const end = performance.now() + ms; let i = 0;
+      while (performance.now() < end) {
+        for (let k = 0; k < 200; k++, i++) cv.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse', pointerId: 1, buttons: 0,
+          clientX: r.left + r.width * (0.3 + 0.4 * Math.random()), clientY: r.top + r.height * (0.3 + 0.3 * Math.random()) }));
+        await new Promise((res) => setTimeout(res, 0));
+      }
+      return i; }, FLOOD_MS).catch(() => 0);
+    floodEvents += n;
+    await afterPress(await pressRecord('click', normalClick));
+    if (cycle % 3 === 0) await escProbe();
     if (T() > tEnd + 120) break;
     continue;
   }
@@ -455,6 +473,7 @@ const res = { run: RUN, loadPct: LOAD_PCT, workers: WORKERS, throttle: THROTTLE,
   first30: { presses: first30.length, notLanded: first30.filter((p) => !p.landed).length },
   byKind: Object.fromEntries(['click', 'up-outside', 'up-after-blur'].map((k) => [k, { n: matchPresses.filter((p) => p.kind === k).length, notLanded: matchPresses.filter((p) => p.kind === k && !p.landed).length }])),
   esc: { probes: keyboard.length, notOpened: keyboard.filter((k) => !k.opened).length, maxLagS: Math.max(0, ...keyboard.map((k) => k.lagS)) },
+  floodEvents: MODE === 'flood' ? floodEvents : undefined,
   recover: recoverProbes, maxSdlButtons: maxBtn, final: fin, deficit: fin.pgDown - fin.sdl - fin.dropSdl,
   verdicts: verdicts.filter((v) => !/mouse idle while sim runs|self-heal/.test(v.text)), wmRefused: wmRefused.length, aborts: aborts.slice(0, 3),
   clickLogsTail: clickLogs.slice(-3), battery: battery.length ? battery : undefined, healedBy, motionEnd, consoleTail: consoleRing.slice(-25) };
