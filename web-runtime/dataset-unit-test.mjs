@@ -97,6 +97,45 @@ const has = (buf, s) => buf.includes(Buffer.from(Buffer.from(s, 'utf8').toString
   const p = parseReplay(t); const u = Buffer.from(t); u[p.commands[0].offset + 13] = 42;
   assert.throws(() => R.anonymise(new Uint8Array(u)), /unknown argument type/, 'refuses an unknown argument type'); n++;
 }
+// --- fail closed: slot fields and header strings that are written back verbatim ---
+{
+  const refuses = (buf, re, msg) => { assert.throws(() => R.anonymise(new Uint8Array(buf)), re, msg); n++; };
+  const withOptions = (o) => synthReplay({ options: o });
+  // A hostname in a human slot's trailing fields survived before: the (old) ALICE-HOME-PC leak.
+  refuses(withOptions(SKIRMISH_OPTIONS.replace('HZorblax Quux,0,8088,TT,0,-1,0,-1,0', 'HAliceLiddell,C0A8B20A,ALICE-HOME-PC,TT,0,-1,0,-1,0')),
+    /replay: human slot 0 has a bad field 1/, 'refuses a hostname in the port field');
+  refuses(withOptions(SKIRMISH_OPTIONS.replace('8088,TT,0,-1,0,-1,0', '8088,TT,0,-1,0,-1,ALICE-HOME-PC')),
+    /replay: human slot 0 has a bad field 7/, 'refuses text in the last human field');
+  for (const flag of ['tt', 'TX', 'T', 'TTT', '', '1T'])
+    refuses(withOptions(SKIRMISH_OPTIONS.replace('8088,TT,', `8088,${flag},`)), /replay: human slot 0 has a bad field 2/, `refuses human flag ${JSON.stringify(flag)}`);
+  for (const bad of ['', '-', '1.5', '0x10', ' 1', '+1'])
+    refuses(withOptions(SKIRMISH_OPTIONS.replace('TT,0,-1,0,-1,0', `TT,${bad},-1,0,-1,0`)), /replay: human slot 0 has a bad field 3/, `refuses human int ${JSON.stringify(bad)}`);
+  // AI slot with a non-int field.
+  refuses(withOptions(SKIRMISH_OPTIONS.replace('CE,1,-1,1,-1', 'CE,1,-1,1,alice')), /replay: AI slot 1 has a bad field/, 'refuses a non-int AI field');
+  refuses(withOptions(SKIRMISH_OPTIONS.replace('CE,1,-1,1,-1', 'CE,1,x,1,-1')), /replay: AI slot 1 has a bad field/, 'refuses a non-int AI template');
+  refuses(withOptions(SKIRMISH_OPTIONS.replace('CE,1,-1,1,-1', 'CE,,-1,1,-1')), /replay: AI slot 1 has a bad field/, 'refuses an empty AI field');
+  // Header strings (replay name, version, build time) must be printable ASCII.
+  const base = synthReplay();
+  const patchU16 = (str, repl) => {
+    const at = base.indexOf(Buffer.from(str + '\0', 'utf16le'));
+    ok(at > 0, 'header string located: ' + str);
+    const out = Buffer.from(base); Buffer.from(repl, 'utf16le').copy(out, at); return out;
+  };
+  // The replay name is replaced by the fixed "Last Replay", whatever it held (display-only).
+  for (const nm of ['Alice\u00e4 Home', 'ALICE-HOME-PC', '\u540d\u524d\u540d\u524d\u540d'])  {
+    const buf = Buffer.concat([base.subarray(0, 28), Buffer.from(nm + '\0', 'utf16le'), base.subarray(28 + 'Last Replay'.length * 2 + 2)]);
+    const r = anon(buf), r0 = anon(base);
+    ok(!r.b.includes(Buffer.from(nm, 'utf16le')) && r.b.includes(Buffer.from('Last Replay\0', 'utf16le')), `replay name ${JSON.stringify(nm)} replaced by the fixed name`);
+    eq(r.b, r0.b, 'output equals the output for the original replay name (all offsets re-based)');
+  }
+  refuses(patchU16('Version 1.04', 'Version 1.0\u540d'), /replay: version string is not printable ASCII/, 'refuses a non-ASCII version');
+  refuses(patchU16('Dec 13 2026', 'Dec 13 202\u00fc'), /replay: build time string is not printable ASCII/, 'refuses a non-ASCII build time');
+  // Valid input is unchanged: ASCII header strings, 0 and negative ints, every T/F flag pair.
+  for (const flag of ['TT', 'TF', 'FT', 'FF']) {
+    const o = SKIRMISH_OPTIONS.replace('8088,TT,', `8088,${flag},`);
+    ok(anon(withOptions(o)).b.toString('latin1').includes(`S=HP1,0,8088,${flag},0,-1,0,-1,0:`), `flag ${flag} accepted and kept`);
+  }
+}
 // --- sabotage: the checks above would notice a no-op anonymiser ---
 {
   const raw = synthReplay({ options: MP_OPTIONS });
