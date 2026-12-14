@@ -277,6 +277,26 @@ placeholder row). They cost nothing next to the ~4-minute boot they save.
 
 ---
 
+### 4a. A busy machine is part of the test; a red input gate is not proof of load (2026-12-14)
+
+`skirmish-soak-test.mjs` and `click-consumer-test.mjs` failed twice while another project's headless tests
+ran (loadavg ~29) and passed 5/5 on a quiet box, which read as "load breaks input". A controlled
+experiment (`web-runtime/input-load-repro.mjs`, 75 runs, see OPEN-ITEMS §0p 2026-12-14) says otherwise:
+- **The dead-input state is real and load-independent.** 3 of 60 runs without injected load died (page counts
+  presses, `input.sdl_left_down` flat, ESC dead, `logic.frame` advancing, never recovers), one at loadavg 5;
+  0 of 15 with `stress-ng` up to 200% of cores. So a red soak of that shape is a genuine rare input death
+  (about 4% of a 3-minute match), not a busy-box artefact, and a green 5/5 on a quiet box proves little.
+  Do not rerun until green and call it load.
+- **The timeouts are not what failed.** Under 200% injected load the match still started within 13 s of
+  START and ESC opened the quit menu within 2 s; input is not delayed by CPU starvation at these levels.
+- **`[gxwm] winUnsetModal REFUSED ... (head=-1)` is background noise** (~60/s in every healthy run), not a
+  symptom; do not cite it as evidence of the dead state.
+- **A 1 Hz oracle needs a settle window, and a lost-press verdict needs the cumulative reconcile**: judge a
+  press 4 s after the release and re-check against the cumulative counters at the end; a late batch is not a
+  loss.
+- Machines are never quiet here (other agents' Chromes): both gates now print `[load] start/end` (the
+  `scripts/loadavg.mjs` stamp) so a red run is read against the box. Measure the loadavg, do not assume it.
+
 ## 4b. Three traps the BYO wizard added (2026-08-06)
 
 - **A test that is red and unreferenced by `ci.sh` is indistinguishable from one that passes.**

@@ -333,6 +333,107 @@ reach the page but not SDL" verdict was a false alarm caused by comparing instan
 (from 5-14 per soak run to 4) but did not remove them, so that verdict alone is not evidence
 of a lost click on any version. Still open; needs a capture from a real machine.
 
+**2026-12-14: the dead state REPRODUCED headlessly, and it is not caused by CPU load.** Question: does
+"under heavy CPU load the §0p state reproduces; busy machines are a likely trigger" hold? Rig:
+`web-runtime/input-load-repro.mjs` (boot a skirmish on the Release engine, real GPU; for 150 s move,
+left-click terrain, press/release ESC, presses whose mouse-up lands outside the canvas or after a window
+blur + background tab; 1 Hz sampling of every hop counter, `input.sdl_buttons`, `gui.*`, `logic.frame`;
+then 40-45 s of recovery probes after the load stops; a "dead-state battery" runs the first time 3 presses in
+a row do not reach SDL). Load is `stress-ng --cpu N` started and killed by the script itself (own process
+group, `--timeout` as a second stop), from just before START until the match phase ends. The box was
+**never quiet** (foreign load 5-37 on 32 cores, other agents' Chromes), so the table gives the *measured*
+1-minute loadavg mean per run, not only the nominal level.
+
+| nominal load (stress-ng workers) | runs | measured load1 mean (min / median / max) | dead-input occurrences | transient | sticky | worst START-to-match / worst ESC lag |
+|---|---|---|---|---|---|---|
+| 0 (none of mine) | 5 | 5 / 18 / 37 | 1 | 0 | **1** | 6 s / 2 s |
+| 50% (16) | 5 | 17 / 23 / 71 | 0 | 0 | 0 | 8 s / 2 s |
+| 100% (32) | 5 | 29 / 32 / 34 | 0 | 0 | 0 | 8 s / 1.8 s |
+| 200% (64) | 5 | 51 / 57 / 87 | 0 | 0 | 0 | 13 s / 1.8 s |
+| mechanism and wider runs, no injected load, 2-5 game instances in parallel: lost-mouse-up shapes only (8), plain (37), ESC-only (6), clicks-only (4) | 55 | 4.5 / 14 / 57 | 2 | 0 | **2** | 9 s / 2 s |
+
+Totals: 75 runs, 1,889 match-phase presses (1,402 plain clicks, 267 up-outside, 220 up-after-blur) and 582
+ESC probes. **3 STICKY occurrences, 0 TRANSIENT.** With
+stress-ng on (15 runs, up to 200% of cores, loadavg up to 87): 0 occurrences, 0 late or lost presses,
+ESC always open within 2 s, match start at most 13 s after START. Without it: 3 of 60 runs. 3/60 vs 0/15
+is not a significant difference; what it excludes is a strong load effect (a 200% CPU burn never even
+delayed input beyond the 4 s settle window). Pure CPU starvation does not produce this state.
+
+The three sticky runs (all with the engine still ticking, `logic.frame` advancing about 30/s):
+
+| run | onset | loadavg at onset | other browser instances | page presses vs `input.sdl_left_down` | `input.sdl_buttons` at rest | ESC | recovered |
+|---|---|---|---|---|---|---|---|
+| L0-r2 | 11 s after match start, right after a press whose mouse-up was outside the canvas | 30 (foreign) | foreign Chromes | 35 vs 6 | 0 | quit menu never opens (4 of 5 probes) | no, 200 s later still dead; load had stopped |
+| M-outside-3 | 177 s after match start, during recovery | 22 | 2-3 of mine | 45 vs 41 | 0 | dead | no, 45 s |
+| Qa-6 | 165 s after match start, during recovery | 5 | 2 of mine | 42 vs 33 | 0 | dead | no, 48 s while every remedy was tried |
+
+In every case: the page counted each press and release (trusted `pointerdown` on the canvas and
+`pointerup` on the document, equal counts, no `pointercancel`), `document.hasFocus()` true, canvas
+focused, no pointer capture or lock; `input.sdl_left_down`, `input.wm_left_down` and the `input.click`
+records simply stop; `sdl_left_down_dropped` and `sdl_ring_full_dropped` stay 0; `gui.modal`,
+`gui.captor`, `gui.grab` 0, `gui.input_enabled` 1, `logic.paused` 0, `engine.active` 1. **The keyboard is
+dead too** (ESC does not open the quit menu; a synthetic Escape on the canvas does not either). This is
+the state the soak's round-4 failure showed (page-but-not-SDL plus ESC dead while `logic.frame` advances),
+so that failure was real input death, not a harness lie; it is also what the owner described.
+
+What the battery established on Qa-6 (the only occurrence where it ran while the page was alive; the
+other two died before it existed or outside the match loop):
+- a synthetic `pointerdown` held on the canvas makes the `input.sdl_buttons` gauge read **1**: SDL's JS
+  handlers still run and SDL's own button state still updates. So the page-to-SDL hop is alive;
+- a synthetic `pointerdown`+`pointerup` and a synthetic Escape produce **no** engine-side counter and no
+  quit menu: the loss is **downstream of SDL's state machine, between SDL's event queue and the
+  engine's `SDL3Mouse::addSDLEvent` / `SDL3Keyboard::addSDLEvent`** (`SDL3GameEngine::pollSDL3Events`
+  still runs: it publishes the 1 Hz gauge). Candidates: `SDL_PollEvent` not surfacing events (SDL's queue
+  caps at 65,535 events and then `SDL_PushEvent` fails silently), or events surfacing and being dropped before
+  the counter. **Not located**: the Release engine exposes neither the queue depth nor the poll result;
+- none of these revived it: `canvas.focus()`, a synthetic and a trusted pointer leave+enter, window
+  blur+focus events, a background tab and back, a trusted right click. Reload is the only known remedy.
+
+**Ruled out (with the evidence):**
+- *A lost mouse-up leaving SDL's left button "down"* (the leading hypothesis): `input.sdl_buttons` was 0 at
+  rest in every occurrence; 487 presses whose mouse-up was outside the canvas or after a blur + tab switch
+  produced 5 not-landed presses, all inside the already-dead L0-r2 run, none before it died; SDL registers the up
+  through a `document`-level `pointerup` listener (SDL3 emscripten backend, `SDL_emscriptenevents.c`:
+  down on the canvas, up on `document`), so a release outside the canvas still arrives (page up count ==
+  down count in all 75 runs). Forced experiment (`MODE=stuck`: a synthetic `pointerdown` the browser never saw,
+  so SDL believes LEFT is held; the gauge reads 1): the **first** real click is dropped, its release clears
+  the state, the second click works, and the state never recurs. A stuck button costs one click, never "clicks
+  do nothing for ever", and it cannot kill the keyboard.
+- *CPU load as the trigger*: above. *Page-only starvation* (CDP `setCPUThrottlingRate`): not run, unnecessary
+  after the above; the script supports `THROTTLE=n`.
+- *Harness artefacts*: counters and per-press fates are reconciled against cumulative engine counters with
+  a 4 s settle (1 Hz batches), a late batch never counted as a loss, input is released and clicked with
+  frame-counted waits (`cdp-input.mjs`), and the dead state persisted for minutes after all injected load
+  stopped, with synthetic non-CDP events dead too.
+- *The `[gxwm] winUnsetModal REFUSED id=... (head=-1)` storm* is **not** a signal: it is ~60 lines/s in every
+  healthy run from the first frame (10,000-12,000 per run, load 0 to 200%). It means some window callback
+  calls `winUnsetModal` on a window that is not modal, every frame, and that is harmless noise. (Whoever
+  reads the soak's trace should discount it.)
+
+**Verdict on the claim: REFUTED as stated.** "Heavy CPU load reproduces §0p" is not supported (0/15 under
+up to 200% injected CPU load) and "heavy tests are only reliable on a quiet machine" is the wrong lesson:
+the dead state occurred at loadavg 5 (Qa-6), roughly **4% of runs of a 3-minute match, independent of
+injected load**. An 8-minute soak (5 matches) therefore has a double-digit-percent chance of hitting it on a
+perfectly quiet machine, so a soak failure of this shape is a real, rare engine/SDL input death, not
+evidence of a busy box, and a run of 5/5 passes proves little. What this does not exclude: concurrent
+browser/GPU instances (other projects' headless Chromes) as an aggravating factor. All three sticky runs
+had two or more WebGL browsers running at once, but so did many clean runs, and the sample is too small to say.
+The soak's second failure (score screen -> shell map did not load in 180 s) is a different symptom and was
+not investigated here.
+
+**Proposed fix (NOT implemented; needs the location first).**
+1. Instrument the engine (one build): in `pollSDL3Events` publish 1 Hz gauges `input.sdl_queue_depth`
+   (`SDL_PeepEvents(nullptr, 0, SDL_PEEKEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST)`), a counter of events
+   returned by `SDL_PollEvent` per type, and `SDL_GetError()` text when it is non-empty. The next occurrence then
+   says "queue full / empty / events dropped after poll". Add them to the dead-input snapshot.
+2. Page side, today: treat "page presses rising, `input.sdl_left_down` flat for 6 s, and `engine.active` 1"
+   joined with an ESC that does nothing as a real dead verdict (it already is, via the 3-verdict rule), and make the
+   toast's first line "Input stopped responding: reload the page" since reload is the only remedy found.
+3. Once located: a self-heal in the engine (drain/flush the SDL queue, or re-run input init) if the
+   cause is queue state; otherwise a fix at the producer.
+Repro for the next session: `LOAD_PCT=0 DUR_S=150 node web-runtime/input-load-repro.mjs`, about 4%
+per run; run it 3-4 in parallel (own `PORT`) to collect occurrences faster, and read `*.json` `battery` entries.
+
 **Opt-in gameplay dataset (scheduled 2026-12-13; R1 built, nothing collected from players yet).**
 Scope, replay-first: at match end, a consenting player's replay (player names replaced by P1..P8,
 plus the build stamp) is compressed and sent through a small relay to object storage, then archived
