@@ -164,8 +164,134 @@ check(r.scriptsOnlyFiles.includes('INIZH.big'),
   'the scripts-only repair merges into the manifest instead of dropping the archives');
 check(/No game files found/.test(r.wrongFolderError || ''),
   'a genuinely wrong folder still fails on a first run');
-check(/No game files found/.test(r.wrongFolderRepairError || ''),
-  'a genuinely wrong folder still fails on a repair too — the error moved, it did not go away');
+check(/missing/.test(r.wrongFolderRepairError || '') && /INIZH\.big/.test(r.wrongFolderRepairError || ''),
+  'a repair against a folder without the requested archive fails and names the file');
+
+// ---- hardening: checksums, required archives, odd names, empty files, space, packages ----
+const h = await page.evaluate(async () => {
+  const root = await navigator.storage.getDirectory();
+  async function put(dir, name, bytes, fill) {
+    const fh = await dir.getFileHandle(name, { create: true });
+    const w = await fh.createWritable(); await w.write(new Uint8Array(bytes).fill(fill || 0)); await w.close();
+  }
+  const hex = async (u8) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', u8))]
+    .map(b => b.toString(16).padStart(2, '0')).join('');
+  const REQ = ['INIZH.big', 'EnglishZH.big', 'W3DEnglishZH.big', 'WindowZH.big',
+               'TexturesZH.big', 'TerrainZH.big', 'W3DZH.big', 'MapsZH.big'];
+  const sel = { music: false, speech: false };
+  const run = async (dir, o) => {
+    try { return { man: await window.GXByo.ingest(dir, Object.assign({ selection: sel,
+      onStatus: () => {}, onProgress: () => {} }, o || {})) }; }
+    catch (e) { return { err: String(e.message || e), code: e.code, missing: e.missing }; }
+  };
+  const out = {};
+
+  // 1. Every manifest entry carries the SHA-256 of what was written; 3 MB crosses chunk edges.
+  await root.removeEntry('gx-assets', { recursive: true }).catch(() => {});
+  const good = await root.getDirectoryHandle('h-good', { create: true });
+  for (const n of REQ) await put(good, n, n === 'INIZH.big' ? 3 * 1048576 + 17 : 700, n.length);
+  const g = await run(good);
+  const ini = g.man && g.man.files.find(f => f.name === 'INIZH.big');
+  out.shaRecorded = !!ini && ini.sha256 === await hex(new Uint8Array(3 * 1048576 + 17).fill(9));
+  out.allHashed = !!g.man && g.man.files.every(f => /^[0-9a-f]{64}$/.test(f.sha256));
+
+  // 2. The deep check: clean, then one byte flipped at the same length, then truncated.
+  const dir = await window.GXByo.getAssetDir(true);
+  const man = await window.GXByoManifest.read(dir);
+  out.deepClean = (await window.GXByoManifest.deepCheck(dir, man)).every(r => r.status === 'ok');
+  const fh = await dir.getFileHandle('MapsZH.big');
+  let w = await fh.createWritable({ keepExistingData: true }); await w.write({ type: 'write', position: 5, data: new Uint8Array([1]) }); await w.close();
+  const fh2 = await dir.getFileHandle('WindowZH.big');
+  w = await fh2.createWritable({ keepExistingData: true }); await w.truncate(10); await w.close();
+  const deep = await window.GXByoManifest.deepCheck(dir, man);
+  out.deepContent = deep.find(r => r.name === 'MapsZH.big').status;
+  out.deepSize = deep.find(r => r.name === 'WindowZH.big').status;
+  const old = JSON.parse(JSON.stringify(man)); old.files.forEach(f => delete f.sha256);
+  out.deepUnhashed = (await window.GXByoManifest.deepCheck(dir, old)).find(r => r.name === 'INIZH.big').status;
+
+  // 3. A required archive missing -> refused before anything is copied, and named.
+  const partial = await root.getDirectoryHandle('h-partial', { create: true });
+  for (const n of REQ) if (n !== 'MapsZH.big') await put(partial, n, 500);
+  const statuses = [];
+  const p = await run(partial, { onStatus: (t) => statuses.push(t) });
+  out.missingCode = p.code; out.missingList = p.missing;
+  out.copiedNothing = !statuses.some(t => /^Copying/.test(t));
+
+  // 4. A zero-byte required archive counts as missing.
+  const zero = await root.getDirectoryHandle('h-zero', { create: true });
+  for (const n of REQ) await put(zero, n, n === 'W3DZH.big' ? 0 : 500);
+  const z = await run(zero);
+  out.zeroMissing = z.missing;
+
+  // 5. A German install: the message says English files are needed.
+  const de = await root.getDirectoryHandle('h-german', { create: true });
+  for (const n of REQ) if (n !== 'EnglishZH.big' && n !== 'W3DEnglishZH.big') await put(de, n, 500);
+  await put(de, 'GermanZH.big', 500);
+  out.germanErr = (await run(de)).err;
+  out.germanScan = (await window.GXByo.scanFolder(de)).missingMessage;
+
+  // 6. Odd case on disk still imports, under the canonical name.
+  const odd = await root.getDirectoryHandle('h-case', { create: true });
+  for (const n of REQ) await put(odd, n === 'INIZH.big' ? 'inizh.BIG' : n, 500);
+  const c = await run(odd);
+  out.caseImported = !!c.man && c.man.files.some(f => f.path === 'INIZH.big');
+  out.caseScan = (await window.GXByo.scanFolder(odd)).missingRequired;
+
+  // 7. Not enough space -> a clear quota error before copying.
+  const realEstimate = navigator.storage.estimate.bind(navigator.storage);
+  navigator.storage.estimate = async () => ({ quota: 2000, usage: 0 });
+  const q = await run(good);
+  navigator.storage.estimate = realEstimate;
+  out.quotaCode = q.code; out.quotaErr = q.err;
+
+  // 8. Packages: a truncated one and one missing a required archive are refused up front.
+  function tarEntry(name, bytes) {
+    const hdr = new Uint8Array(512);
+    const put = (s, off) => { for (let i = 0; i < s.length; i++) hdr[off + i] = s.charCodeAt(i); };
+    put(name, 0); put('0000644\0', 100); put('0000000\0', 108); put('0000000\0', 116);
+    put(bytes.length.toString(8).padStart(11, '0') + '\0', 124); put('00000000000\0', 136);
+    put('        ', 148); hdr[156] = 48; put('ustar\0', 257); put('00', 263);
+    let sum = 0; for (let i = 0; i < 512; i++) sum += hdr[i];
+    put(sum.toString(8).padStart(6, '0') + '\0 ', 148);
+    const body = new Uint8Array(Math.ceil(bytes.length / 512) * 512); body.set(bytes);
+    return [hdr, body];
+  }
+  const pkg = async (names, cut) => {
+    const parts = [];
+    for (const n of names) parts.push(...tarEntry(n, new Uint8Array(900).fill(3)));
+    let f = new File([...parts, new Uint8Array(1024)], 'x.gxpkg');
+    if (cut) f = new File([f.slice(0, f.size - cut)], 'x.gxpkg');
+    try { return { man: await window.GXByo.ingestPackage(f, {}) }; }
+    catch (e) { return { err: String(e.message || e), code: e.code, missing: e.missing }; }
+  };
+  const pkOk = await pkg(REQ.concat(['../evil.big']));
+  out.pkgOk = !!pkOk.man && pkOk.man.files.length === 8 && pkOk.man.files.every(f => /^[0-9a-f]{64}$/.test(f.sha256));
+  out.pkgNoTraversal = !!pkOk.man && !pkOk.man.files.some(f => /evil/.test(f.path));
+  out.pkgMissing = (await pkg(REQ.slice(1))).missing;
+  out.pkgTruncCode = (await pkg(REQ, 2000)).code;
+  return out;
+});
+check(h.shaRecorded, 'the manifest records the SHA-256 of each copied file (3 MB, across chunk edges)');
+check(h.allHashed, 'every manifest entry carries a hash');
+check(h.deepClean, 'the deep check passes a clean install');
+check(h.deepContent === 'content', 'the deep check catches a one-byte change at the right length');
+check(h.deepSize === 'size', 'the deep check catches a truncated file');
+check(h.deepUnhashed === 'unhashed', 'an old manifest without hashes is reported as unhashed, not as good');
+check(h.missingCode === 'missing' && JSON.stringify(h.missingList) === '["MapsZH.big"]',
+  'a missing required archive refuses the import and names it');
+check(h.copiedNothing, 'nothing is copied when a required archive is missing');
+check(JSON.stringify(h.zeroMissing) === '["W3DZH.big"]', 'a zero-byte required archive counts as missing');
+check(/German/.test(h.germanErr || '') && /English/.test(h.germanErr || ''),
+  'a German install is told the browser build needs the English files');
+check(/German/.test(h.germanScan || ''), 'the scan step says the same');
+check(h.caseImported, 'a file named in odd case (inizh.BIG) is found and imported');
+check(Array.isArray(h.caseScan) && h.caseScan.length === 0, 'the scan finds it too');
+check(h.quotaCode === 'quota' && /storage/i.test(h.quotaErr || ''),
+  'too little browser storage fails up front with a clear message');
+check(h.pkgOk, 'a complete package imports with a hash per file');
+check(h.pkgNoTraversal, 'a package entry with ".." is ignored');
+check(JSON.stringify(h.pkgMissing) === '["INIZH.big"]', 'a package missing a required archive is refused');
+check(h.pkgTruncCode === 'package', 'a truncated package is refused as damaged');
 
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: byo ingest — ${failures.length} failing check(s)`);
 await browser.close(); srv.close();

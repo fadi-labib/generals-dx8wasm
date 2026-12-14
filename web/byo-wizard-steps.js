@@ -245,6 +245,13 @@
           (ok ? gb(g.bytes) : 'not found') + '</span>'));
       });
       host.appendChild(table);
+      // Every required Zero Hour archive, by name: "Core and UI: 1.2 GB" with INIZH.big absent
+      // used to pass this screen and fail at boot.
+      if (ctx.scan.missingMessage) {
+        var miss = callout('danger', I_WARN, esc(ctx.scan.missingMessage));
+        miss.id = 'gxw-missing';
+        host.appendChild(miss);
+      }
       host.appendChild(h('p', 'margin:14px 0 0;color:#9aa4b2',
         ctx.scan.hasBase
           ? 'Found the base Generals files in a subfolder too. Zero Hour needs both, so that is ' +
@@ -254,7 +261,8 @@
     },
     canAdvance: function (ctx) {
       return !!ctx.scan && ctx.scan.groups.core.found.length > 0 &&
-        ctx.scan.groups.ingame.found.length > 0;
+        ctx.scan.groups.ingame.found.length > 0 &&
+        !(ctx.scan.missingRequired && ctx.scan.missingRequired.length);
     }
   };
 
@@ -416,6 +424,12 @@
         ? navigator.storage.persist().catch(function () { return false; })
         : Promise.resolve(false);
 
+      // Closing the tab mid-copy leaves an unfinished install; the callout says so, and this
+      // makes the browser ask before it happens. Removed on success and on failure alike.
+      function guard(e) { e.preventDefault(); e.returnValue = ''; return ''; }
+      window.addEventListener('beforeunload', guard);
+      function unguard() { window.removeEventListener('beforeunload', guard); }
+
       persist.then(function () {
         return window.GXByo.ingest(ctx.dirHandle, {
           selection: ctx.selection,
@@ -425,9 +439,11 @@
           onProgress: function (f, t) { ctx.progress = f; ctx.progressText = t || ''; ctx.refresh(); }
         });
       }).then(function (manifest) {
+        unguard();
         ctx.manifest = manifest;
         ctx.goTo('ready');
       }).catch(function (e) {
+        unguard();
         ctx.installError = String((e && e.message) || e);
         ctx.refresh();
       });
@@ -632,24 +648,20 @@
       var deep = h('button', ghost, 'Check game data');
       deep.id = 'gxw-deep-check';
       deep.onclick = function () {
-        ctx.deep = { running: true, read: 0, bad: [] }; ctx.refresh();
+        ctx.deep = { running: true, read: 0, bad: [], unhashed: 0 }; ctx.refresh();
         // Reads every byte -- this is the ONE check that may speak about contents. It is opt-in
         // precisely because it costs seconds over gigabytes; the boot check is size-only.
-        (async function () {
-          for (var i = 0; i < m.files.length; i++) {
-            var f = m.files[i];
-            try {
-              var parts = f.path.split('/'), d = ctx.assetDir;
-              for (var k = 0; k < parts.length - 1; k++) d = await d.getDirectoryHandle(parts[k]);
-              var fh = await d.getFileHandle(parts[parts.length - 1]);
-              var buf = await (await fh.getFile()).arrayBuffer();
-              if (buf.byteLength !== f.size) ctx.deep.bad.push(f.name);
-            } catch (e) { ctx.deep.bad.push(f.name); }
-            ctx.deep.read++;
-            ctx.refresh();
-          }
-          ctx.deep.running = false; ctx.refresh();
-        })();
+        // Streams each file through SHA-256 (GXByoManifest.deepCheck) rather than holding a
+        // whole ~330 MB archive in one ArrayBuffer, and compares against the hash recorded at
+        // import. Installs made before hashing have no hash; those are read and length-checked.
+        window.GXByoManifest.deepCheck(ctx.assetDir, m, function (r) {
+          if (r.status === 'unhashed') ctx.deep.unhashed++;
+          else if (r.status !== 'ok') ctx.deep.bad.push(r.name + ' (' + r.status + ')');
+          ctx.deep.read++;
+          ctx.refresh();
+        }).catch(function (e) {
+          ctx.deep.bad.push(String((e && e.message) || e));
+        }).then(function () { ctx.deep.running = false; ctx.refresh(); });
       };
       host.appendChild(deep);
 
@@ -660,16 +672,24 @@
       host.appendChild(del);
 
       if (ctx.deep) {
-        // Wording is asserted by byo-manage-test: it must say what was READ and that each file was
-        // the EXPECTED LENGTH, and must never use "verified" or "complete". No hash is computed,
-        // so a file of the right length holding the wrong bytes still passes here.
+        // Wording is asserted by byo-manage-test: it says what was READ and what it was compared
+        // against, and never uses "verified" or "complete". A file with an import-time hash is
+        // compared byte for byte; one from an older install only at the expected length, and the
+        // message says which of the two happened.
+        var dk = ctx.deep, hashed = dk.read - dk.unhashed - dk.bad.length;
+        var okText = 'Read ' + n(dk.read, 'file') + '. ' +
+          (dk.unhashed === 0
+            ? 'Each one matches the checksum recorded when it was copied.'
+            : (hashed > 0 ? n(hashed, 'file') + ' matched the checksum recorded when copied; ' : '') +
+              n(dk.unhashed, 'file') + ' predate checksums and read back at the expected length. ' +
+              'Import again to add checksums.');
         host.appendChild(h('p', 'margin:18px 0 0;color:var(--gx-sand)',
-          ctx.deep.running
-            ? 'Reading ' + ctx.deep.read + ' of ' + n(m.files.length, 'file') + '…'
-            : (ctx.deep.bad.length
-                ? 'Read ' + n(ctx.deep.read, 'file') + '. ' + n(ctx.deep.bad.length, 'problem') +
-                  ': ' + ctx.deep.bad.slice(0, 5).map(esc).join(', ')
-                : 'Read ' + n(ctx.deep.read, 'file') + '. Each one read back at the expected length.')));
+          dk.running
+            ? 'Reading ' + dk.read + ' of ' + n(m.files.length, 'file') + '…'
+            : (dk.bad.length
+                ? 'Read ' + n(dk.read, 'file') + '. ' + n(dk.bad.length, 'problem') +
+                  ': ' + dk.bad.slice(0, 5).map(esc).join(', ')
+                : okText)));
       }
 
       if (ctx.confirmDelete) {

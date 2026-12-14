@@ -13,7 +13,7 @@ import { chromium } from 'playwright';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 8174);
-const files = ['byo-groups.js', 'byo-manifest.js', 'byo-assets.js']
+const files = ['byo-groups.js', 'byo-manifest.js', 'byo-assets.js', 'byo-handle.js', 'byo-wizard.js', 'byo-wizard-steps.js']
   .map(f => readFileSync(join(repo, 'web', f), 'utf8'));
 
 const srv = createServer((q, s) => {
@@ -54,7 +54,18 @@ const r = await page.evaluate(async () => {
   const bare = await root.getDirectoryHandle('empty-install', { create: true });
   const emptyScan = await window.GXByo.scanFolder(bare);
 
-  return { scan, emptyBytes: emptyScan.groups.core.bytes, emptyFound: emptyScan.groups.core.found.length };
+  // One required archive missing: the scan names it, and the folder step's Next stays disabled.
+  const holey = await root.getDirectoryHandle('holey-install', { create: true });
+  for (const n of ['INIZH.big', 'EnglishZH.big', 'W3DEnglishZH.big', 'WindowZH.big',
+                   'TexturesZH.big', 'TerrainZH.big', 'W3DZH.big'])
+    await put(holey, n, 1000);
+  const holeyScan = await window.GXByo.scanFolder(holey);
+  const folderStep = window.GXByoSteps.FIRST_RUN.find(s => s.id === 'folder');
+  const canFull = folderStep.canAdvance({ scan });
+  const canHoley = folderStep.canAdvance({ scan: holeyScan });
+
+  return { scan, emptyBytes: emptyScan.groups.core.bytes, emptyFound: emptyScan.groups.core.found.length,
+    holeyMissing: holeyScan.missingRequired, holeyMsg: holeyScan.missingMessage, canFull, canHoley };
 });
 
 const g = r.scan.groups;
@@ -69,6 +80,12 @@ check(r.scan.hasBase === true, 'detects the ZH_Generals base-game subfolder');
 check(r.scan.bikCount === 2, 'counts the .bik cinematics');
 check(r.scan.bikBytes === 12000, 'sums the .bik bytes');
 check(r.scan.totalRequiredBytes === g.core.bytes + g.ingame.bytes, 'required total is core + in-game');
+check(JSON.stringify(r.scan.missingRequired) === '[]' && r.scan.missingMessage === null,
+  'a complete install has no missing required archives');
+check(JSON.stringify(r.holeyMissing) === '["MapsZH.big"]' && /MapsZH\.big/.test(r.holeyMsg || ''),
+  'a missing required archive is named by the scan');
+check(r.canFull === true && r.canHoley === false,
+  'the folder step only advances when every required Zero Hour archive is present');
 check(r.emptyFound === 0 && r.emptyBytes === 0, 'an empty folder scans to nothing rather than throwing');
 
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: byo scan — ${failures.length} failing check(s)`);
