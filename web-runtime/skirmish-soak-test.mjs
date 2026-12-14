@@ -77,6 +77,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { parseWnd, toCanvas } from '../scripts/wnd-coords.mjs';
 import { clickAt, waitFrames } from '../scripts/cdp-input.mjs';
+import { loadStamp } from '../scripts/loadavg.mjs';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 const env = (k, d) => (process.env[k] !== undefined && process.env[k] !== '' ? Number(process.env[k]) : d);
@@ -119,6 +120,7 @@ const check = (ok, msg, extra) => {
   return ok;
 };
 const log = (s) => console.log(`${ts()}  ${s}`);
+log(loadStamp('start'));
 
 // --- layouts: every click target comes from the game's own .wnd files ---
 const WND = join(repo, 'build', 'asset-work', 'wnd-all', 'Window', 'Menus');
@@ -645,6 +647,7 @@ check(rows.length - 1 === ROUNDS, `completed ${Math.max(0, rows.length - 1)}/${R
 writeFileSync(join(OUT, 'trace.log'), gxtrace.join('\n') + '\n');
 writeFileSync(join(OUT, 'rounds.json'), JSON.stringify(rows, null, 1));
 console.log(`  [gxinput]/[gxwm]/[gxquit] trace: ${join(OUT, 'trace.log')}; per-round data: ${join(OUT, 'rounds.json')}`);
+console.log(loadStamp('end'));
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: skirmish soak -- ${rows.length - 1}/${ROUNDS} rounds x ${MATCH_SECONDS} s, ${failures.length} failing check(s), ${((Date.now() - t0) / 60000).toFixed(1)} min; shots in ${OUT}`);
 if (failures.length) { for (const f of failures) console.log('  - ' + f); exitCode = 1; }
 await browser.close().catch(() => {});

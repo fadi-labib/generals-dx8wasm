@@ -32,6 +32,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { parseWnd, toCanvas } from '../scripts/wnd-coords.mjs';
 import { clickAt, waitFrames } from '../scripts/cdp-input.mjs';
+import { loadStamp } from '../scripts/loadavg.mjs';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 8236);
@@ -41,6 +42,7 @@ const MATCH_MS = Number(process.env.MATCH_MS || 180000);
 const OUT = process.env.OUT || '/tmp/click-consumer-test';
 mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+console.log(loadStamp('start'));
 const failures = [];
 const check = (ok, msg, extra) => { console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${msg}${!ok && extra ? '  -> ' + extra : ''}`); if (!ok) failures.push(msg); return ok; };
 
@@ -344,6 +346,7 @@ mustReject('GUI press with the wrong window', [attributionProblem(recRet && { ..
 
 check(aborts.length === 0, 'no engine aborts / page errors', aborts.slice(0, 2).join(' | '));
 writeFileSync(join(OUT, 'gxinput.log'), warns.join('\n') + '\n');
+console.log(loadStamp('end'));
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: click-consumer attribution + dead-input snapshot — ${failures.length} failing check(s); snapshot and shots in ${OUT}`);
 await browser.close();
 srv.kill();
