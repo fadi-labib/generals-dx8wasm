@@ -783,7 +783,7 @@ If a version bump is wanted for the CVE fix alone, 6.0.12 is the newest that avo
 
 ---
 
-## SAN. Sanitizer pass, 2026-12-14 — one real memory-corruption bug fixed ✅, minor findings open ⚠️
+## SAN. Sanitizer pass, 2026-12-14 — two real bugs fixed (stack overrun, lock leak) ✅, minor findings open ⚠️
 
 How to build and run each check: [SANITIZERS.md](SANITIZERS.md).
 
@@ -798,6 +798,23 @@ abort at map load of an `-aivsai` match; with `-sSTACK_SIZE=1048576` the same ch
 `RTS3DScene::Flush` 33 KB, `W3DShadowManager::addShadow` 32 KB, all now well inside 1 MB. Fix:
 GeneralsX `43fa6d3ac` (1 MB, same as Windows and upstream's own wasm build). What the overflow
 corrupted in the field was not measured.
+
+**Fixed: critical sections leaked lock levels.** The `CRITICAL_SECTION` shim in
+`threads_compat.h` (both the `Generals/` and `GeneralsMD/` copies, both on the Zero Hour include
+path, wasm included) locked a recursive mutex on every enter but unlocked it only on the outermost
+leave, so every nested enter leaked a level. The first thread to nest held the lock for good; any
+other thread taking it would block forever. Found when TSan stopped itself: `TheAsciiStringCriticalSection`
+was 16305 levels deep. Fix: GeneralsX `303d440d6`. Upstream has the same code.
+
+**TSan (native Linux, gcc 13, `-DRTS_BUILD_OPTION_TSAN=ON`):** headless replays (the CI replay plus
+three long dataset replays, ~58 game minutes) and two offscreen windowed replays to the score screen
+(lavapipe Vulkan, DXVK and miniaudio threads live): **0 races in engine code.** 18 distinct reports,
+all third party: 17 in Mesa lavapipe/LLVM (uninstrumented futex locks, likely false positives), 1 in
+SDL3's signal flag (`SDL_quit.c`, only because the run was stopped with SIGINT). Limits: native
+Linux has little engine-owned threading (the texture-loader thread is a no-op on Unix, GameSpy not
+exercised), and TSan cannot see the browser-main-thread vs engine-worker split behind §0p. Recipe
+and caveats (gcc not clang, `setarch -R`, NVIDIA driver crashes TSan) in SANITIZERS.md. Also seen:
+the windowed runs crash at exit after SIGINT (call into an unmapped address); not investigated.
 
 **ASan:** a full 9000-frame AI-vs-AI match (China vs GLA, Alpine Assault, both AIs hard): 0 reports.
 

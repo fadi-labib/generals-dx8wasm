@@ -48,8 +48,31 @@ cd ../.. && GX_BUILD_DIR=build/wasm-stackcheck CAPGPU=1 N=1 MAX_FRAMES=9000 OUT=
 
 TSan has no wasm runtime, so it needs a native Linux build of the engine with
 `-DRTS_BUILD_OPTION_TSAN=ON` (it cannot be combined with ASan). It checks the engine's own threads
-(audio, networking, loading); it cannot see the wasm-only browser-main-thread vs engine-worker split
-that caused OPEN-ITEMS §0p.
+(audio, rendering, networking); it cannot see the wasm-only browser-main-thread vs engine-worker
+split that caused OPEN-ITEMS §0p.
+
+Recipe that worked on Ubuntu without vcpkg (system SDL3/OpenAL/etc., glm 1.0.1 installed into a
+local prefix):
+
+```bash
+cmake -S engine/GeneralsX -B build/native-tsan -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_PREFIX_PATH=$PWD/build/native-tsan/_prefix \
+  -DRTS_BUILD_OPTION_TSAN=ON -DSAGE_USE_DX8=OFF -DSAGE_USE_SDL3=ON -DSAGE_USE_OPENAL=OFF -DSAGE_USE_MINIAUDIO=ON \
+  -DSAGE_USE_GLM=ON -DSAGE_UPDATE_CHECK=OFF -DRTS_CRASHDUMP_ENABLE=OFF -DRTS_BUILD_OPTION_FFMPEG=OFF \
+  -DSAGE_USE_NGMP=OFF -DRTS_BUILD_GENERALS=OFF -DRTS_BUILD_ZEROHOUR=ON \
+  -DRTS_BUILD_CORE_TOOLS=OFF -DRTS_BUILD_ZEROHOUR_TOOLS=OFF -DRTS_BUILD_GENERALS_TOOLS=OFF
+ninja -C build/native-tsan -j16 z_generals
+TSAN_OPTIONS="halt_on_error=0 second_deadlock_stack=1 log_path=$PWD/build/native-tsan/tsan" \
+  setarch -R build/native-tsan/GeneralsMD/GeneralsXZH -headless -replay <file.rep>
+```
+
+- gcc, not clang 18: clang trips on glibc's `throw()` on `strlcpy`/`strlcat`, and does not put the
+  TSan runtime into the SDL3 shared library (linked with `--no-undefined`).
+- `setarch -R` on every run: gcc's TSan aborts with "unexpected memory mapping" under this kernel's
+  address randomisation.
+- Use Mesa lavapipe (`VK_ICD_FILENAMES` pointing at lvp) for windowed runs: the NVIDIA driver
+  starts threads TSan cannot see and crashes it. `SDL_VIDEO_DRIVER=offscreen` keeps it off screen.
+- Replays recorded by the wasm build desync natively at frame ~595; add `-ignoreReplaySyncErrors`.
 
 ## Findings log
 
