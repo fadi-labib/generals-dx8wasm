@@ -783,6 +783,50 @@ If a version bump is wanted for the CVE fix alone, 6.0.12 is the newest that avo
 
 ---
 
+## SAN. Sanitizer pass, 2026-12-14 — one real memory-corruption bug fixed ✅, minor findings open ⚠️
+
+How to build and run each check: [SANITIZERS.md](SANITIZERS.md).
+
+**Fixed: the engine thread had a 64 KB stack.** Emscripten's default `STACK_SIZE` is 64 KB and
+every pthread inherits it, including the PROXY_TO_PTHREAD thread the whole engine runs on.
+`PathfindZoneManager::calculateZones` alone takes a 144 KB frame (`zoneEquivalency[24000]` and
+more) and runs on every map load and zone rebuild. wasm has no guard page and the Release build no
+stack check, so every shipped version up to v0.3.5 silently wrote ~80 KB past the end of that stack
+into the memory below it. Evidence: the Release objects relinked with `-sSTACK_OVERFLOW_CHECK=2`
+abort at map load of an `-aivsai` match; with `-sSTACK_SIZE=1048576` the same check passes a full
+9000-frame match. Other large frames (from `wasm-dis`): `GameTextManager::parseCSF` 41 KB,
+`RTS3DScene::Flush` 33 KB, `W3DShadowManager::addShadow` 32 KB, all now well inside 1 MB. Fix:
+GeneralsX `43fa6d3ac` (1 MB, same as Windows and upstream's own wasm build). What the overflow
+corrupted in the field was not measured.
+
+**ASan:** a full 9000-frame AI-vs-AI match (China vs GLA, Alpine Assault, both AIs hard): 0 reports.
+
+**UBSan, same match: 66 distinct sites, none urgent.**
+- Real, minor: negative float to `unsigned char` in `W3DParticleSys.cpp:367` and `W3DRadar.cpp:742`
+  (undefined; in practice wraps, e.g. -6 -> 250: a possible wrong particle/radar colour).
+- Legacy, harmless on wasm and x86: `Dict` pairs stored misaligned after a 6-byte header (plus enum
+  values outside `DictPairKeyType`); unaligned RIFF reads in `SDL3Mouse.cpp`'s cursor parser;
+  `WWMath::Float_To_Int*` on out-of-range floats; `setVeterancyLevelFlag` shifting by -1
+  (`GameCommon.h:327/337`); a null `this` in `WorldHeightMap::ParseObjectDataChunk`; fdlibm bit tricks.
+
+**Emscripten bug:** `-sASSERTIONS=2` falsely aborts on 64-bit GL query results above 2^32
+(`writeI53ToI64` range-checks its deliberately truncating low-word store); dx8wasm's GPU frame timer
+hits it when one frame spans a slow load. Sanitizer builds use `ASSERTIONS=1`. Worth reporting
+upstream to emscripten-core.
+
+**Static analysis and fuzzing** (cppcheck + clang-tidy over dx8wasm and our engine changes; ~470k
+mutated + 240k generated replays through the anonymiser; ~460k requests through the relay): no
+exploitable defect. Open:
+- Relay (`relay/src/worker.mjs` `handleReplay`): the `.rep.gz` and its `.json` are two write-once
+  puts. If the second fails, the client's retry gets 409 on the first and the sidecar is never
+  written, leaving an orphan replay. Fix: on 409, write the missing sidecar and return 201.
+  Fix before the relay is deployed.
+- Anonymiser (`web/dataset-replay.js`): the human slot's trailing fields, the AI slot's fields and
+  the header's name/version/build strings pass through unvalidated, contrary to the fail-closed
+  comment. The engine only ever writes ints and `TT` there (0 leaks across real and generated
+  replays), so not reachable today. Fix: validate them as ints / `[TF]{2}` / printable ASCII.
+- `OpfsFile::read`/`seek`: `m_pos + bytes` can overflow `Int` for a huge `bytes`; use 64-bit math.
+
 ## HEAP. `-file … -stress` aborted at logic frame ~315: heap address zero overwritten — **FIXED 2026-11-15** ✅
 
 Found 2026-09-23: a 180 s headless soak (`MAP='Maps\Alpine Assault.map' EXTRA=-stress`, Debug, real GPU)

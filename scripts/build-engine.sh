@@ -26,6 +26,18 @@ case "$BUILD_TYPE" in
   *)     BD="build/wasm-engine-$(echo "$BUILD_TYPE" | tr '[:upper:]' '[:lower:]')" ;;
 esac
 
+# SANITIZE=1 builds the same engine with AddressSanitizer + UndefinedBehaviorSanitizer and
+# Emscripten's runtime checks (ASSERTIONS=1, STACK_OVERFLOW_CHECK=2), in its own tree
+# (<dir>-asan) so it never replaces a tree the harness or the deploy uses. It is a test build:
+# several times slower and larger, never shipped. See docs/SANITIZERS.md.
+SAN_ARGS=()
+if [ "${SANITIZE:-0}" = "1" ]; then
+  BD="$BD-asan"
+  # ASan's shadow (1/8 of all memory) counts against wasm32's 4 GB cap, so the default 3.5 GB heap
+  # no longer links ("initial memory too large"). 3 GB + shadow + static data fits.
+  SAN_ARGS=(-DRTS_BUILD_OPTION_ASAN=ON -DRTS_BUILD_OPTION_UBSAN=ON -DGX_HEAP_MB="${GX_HEAP_MB:-3072}")
+fi
+
 # Materialise the Emscripten ports BEFORE any configure. Emscripten builds ports lazily, so on a
 # fresh SDK the sysroot holds no zlib.h/libz.a at configure time and the engine's
 # Core/Libraries/Source/Compression/CMakeLists.txt takes its find_package(ZLIB) else-branch,
@@ -49,7 +61,7 @@ if [ ! -f "$BD/build.ninja" ]; then
     -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
     -DDX8WASM_DIR="$PWD/../dx8wasm" \
     -DGX_WEB_CREDIT="$GX_WEB_CREDIT" -DGX_WEB_DEFAULT_PLAYER="$GX_WEB_DEFAULT_PLAYER" \
-    -DRTS_BUILD_ZEROHOUR=ON -DRTS_BUILD_GENERALS=OFF
+    -DRTS_BUILD_ZEROHOUR=ON -DRTS_BUILD_GENERALS=OFF ${SAN_ARGS[@]+"${SAN_ARGS[@]}"}
 elif ! grep -qF "GX_WEB_CREDIT:STRING=$GX_WEB_CREDIT" "$BD/CMakeCache.txt" 2>/dev/null \
   || ! grep -qF "GX_WEB_DEFAULT_PLAYER:STRING=$GX_WEB_DEFAULT_PLAYER" "$BD/CMakeCache.txt" 2>/dev/null; then
   # An existing tree keeps its CACHED strings through ninja's own reconfigures, so a changed value
