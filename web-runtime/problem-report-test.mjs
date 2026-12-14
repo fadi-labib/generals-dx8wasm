@@ -160,6 +160,8 @@ await page.evaluate(() => window.gxProblem.verdict('clicks reach the page but no
 check(!await toastUp(page), 'no toast after TWO');
 await page.evaluate(() => window.gxProblem.verdict('clicks reach the page but not SDL', { clicks: { page: 3, sdl: 0 } }));
 check(!!await until(() => toastUp(page), 2000), 'toast after THREE "page but not SDL" verdicts within 60 s');
+check(/Input stopped responding\. Report it, then reload/.test(await page.evaluate(() => document.querySelector('#gxproblemtoast span').textContent)), 'the dead-input toast says input stopped and to reload');
+check(await page.evaluate(() => !!document.getElementById('gxproblemreload')), 'the dead-input toast offers a Reload button');
 
 console.log('  e. focus and pointer with the toast up');
 check(await isActiveCanvas(page), 'showing the toast did not move focus off the canvas');
@@ -319,6 +321,7 @@ if (ENGINE) {
     writeFileSync(join(OUT, 'sample-report-engine.txt'), er.full + '\n');
     check(/Engine gauges: logic\.frame=\d+/.test(er.full) && /Game data: bundled assets/.test(er.full), 'the engine-page report carries live gauges and the asset mode');
     await ep.click('#gxproblemreport');
+    check(!await ep.evaluate(() => !!document.getElementById('gxproblemreload')), 'a non-input toast has no Reload button');
     check(await ep.isVisible('#gxreport'), 'the toast\'s Report button opens the dialog');
     check(/^Trigger: the "Something went wrong" notice, after an uncaught error$/m.test(await ep.evaluate(() => document.getElementById('gxreporttext').value)), 'the report names the notice as its trigger');
     await ep.screenshot({ path: join(OUT, 'dialog-engine.png') });

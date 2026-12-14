@@ -650,11 +650,11 @@
     toastShown[kind] = true;
     lastTrigger = what;
     if (dlg) return true;                         // the player is already looking at a report
-    var show = function () { showToast(what); };
+    var show = function () { showToast(what, kind); };
     if (document.body) show(); else document.addEventListener('DOMContentLoaded', show);
     return true;
   }
-  function showToast(what) {
+  function showToast(what, kind) {
     hideToast();
     // Top centre, like gl-backend.js's banner: along the top edge nothing of the game is clickable,
     // while the engine's own buttons run along the bottom.
@@ -664,7 +664,10 @@
     toast.id = 'gxproblemtoast';
     toast.setAttribute('role', 'status');
     toast.setAttribute('aria-live', 'polite');
-    toast.appendChild(el('span', '', 'Something went wrong. Help fix it?'));
+    // Dead input (OPEN-ITEMS 0p) does not recover by itself; a reload is the only known remedy, so
+    // say so and offer it. Reporting first keeps the evidence: a reload clears this page's rings.
+    var dead = kind === 'input';
+    toast.appendChild(el('span', '', dead ? 'Input stopped responding. Report it, then reload the page to keep playing.' : 'Something went wrong. Help fix it?'));
     function btn(id, label, fn) {
       var b = el('button', BTN + ';padding:4px 9px;pointer-events:auto', label);
       b.id = id; b.type = 'button'; b.tabIndex = -1;
@@ -675,6 +678,7 @@
       toast.appendChild(b);
     }
     btn('gxproblemreport', 'Report', function () { hideToast(); openDialog('the "Something went wrong" notice, after ' + what); });
+    if (dead) btn('gxproblemreload', 'Reload', function () { location.reload(); });
     btn('gxproblemdismiss', 'Dismiss', function () { hideToast(); refocusCanvas(); });
     btn('gxproblemnever', "Don't show again", function () { store(false, OFF_KEY, '1'); hideToast(); refocusCanvas(); });
     (document.body || document.documentElement).appendChild(toast);

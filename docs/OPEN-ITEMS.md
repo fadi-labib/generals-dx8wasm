@@ -284,7 +284,30 @@ ANGLE's documented per-platform defaults. **Neither has been run.**
 
 ---
 
-## 0p. v0.2.0: cursor moves but clicks do nothing, reported live — not reproduced ⚠️ (2026-11-18)
+## 0p. v0.2.0: cursor moves but clicks do nothing, reported live — ROOT CAUSE FOUND, fixed in v0.3.5 ✅ (2026-11-18, fixed 2026-12-14)
+
+**Root cause (2026-12-14):** SDL3 was compiled with `SDL_THREADS_DISABLED` (SDL defaults `SDL_PTHREADS`
+to OFF on Emscripten), so its event-queue mutex was a no-op. Under `PROXY_TO_PTHREAD` the canvas
+pointer handlers run on the **browser main thread** and push into SDL's queue
+(`SDL_emscriptenevents.c`: `MAIN_THREAD_EM_ASM` listeners call `Emscripten_HandlePointerGeneric`
+directly), while the engine thread pops from it in `SDL_PollEvent`. The unlocked doubly-linked
+queue can tear (head lost, tail detached); every later event, mouse and keyboard alike, is then
+appended where `SDL_PollEvent` never looks. That is exactly the field state: the page sees every
+press, SDL's button mask still changes (state is updated before the push), the sim runs, and
+nothing reaches the engine until a reload. Fix: engine `cmake/sdl3.cmake` sets `SDL_PTHREADS=ON`
+(engine PR #9). Proof, `MODE=flood` in `input-load-repro.mjs` (page-thread pointermove bursts that
+widen the race):
+
+| engine | clicks during flood | clicks after flood | ESC |
+|---|---|---|---|
+| before (v0.3.4) | 0/21, 0/21 | **0/8, 0/8 (dead for good)** | 0/8, 0/8 |
+| after | 0/27, 1/21 | **8/8, 8/8** | 10/10, 8/9 |
+
+Clicks lost *during* the fixed engine's flood are the engine's own mouse ring overflowing
+(`input.sdl_ring_full_dropped` 20-26k) at the flood's ~6000 synthetic moves/s, far above any real
+mouse; input recovers as soon as the burst ends. The dead-input toast now says to report and
+reload and offers a Reload button.
+
 
 **Report (owner, generals.fadilabib.com, v0.2.0):** "after starting the game, the mouse was moving
 but not clicking." Where exactly (menu / match / right after the BYO wizard), browser, OS,
