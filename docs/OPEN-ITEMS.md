@@ -783,7 +783,7 @@ If a version bump is wanted for the CVE fix alone, 6.0.12 is the newest that avo
 
 ---
 
-## SAN. Sanitizer pass, 2026-12-14 — two real bugs fixed (stack overrun, lock leak) ✅, minor findings open ⚠️
+## SAN. Sanitizer pass, 2026-12-14 — all findings fixed ✅ (anonymiser fuzz follow-up open ⚠️)
 
 How to build and run each check: [SANITIZERS.md](SANITIZERS.md).
 
@@ -818,13 +818,16 @@ the windowed runs crash at exit after SIGINT (call into an unmapped address); no
 
 **ASan:** a full 9000-frame AI-vs-AI match (China vs GLA, Alpine Assault, both AIs hard): 0 reports.
 
-**UBSan, same match: 66 distinct sites, none urgent.**
-- Real, minor: negative float to `unsigned char` in `W3DParticleSys.cpp:367` and `W3DRadar.cpp:742`
-  (undefined; in practice wraps, e.g. -6 -> 250: a possible wrong particle/radar colour).
-- Legacy, harmless on wasm and x86: `Dict` pairs stored misaligned after a 6-byte header (plus enum
-  values outside `DictPairKeyType`); unaligned RIFF reads in `SDL3Mouse.cpp`'s cursor parser;
-  `WWMath::Float_To_Int*` on out-of-range floats; `setVeterancyLevelFlag` shifting by -1
-  (`GameCommon.h:327/337`); a null `this` in `WorldHeightMap::ParseObjectDataChunk`; fdlibm bit tricks.
+**UBSan, same match: 66 distinct sites, all fixed (GeneralsX `91a84fa1b`).** After the fix the
+same match reports only fdlibm's `e_sqrt.c`/`e_sqrtf.c` bit tricks (Emscripten's libc, not ours).
+- Negative float to `unsigned char` (`REAL_TO_UNSIGNEDBYTE`: radar flicker, `W3DParticleSys.cpp:367`
+  particle angle): now converted via `Int`, so it wraps as on Windows/x86 (-6 -> 250). The wasm build
+  used to saturate to 0, so this is a small visible change in rendering only; logic and replays
+  are unaffected.
+- `Dict` pairs were misaligned by 6 bytes: `DictPairData` padded to 8, key enum given a fixed type.
+- `SDL3Mouse.cpp` RIFF/ANI headers packed to 1 and each chunk bounds-checked before reading.
+- `WWMath::Float_To_Int*` shift counts masked; `setVeterancyLevelFlag` shift by -1 spelled `& 31`;
+  `WorldHeightMap::ParseObjectData` made static (was called through a null `this`).
 
 **Emscripten bug:** `-sASSERTIONS=2` falsely aborts on 64-bit GL query results above 2^32
 (`writeI53ToI64` range-checks its deliberately truncating low-word store); dx8wasm's GPU frame timer
@@ -833,16 +836,22 @@ upstream to emscripten-core.
 
 **Static analysis and fuzzing** (cppcheck + clang-tidy over dx8wasm and our engine changes; ~470k
 mutated + 240k generated replays through the anonymiser; ~460k requests through the relay): no
-exploitable defect. Open:
+exploitable defect. Fixed:
 - Relay (`relay/src/worker.mjs` `handleReplay`): the `.rep.gz` and its `.json` are two write-once
-  puts. If the second fails, the client's retry gets 409 on the first and the sidecar is never
-  written, leaving an orphan replay. Fix: on 409, write the missing sidecar and return 201.
-  Fix before the relay is deployed.
-- Anonymiser (`web/dataset-replay.js`): the human slot's trailing fields, the AI slot's fields and
-  the header's name/version/build strings pass through unvalidated, contrary to the fail-closed
-  comment. The engine only ever writes ints and `TT` there (0 leaks across real and generated
-  replays), so not reachable today. Fix: validate them as ints / `[TF]{2}` / printable ASCII.
-- `OpfsFile::read`/`seek`: `m_pos + bytes` can overflow `Int` for a huge `bytes`; use 64-bit math.
+  puts; if the second failed, the retry got 409 and the sidecar was never written. Now a 409 retry
+  writes the missing sidecar and returns 201.
+- Anonymiser (`web/dataset-replay.js`): slot trailing fields, AI slot fields and the header's
+  name/version/build strings are now validated (ints / `[TF]{2}` / printable ASCII) and fail closed.
+- `OpfsFile::read`/`seek`: 64-bit offset math (GeneralsX `91a84fa1b`).
+
+Open follow-up: the anonymiser fuzz pass did not cover the command stream, option values such as
+the map name, or the replay trailer. Fuzz those before the dataset relay goes live.
+
+**BYO import hardening (same day):** every file is SHA-256 hashed while copied, read back and
+hashed again; the hash goes in the manifest and "Check game data" compares it. A missing required
+archive blocks the import (named in the folder step), non-English installs get a clear message,
+free space is checked first, `.gxpkg` headers are validated before any write, and a tab close
+mid-copy asks first. Tests: `web-runtime/byo-ingest-test.mjs` (hardening checks).
 
 ## HEAP. `-file … -stress` aborted at logic frame ~315: heap address zero overwritten — **FIXED 2026-11-15** ✅
 
