@@ -104,7 +104,18 @@ async function handleReplay(request, env, origin, now) {
 
   const keys = replayKeys(now, sc);
   const put1 = await env.DATASET.put(keys.rep, gz, { ...WRITE_ONCE(), httpMetadata: { contentType: 'application/gzip' } });
-  if (put1 === null) return respond(409, { error: 'already stored' }, origin);
+  if (put1 === null) {
+    // The replay key is client-chosen (session + matchId), not content-derived. The replay and its
+    // sidecar are two separate puts, so a failed sidecar put (500 to the client) leaves a replay
+    // with no sidecar, and the client's retry lands here. Complete the pair -- but only when the
+    // retry carries the very bytes already stored; a different body for the same key is refused so
+    // its sidecar can never be attached to someone else's replay. 409 when the pair is complete.
+    if (await env.DATASET.head(keys.json) !== null) return respond(409, { error: 'already stored' }, origin);
+    const stored = await env.DATASET.get(keys.rep);
+    if (stored === null) return respond(409, { error: 'already stored' }, origin);
+    const old = new Uint8Array(await stored.arrayBuffer());
+    if (old.length !== gz.length || !old.every((b, i) => b === gz[i])) return respond(409, { error: 'already stored' }, origin);
+  }
   const record = JSON.stringify({ ...sc, received: new Date(Math.floor(now / 1000) * 1000).toISOString() }) + '\n';
   const put2 = await env.DATASET.put(keys.json, record, { ...WRITE_ONCE(), httpMetadata: { contentType: 'application/json' } });
   if (put2 === null) return respond(409, { error: 'already stored' }, origin);
