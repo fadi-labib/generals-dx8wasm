@@ -783,6 +783,39 @@ If a version bump is wanted for the CVE fix alone, 6.0.12 is the newest that avo
 
 ---
 
+## AUD. Every skirmish leaked ~40 MB of decoded audio — **FIXED 2026-12-15** ✅
+
+The soak's "page JS heap grows ~55 MB/round" (seen since the v0.3.0 merge, written off as harness
+overhead) was a real leak, and real players hit it: renderer memory grew every match until a reload.
+
+**How it was found.** `performance.memory.usedJSHeapSize` counts external memory, not just JS
+objects. After a forced GC (`HeapProfiler.collectGarbage` + `Runtime.getHeapUsage`) the page's JS
+heap was ~5 MB and flat, so nothing in our JS leaked. A heap snapshot diff between rounds 1 and 5
+(`HEAPSNAP=1` in the soak, `scripts/heapsnap-diff.mjs`) showed +864 `AudioBuffer`s holding +230 MB
+of sample data, and `scripts/heapsnap-retainers.mjs` showed 1094 of 1103 retained by Emscripten's
+OpenAL buffer table (`AL.buffers`).
+
+**Cause (engine, `OpenALAudioCache.cpp`).** A finished sample drops its cache entry's `m_openCount` to
+0 while the source that played it can still have the buffer attached. When the 14 MB cache later
+evicts that entry, `releaseOpenAudioFile` skips `closeAnySamplesUsingFile` (open count 0) and calls
+`alDeleteBuffers`, which OpenAL refuses with `AL_INVALID_OPERATION` while a source holds the buffer.
+Nobody checked, the handle was forgotten, and when the source was deleted the buffer stayed for
+ever. Native OpenAL Soft has the same rule, so the desktop builds likely leak too (not measured).
+
+**Fix.** Refused deletes are kept and retried before the cache opens a new file and at teardown
+(GeneralsX `c6c8d2faf`). Measured with the soak's new OpenAL census, 3 × 60 s skirmishes:
+
+| | after round 1 | round 2 | round 3 |
+|---|---|---|---|
+| before: AL buffers / decoded audio | 368 / 62 MB | 538 / 108 MB | 704 / 150 MB |
+| after | 281 / 38 MB | 280 / 38 MB | 285 / 38 MB |
+
+`performance.memory` stayed at ~2007 MB instead of climbing ~45 MB per round. The soak now fails
+if decoded OpenAL audio grows by more than `AL_STEP_MB` (10) per round.
+
+Not explained by this: renderer RSS still moved +11 and +65 MB in the two rounds after the fix (the
+GPU process and heap high-water were flat). Watch the next long soak.
+
 ## SAN. Sanitizer pass, 2026-12-14 — all findings fixed ✅ (anonymiser fuzz follow-up open ⚠️)
 
 How to build and run each check: [SANITIZERS.md](SANITIZERS.md).
