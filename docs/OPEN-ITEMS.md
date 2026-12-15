@@ -308,6 +308,14 @@ Clicks lost *during* the fixed engine's flood are the engine's own mouse ring ov
 mouse; input recovers as soon as the burst ends. The dead-input toast now says to report and
 reload and offers a Reload button.
 
+**2026-12-15, recheck under load on v0.3.6 (plus the AUD audio fix, which does not touch input):** the
+14 Dec matrix again, `input-load-repro.mjs`, 5 runs each at 0 / 100 / 200% `stress-ng` load (measured
+load1 means 2.5-6.3 / 28-32 / 49-57 on 32 cores): **15/15 CLEAN**, 418 match presses all landed, 88 ESC
+probes all opened the quit menu (worst lag 2.3 s). The 5-round skirmish soak that failed on 13 Dec, rerun
+under 64 `stress-ng` CPU workers (load1 up to 68): **PASS 5/5**, fps 37-46, no dead-input verdict. With the
+pre-fix rate (~4% of runs) 15 clean runs alone would not prove much; the flood A/B above is the proof of
+the fix, this only confirms load does not bring the state back.
+
 
 **Report (owner, generals.fadilabib.com, v0.2.0):** "after starting the game, the mouse was moving
 but not clicking." Where exactly (menu / match / right after the BYO wizard), browser, OS,
