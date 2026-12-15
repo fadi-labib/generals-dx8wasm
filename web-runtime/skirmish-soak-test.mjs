@@ -97,10 +97,20 @@ const MIN_LOGIC_RATIO = env('MIN_LOGIC_RATIO', 0.5);  // match logic frames >= r
 //   build/wasm-engine-release: heap high-water +206..+221/round, renderer RSS +252..+295/round
 //                              (12 x 45 s: same slope, 515 -> 3077 MB of the fixed 3584 MB)
 //   build/wasm-engine-merge:   heap high-water flat (~400 MB), renderer RSS +72..+96/round, of
-//                              which the page JS heap is ~+55/round (see the NOTE in the report)
+//                              which the page JS heap is ~+55/round
+//   2026-12-15: that "JS heap" growth was not the harness. performance.memory counts external
+//   memory too; after a forced GC the page's JS objects are ~5 MB and flat. The growth was Web Audio
+//   AudioBuffers held by Emscripten's OpenAL (AL.buffers), leaked by refused alDeleteBuffers calls
+//   in the engine's audio cache (heap snapshot: 1094 of 1103 AudioBuffers retained by AL.buffers).
+//   Fixed in GeneralsX; AL_STEP_MB below gates it. HEAPSNAP=1 + scripts/heapsnap-diff.mjs and
+//   scripts/heapsnap-retainers.mjs are how it was found.
 // HEAP_STEP_MB is the engine-owned oracle; RSS_STEP_MB is looser because RSS also carries the JS
-// heap, which grows under this harness on both builds.
+// heap and the audio buffers.
 const HEAP_STEP_MB = env('HEAP_STEP_MB', 40);
+// Decoded audio held by Emscripten's OpenAL (AL.buffers): flat once the cache is warm. Before
+// GeneralsX's deferred-delete fix every cache eviction of a just-played sound leaked its buffer,
+// +~40 MB/round (measured 2026-12-15, 3 x 60 s: 62 -> 107 -> 150 MB; after the fix 38 -> 38 -> 38).
+const AL_STEP_MB = env('AL_STEP_MB', 10);
 const RSS_STEP_MB = env('RSS_STEP_MB', 150);
 const FPS_DROP = env('FPS_DROP', 0.5);                // last-round fps must be >= this * first-round fps
 const CLIENT_GROWTH = env('CLIENT_GROWTH', 3);        // last-round mean frame.client <= this * first-round
@@ -367,18 +377,63 @@ function rssByType() {
   }
   return res;
 }
-async function sampleMemory() {
+// HEAPSNAP=1: write a page heap snapshot (after a full GC) to OUT/heap-<label>.heapsnapshot at every
+// sample, for scripts/heapsnap-diff.mjs. Always: jsGcMB = the page's JS heap after a forced full GC,
+// which (unlike usedJSHeapSize alone) separates retained objects from garbage not yet collected.
+async function heapSnapshot(label) {
+  const chunks = [];
+  const onChunk = (e) => chunks.push(e.chunk);
+  cdp.on('HeapProfiler.addHeapSnapshotChunk', onChunk);
+  try { await send('HeapProfiler.takeHeapSnapshot', { reportProgress: false }); }
+  finally { cdp.off('HeapProfiler.addHeapSnapshotChunk', onChunk); }
+  const f = join(OUT, `heap-${label}.heapsnapshot`);
+  writeFileSync(f, chunks.join(''));
+  return f;
+}
+async function sampleMemory(label = 'x') {
+  let jsGc = null;
+  try { await send('HeapProfiler.collectGarbage'); jsGc = (await send('Runtime.getHeapUsage')).usedSize; } catch {}
+  if (process.env.HEAPSNAP) { try { log(`heap snapshot: ${await heapSnapshot(label)}`); } catch (e) { log(`heap snapshot failed: ${e.message}`); } }
   const rss = rssByType();
-  const pg = await page.evaluate(() => {
+  const pg = await page.evaluate(async () => {
     const o = { js: null, heapTop: null, wasmBytes: null };
     try { if (performance.memory) o.js = performance.memory.usedJSHeapSize; } catch {}
     try { if (typeof wasmMemory !== 'undefined') o.wasmBytes = wasmMemory.buffer.byteLength; } catch {}
     // Heap high-water probe: where a 16 MiB block lands is (absent a 16 MiB free hole) the top of
     // the in-use arena. malloc is thread-safe in this pthreads build and is freed immediately.
+    // Per-context breakdown (window vs each pthread worker); needs cross-origin isolation, which this
+    // page has. Bytes per scope, summed over its entries.
+    if (performance.measureUserAgentSpecificMemory) {
+      try {
+        const m = await Promise.race([performance.measureUserAgentSpecificMemory(), new Promise((r) => setTimeout(() => r(null), 30000))]);
+        if (m) {
+          const by = {};
+          for (const e of m.breakdown) {
+            const scope = (e.attribution[0] && e.attribution[0].scope) || (e.types.join('+') || 'shared/other');
+            by[scope] = (by[scope] || 0) + e.bytes;
+          }
+          o.uasm = { total: m.bytes, by };
+        }
+      } catch (e) { o.uasmErr = String(e); }
+    }
+    // Emscripten OpenAL state (AL is a page global; AL calls are proxied to this thread): live
+    // buffers, how many are still attached to a source (refCount > 0, so alDeleteBuffers refuses
+    // them), live sources, and the MB of decoded PCM the buffers hold.
+    try {
+      if (typeof AL !== 'undefined' && AL.buffers) {
+        let n = 0, refd = 0, bytes = 0, srcs = 0;
+        for (const k in AL.buffers) { const b = AL.buffers[k]; if (!b || !+k) continue; n++; if (b.refCount) refd++; if (b.audioBuf) bytes += b.audioBuf.length * b.audioBuf.numberOfChannels * 4; }
+        for (const id in AL.contexts) { const c = AL.contexts[id]; if (c && c.sources) srcs += Object.keys(c.sources).length; }
+        o.al = { buffers: n, attached: refd, sources: srcs, pcmMB: bytes / 1048576 };
+      }
+    } catch (e) { o.al = { err: String(e) }; }
     try { if (typeof _malloc === 'function') { const p = _malloc(16 << 20); if (p) { o.heapTop = p >>> 0; _free(p); } } } catch (e) { o.heapErr = String(e); }
     return o;
   });
-  return { rendererMB: rss.renderer, gpuMB: rss.gpu, jsMB: pg.js != null ? pg.js / 1048576 : null, heapTopMB: pg.heapTop != null ? pg.heapTop / 1048576 : null, wasmMB: pg.wasmBytes != null ? pg.wasmBytes / 1048576 : null, heapErr: pg.heapErr };
+  if (pg.al) log(`OpenAL: ${JSON.stringify(pg.al)}`);
+  if (pg.uasm) log(`memory by context: total ${(pg.uasm.total / 1048576).toFixed(1)} MB; ${Object.entries(pg.uasm.by).map(([k, v]) => `${k} ${(v / 1048576).toFixed(1)}`).join(', ')}`);
+  else if (pg.uasmErr) log(`measureUserAgentSpecificMemory failed: ${pg.uasmErr}`);
+  return { alPcmMB: pg.al && pg.al.pcmMB != null ? pg.al.pcmMB : null, alBuffers: pg.al ? pg.al.buffers : null, jsGcMB: jsGc != null ? jsGc / 1048576 : null, rendererMB: rss.renderer, gpuMB: rss.gpu, jsMB: pg.js != null ? pg.js / 1048576 : null, heapTopMB: pg.heapTop != null ? pg.heapTop / 1048576 : null, wasmMB: pg.wasmBytes != null ? pg.wasmBytes / 1048576 : null, heapErr: pg.heapErr };
 }
 const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : NaN);
 
@@ -412,8 +467,8 @@ try {
   await sleep(8000);   // let the menu's reveal finish
   await geometry();
   log(`booted: backing ${bw}x${bh}, canvas css ${Math.round(box.width)}x${Math.round(box.height)}; ${state()}`);
-  const mem0 = await sampleMemory();
-  log(`baseline at the menu: renderer RSS ${mem0.rendererMB.toFixed(0)} MB, GPU RSS ${mem0.gpuMB.toFixed(0)} MB, heap top ${mem0.heapTopMB?.toFixed(0)} MB, JS ${mem0.jsMB?.toFixed(1)} MB, wasm Memory ${mem0.wasmMB} MB${mem0.heapErr ? ' heapErr=' + mem0.heapErr : ''}`);
+  const mem0 = await sampleMemory('r0');
+  log(`baseline at the menu: renderer RSS ${mem0.rendererMB.toFixed(0)} MB, GPU RSS ${mem0.gpuMB.toFixed(0)} MB, heap top ${mem0.heapTopMB?.toFixed(0)} MB, JS ${mem0.jsMB?.toFixed(1)} MB (after GC ${mem0.jsGcMB?.toFixed(1)} MB), wasm Memory ${mem0.wasmMB} MB${mem0.heapErr ? ' heapErr=' + mem0.heapErr : ''}`);
   rows.push({ round: 0, ...mem0 });
 
   for (let r = 1; r <= ROUNDS; r++) {
@@ -557,10 +612,10 @@ try {
     const sane = { 'gui.quit_menu_visible': 0, 'gui.options_open': 0, 'gui.modal': 0, 'gui.captor': 0, 'gui.grab': 0, 'logic.paused': 0, 'gui.input_enabled': 1 };
     const bad = Object.entries(sane).filter(([n, v]) => g(n) !== v).map(([n, v]) => `${n}=${g(n)} (want ${v})`);
     check(bad.length === 0, `round ${r}: back at the menu with sane input state (no menu/modal/captor left over, unpaused, input enabled)`, bad.join(', '));
-    Object.assign(row, await sampleMemory());
+    Object.assign(row, await sampleMemory(`r${r}`));
     row.wallS = (Date.now() - rt0) / 1000;
     await shot('menu');
-    log(`round ${r} done in ${row.wallS.toFixed(0)} s: fps ${row.fps.toFixed(1)}, frame.client ${row.clientMs.toFixed(2)} ms, renderer RSS ${row.rendererMB.toFixed(0)} MB, GPU RSS ${row.gpuMB.toFixed(0)} MB, heap top ${row.heapTopMB?.toFixed(0)} MB, JS ${row.jsMB?.toFixed(1)} MB`);
+    log(`round ${r} done in ${row.wallS.toFixed(0)} s: fps ${row.fps.toFixed(1)}, frame.client ${row.clientMs.toFixed(2)} ms, renderer RSS ${row.rendererMB.toFixed(0)} MB, GPU RSS ${row.gpuMB.toFixed(0)} MB, heap top ${row.heapTopMB?.toFixed(0)} MB, JS ${row.jsMB?.toFixed(1)} MB (after GC ${row.jsGcMB?.toFixed(1)} MB)`);
     rows.push(row);
   }
   // The last round's MAIN MENU click has no next round to prove it; do the same click pair once
@@ -626,6 +681,7 @@ function growth(label, vals, bound) {
     `${label} does not grow by > ${bound} MB per round, round after round (steps: ${steps.map((st) => st.toFixed(0)).join(', ')} MB; mean ${per.toFixed(0)})`);
   return per;
 }
+growth('OpenAL decoded audio (AL.buffers)', rows.filter((w) => w.round > 0 && w.alPcmMB != null).map((w) => w.alPcmMB), AL_STEP_MB);
 growth('renderer RSS', rows.filter((w) => w.round > 0 && w.rendererMB > 0).map((w) => w.rendererMB), RSS_STEP_MB);
 {
   const tops = rows.filter((w) => w.round > 0 && w.heapTopMB != null).map((w) => w.heapTopMB);
