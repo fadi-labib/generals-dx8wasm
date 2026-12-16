@@ -136,6 +136,26 @@ const has = (buf, s) => buf.includes(Buffer.from(Buffer.from(s, 'utf8').toString
     ok(anon(withOptions(o)).b.toString('latin1').includes(`S=HP1,0,8088,${flag},0,-1,0,-1,0:`), `flag ${flag} accepted and kept`);
   }
 }
+// --- the other game options: the engine's keys, in order, each of its type; the map path ---
+{
+  const refuses = (o, re, msg) => { assert.throws(() => R.anonymise(new Uint8Array(synthReplay({ options: o }))), re, msg); n++; };
+  const mapOf = (o) => anon(synthReplay({ options: o }));
+  const custom = mapOf(SKIRMISH_OPTIONS.replace('M=00maps/alpine assault', 'M=00userdata/maps/alice liddell base'));
+  ok(!has(custom.b, 'alice liddell') && custom.b.toString('latin1').includes('M=00userdata/maps/custom;'), 'a map from the player\'s own folder loses its folder name');
+  eq(custom.info.map, 'userdata/maps/custom', '...and the sidecar says custom');
+  eq(mapOf(SKIRMISH_OPTIONS.replace('M=00maps/alpine assault', 'M=00save')).info.map, 'save', 'a map from a save game is kept');
+  eq(mapOf(SKIRMISH_OPTIONS.replace('alpine assault', 'a%3Bb%25c')).info.map, 'maps/a%3Bb%25c', 'percent escapes in a shipped map name are kept');
+  for (const m of ['/home/alice/maps/x', 'c:\\users\\alice\\x', 'maps/a/b', 'maps/', 'maps/50%', 'maps/x\u00e9', '00', 'zz'])
+    refuses(SKIRMISH_OPTIONS.replace('M=00maps/alpine assault', `M=00${m}`), /replay: bad map/, `refuses map path ${JSON.stringify(m)}`);
+  refuses('X=alice;' + SKIRMISH_OPTIONS, /replay: expected 10 options/, 'refuses an extra option');
+  refuses(SKIRMISH_OPTIONS.replace('US=1;', ''), /replay: expected 10 options/, 'refuses a missing option');
+  refuses(SKIRMISH_OPTIONS.replace('US=1;M=', 'UZ=1;M='), /replay: option 0 is not US/, 'refuses a renamed option');
+  for (const [k, v] of [['O', 'alice'], ['MC', 'ALICE'], ['SD', '1.5'], ['SC', '-5'], ['US', '']])
+    refuses(SKIRMISH_OPTIONS.replace(new RegExp(`;${k}=[^;]*;|^${k}=[^;]*;`), (x) => x.replace(/=[^;]*/, `=${v}`)), new RegExp(`replay: bad value for option ${k}`), `refuses ${k}=${JSON.stringify(v)}`);
+  const relayOk = (o) => isAnonymised(readReplayHeader(new Uint8Array(synthReplay({ options: o }))));
+  ok(!relayOk(SKIRMISH_OPTIONS.replace('HZorblax Quux', 'HP1').replace('M=00maps/alpine assault', 'M=00userdata/maps/alice')), 'the relay independently refuses a custom map that kept its name');
+  ok(relayOk(SKIRMISH_OPTIONS.replace('HZorblax Quux', 'HP1')), '...and accepts the anonymised form');
+}
 // --- sabotage: the checks above would notice a no-op anonymiser ---
 {
   const raw = synthReplay({ options: MP_OPTIONS });

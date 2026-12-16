@@ -90,7 +90,8 @@ You can choose to share yours. This is **off by default** and nothing is sent un
   - the match replay, the game's own record of every order given, so the match can be re-simulated;
     every player name in it is replaced by `P1`…`P8`, network addresses by placeholders, beacon
     text by underscores, and the recorded start time is rewritten as UTC;
-  - a small description: map name, slot factions, colours, start positions and teams, AI levels,
+  - a small description: map name (a map from your own map folder is sent as "custom", not by
+    its folder name), slot factions, colours, start positions and teams, AI levels,
     number of frames, game mode, build stamp (game, engine and graphics-layer version), and
     browser name and major version.
 - **Snapshots.** If the input watchdog finds that clicks are being lost, the page may also send a

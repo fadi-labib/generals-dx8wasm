@@ -808,7 +808,9 @@ OpenAL buffer table (`AL.buffers`).
 evicts that entry, `releaseOpenAudioFile` skips `closeAnySamplesUsingFile` (open count 0) and calls
 `alDeleteBuffers`, which OpenAL refuses with `AL_INVALID_OPERATION` while a source holds the buffer.
 Nobody checked, the handle was forgotten, and when the source was deleted the buffer stayed for
-ever. Native OpenAL Soft has the same rule, so the desktop builds likely leak too (not measured).
+ever. Upstream's desktop releases are not affected: they build with MiniAudio (`linux64-deploy`,
+`macos-vulkan`; OpenAL is marked legacy/deprecated), which has no shared decoded-buffer cache. Only
+the opt-in `linux64-openal`/`macos-openal` presets use this code (read from the code, not measured).
 
 **Fix.** Refused deletes are kept and retried before the cache opens a new file and at teardown
 (GeneralsX `c6c8d2faf`). Measured with the soak's new OpenAL census, 3 × 60 s skirmishes:
@@ -821,10 +823,15 @@ ever. Native OpenAL Soft has the same rule, so the desktop builds likely leak to
 `performance.memory` stayed at ~2007 MB instead of climbing ~45 MB per round. The soak now fails
 if decoded OpenAL audio grows by more than `AL_STEP_MB` (10) per round.
 
-Not explained by this: renderer RSS still moved +11 and +65 MB in the two rounds after the fix (the
-GPU process and heap high-water were flat). Watch the next long soak.
+Not explained by this: renderer RSS still moved +11 and +65 MB in the two rounds after the fix.
+A 15-round soak on the released v0.3.7 build (2026-12-16) shows it levels off: renderer RSS
+3016 -> 3136 MB by round 6, then within 4 MB through round 15 (steps 16, 67, -1, 4, 33, then
+|step| <= 4). GPU RSS stepped 389 -> 529 MB by round 4 and 555 -> 566 MB in rounds 11-15; heap
+high-water jumped once (+260 MB, round 8) and stayed flat. OpenAL audio 38-42 MB, JS after GC
+~5 MB, every round. What fills the first ~120 MB of renderer RSS is **not identified** (not the JS
+heap, not OpenAL); it does not grow per match, so it is not a leak in the sense the soak gates.
 
-## SAN. Sanitizer pass, 2026-12-14 — all findings fixed ✅ (anonymiser fuzz follow-up open ⚠️)
+## SAN. Sanitizer pass, 2026-12-14 — all findings fixed ✅ (anonymiser fuzz follow-up done 2026-12-16)
 
 How to build and run each check: [SANITIZERS.md](SANITIZERS.md).
 
@@ -872,8 +879,8 @@ same match reports only fdlibm's `e_sqrt.c`/`e_sqrtf.c` bit tricks (Emscripten's
 
 **Emscripten bug:** `-sASSERTIONS=2` falsely aborts on 64-bit GL query results above 2^32
 (`writeI53ToI64` range-checks its deliberately truncating low-word store); dx8wasm's GPU frame timer
-hits it when one frame spans a slow load. Sanitizer builds use `ASSERTIONS=1`. Worth reporting
-upstream to emscripten-core.
+hits it when one frame spans a slow load. Sanitizer builds use `ASSERTIONS=1`. Already reported
+upstream: emscripten-core/emscripten PR #26410 (same fix, open since 2026-03, waiting for a test).
 
 **Static analysis and fuzzing** (cppcheck + clang-tidy over dx8wasm and our engine changes; ~470k
 mutated + 240k generated replays through the anonymiser; ~460k requests through the relay): no
@@ -885,8 +892,19 @@ exploitable defect. Fixed:
   name/version/build strings are now validated (ints / `[TF]{2}` / printable ASCII) and fail closed.
 - `OpfsFile::read`/`seek`: 64-bit offset math (GeneralsX `91a84fa1b`).
 
-Open follow-up: the anonymiser fuzz pass did not cover the command stream, option values such as
-the map name, or the replay trailer. Fuzz those before the dataset relay goes live.
+Follow-up done 2026-12-16: the command stream, the option values and the end of the file are now
+fuzzed too (`web-runtime/dataset-fuzz-test.mjs`, seeded, in `scripts/ci.sh`). It found that every
+option except the slot list went through verbatim and unchecked: a map from the player's own map
+folder carried the folder name the player chose, and the engine's fallback for an unknown map
+directory is the absolute path. Now the options must be exactly the engine's keys in its order,
+each value of its type; `userdata/maps/<name>` becomes `userdata/maps/custom`; any other map
+path but `maps/<name>` and `save` is refused. The relay checks the same rule independently
+(`optionsAllowed` in `relay/src/replay-header.mjs`); the fuzz also caught the two disagreeing on
+length (the anonymiser passed a 130-character map name the relay refused), now both capped. Run:
+8 seeds x 60k per family, ~2.9M inputs: 0 crashes, 0 leaks, anonymiser and relay agree. The 15
+real engine replays on disk are all accepted; dataset-e2e still plays the stored replay back with
+0 CRC mismatches. Sabotage check: a copy of the anonymiser without text blanking, without the
+option check, or without the map rename each fails the fuzz.
 
 **BYO import hardening (same day):** every file is SHA-256 hashed while copied, read back and
 hashed again; the hash goes in the manifest and "Check game data" compares it. A missing required

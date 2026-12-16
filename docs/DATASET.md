@@ -524,7 +524,13 @@ Anonymisation (`GXDatasetReplay.anonymise`), on the bytes of the replay:
   nonzero IP becomes `1`, `2`, ... in order of first appearance (equal IPs stay equal, because
   playback finds the local player by IP). Ports and all other fields are kept. AI, open and closed
   slots are not changed.
-- The replay name (offset 28) is kept: the engine always writes the fixed "last replay" name there.
+- The replay name (offset 28) is replaced by the fixed "Last Replay" (the engine writes a
+  localised fixed name there; playback only reads it). Version and build-time strings must be
+  printable ASCII.
+- The other game options must be exactly the keys the engine writes (`US M MC MS SD C SR SC O S`),
+  in that order, each value of its type (ints, hex CRC, `Y`/`N`). A shipped map (`maps/<name>`)
+  is kept; a map from the player's own map folder (`userdata/maps/<folder the player named>`)
+  becomes `userdata/maps/custom`; any other map path is refused.
 - Beacon text (`WIDECHAR` command arguments, the only typed text in a replay) is overwritten
   with `_`, keeping its length.
 - The recorded local start time (`SYSTEMTIME`) is rewritten as UTC from the header's `startTime`,
@@ -533,7 +539,7 @@ Anonymisation (`GXDatasetReplay.anonymise`), on the bytes of the replay:
 
 The anonymised replay still plays back with 0 CRC mismatches (`web-runtime/dataset-e2e-test.mjs`).
 The relay parses the replay header again on its own and refuses (422) any upload where a human
-slot is not in the `P<n>` form.
+slot is not in the `P<n>` form or the other options break the rule above.
 
 ### Requests
 
@@ -613,6 +619,7 @@ v1/snapshots/<yyyy>/<mm>/<dd>/<buildShort>/<session>/<unixms>.json
 |---|---|---|
 | `relay/test/worker-test.mjs` | fast | keys, write-once (a second POST leaves the bytes unchanged), every rejection, rate limits, no IP headers, `wrangler.toml` |
 | `web-runtime/dataset-unit-test.mjs` | fast | the anonymiser on skirmish and multiplayer headers, beacon text, UTC time, fail-closed cases |
+| `web-runtime/dataset-fuzz-test.mjs` | fast | seeded fuzz: generated and mutated command streams, every option value, cuts and junk at the end of the file; refused or fully anonymised (checked by a third parser and the relay), never a crash or a surviving canary. `SEED`, `ITER`; `ANON_JS` runs it against another copy (sabotage check) |
 | `web-runtime/dataset-page-test.mjs` | fast | the real page and the real Worker in headless Chromium with a fake engine FS: default off, no requests while off, upload, retry, withdraw, re-opt-in, snapshots, pagehide keepalive |
 | `web-runtime/dataset-killswitch-test.mjs` | fast | a build without `DATASET_RELAY_URL` has no toggle, no dataset files and makes no requests |
 | `web-runtime/dataset-e2e-test.mjs` | CI_HEAVY (GPU) | real skirmishes in Chrome: nothing sent while off, one replay after opting in, the stored replay is anonymised and plays back with 0 CRC mismatches; the build without the relay sends nothing |
