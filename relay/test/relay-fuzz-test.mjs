@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Seeded fuzz test of the dataset relay Worker (relay/src/worker.mjs), in-process with the in-memory
+// R2 stand-in, like worker-test.mjs. Every request gets one of the Worker's deliberate answers
+// (201/204/400/403/404/405/409/411/413/415/422/429), never 500 (the Worker turns any exception into
+// 500, so a 500 here is a crash), and whatever was stored must hold up when read back:
+//   - every key has the exact layout scripts/dataset-pull.sh accepts;
+//   - a stored replay gunzips, its header reads, isAnonymised accepts it, and no planted canary is
+//     in its header; its stored sidecar passes checkSidecar, carries no canary, and its map equals
+//     the replay header's map;
+//   - a stored snapshot passes checkSnapshotEnvelope;
+//   - nothing is stored for a request that was not answered 201.
+// Families: S sidecar fields, R replay bytes (header edits, gzip damage), H the HTTP envelope
+// (method, path, origin, headers, multipart shape), N snapshot envelopes.
+// Usage: node relay/test/relay-fuzz-test.mjs   env: SEED (1), ITER (1500 per family)
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { gzipSync, gunzipSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
+import vm from 'node:vm';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { handle, _resetLimiter } from '../src/worker.mjs';
+import { checkSidecar, checkSnapshotEnvelope } from '../src/schema.mjs';
+import { readReplayHeader, isAnonymised } from '../src/replay-header.mjs';
+import { R2Stub } from '../r2-stub.mjs';
+import { synthReplay, SKIRMISH_OPTIONS, MP_OPTIONS } from '../../web-runtime/dataset/synth-replay.mjs';
+
+const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const ctx = {}; vm.createContext(ctx);
+vm.runInContext(readFileSync(join(repo, 'web', 'dataset-replay.js'), 'utf8'), ctx);
+const anonymise = (buf) => { const r = ctx.GXDatasetReplay.anonymise(new Uint8Array(buf)); return { bytes: Buffer.from(r.bytes), info: r.info }; };
+
+const SEED = Number(process.env.SEED || 1);
+const ITER = Number(process.env.ITER || 1500);
+let s = SEED >>> 0;
+const rnd = () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const ri = (n) => Math.floor(rnd() * n);
+const pick = (a) => a[ri(a.length)];
+const hex = (n) => Array.from({ length: n }, () => '0123456789abcdef'[ri(16)]).join('');
+
+const ORIGIN = 'https://generals.fadilabib.com';
+const CANARIES = ['QXZCANARY', 'Alice Liddell', 'ALICE-HOME-PC', '192.168.77.7'];
+const canaryIn = (buf) => CANARIES.find((c) => [Buffer.from(c, 'latin1'), Buffer.from(c, 'utf16le')].some((n) => buf.includes(n)));
+const KEY = /^v1\/(replays|snapshots)\/\d{4}\/\d{2}\/\d{2}\/[A-Za-z0-9_-][A-Za-z0-9._-]*\/[0-9a-f]{32}\/[A-Za-z0-9_-][A-Za-z0-9._-]*\.(rep\.gz|json)$/;
+const ANSWERS = new Set([201, 204, 400, 403, 404, 405, 409, 411, 413, 415, 422, 429]);
+const BUILD = { game: '68bd801', engine: 'f44cb21', dx8wasm: '1a2b3c4', date: '2026-12-13' };
+let NOW = Date.UTC(2026, 11, 13, 10, 0, 0);
+
+function sidecarFor(anon) {
+  const i = anon.info;
+  return { formatVersion: 1, session: hex(32), matchId: hex(32), gameKey: hex(32), build: { ...BUILD }, map: i.map, slots: i.slots,
+    humans: i.humans, localSlot: i.localSlot, frames: i.frames, desync: i.desync, quitEarly: i.quitEarly, gameMode: i.gameMode,
+    difficulty: i.difficulty, commands: i.commands, replayBytes: anon.bytes.length,
+    replaySha256: createHash('sha256').update(anon.bytes).digest('hex'), browser: { family: 'Google Chrome', version: '143' } };
+}
+async function multipart(fields, { origin = ORIGIN, path = '/v1/replay', method = 'POST', ctype = null, length = 'exact' } = {}) {
+  const fd = new FormData();
+  for (const [k, v] of fields) fd.append(k, v instanceof Uint8Array ? new Blob([v], { type: 'application/gzip' }) : v, ...(v instanceof Uint8Array ? ['replay.rep.gz'] : []));
+  const probe = new Request('http://x/', { method: 'POST', body: fd });
+  const body = await probe.arrayBuffer();
+  const headers = { 'Content-Type': ctype ?? probe.headers.get('Content-Type') };
+  if (length === 'exact') headers['Content-Length'] = String(body.byteLength);
+  else if (length !== null) headers['Content-Length'] = String(length);
+  if (origin !== null) headers.Origin = origin;
+  return new Request('https://relay.example' + path, { method, headers, body: method === 'GET' || method === 'HEAD' ? undefined : body });
+}
+const randValue = (d = 0) => pick([
+  () => pick(CANARIES), () => '', () => 'x'.repeat(ri(400)), () => ri(1e6) - 5e5, () => 1e308 * 10, () => -0, () => 1.5,
+  () => null, () => true, () => [], () => ({}), () => hex(32), () => hex(7), () => '../../etc', () => '\u0000‮',
+  () => (d < 3 ? [randValue(d + 1), randValue(d + 1)] : 0), () => (d < 3 ? { [pick(['a', '__proto__', 'constructor', 'x y'])]: randValue(d + 1) } : 1),
+])();
+
+// The map a stored replay's header names (the M= value without the content mask).
+const headerMap = (opts) => { const m = /(?:^|;)M=[0-9a-f]{2}([^;]*);/.exec(opts); return m ? m[1] : null; };
+
+const stats = { requests: 0, stored: 0, byStatus: {} };
+async function send(req, label, { expectStored = null } = {}) {
+  _resetLimiter();
+  const r2 = new R2Stub();
+  const env = { DATASET: r2, ALLOWED_ORIGINS: ORIGIN };
+  NOW += 3600 * 1000 * (1 + ri(30));
+  const res = await handle(req, env, NOW);
+  stats.requests++; stats.byStatus[res.status] = (stats.byStatus[res.status] || 0) + 1;
+  assert.ok(ANSWERS.has(res.status), `${label}: status ${res.status} (500 = the Worker threw)`);
+  const keys = r2.keys();
+  if (res.status !== 201) assert.equal(keys.length, 0, `${label}: stored ${keys.length} object(s) on a ${res.status}`);
+  if (expectStored !== null && res.status === 201) assert.ok(expectStored, `${label}: stored something that should have been refused`);
+  for (const k of keys) {
+    assert.match(k, KEY, `${label}: key ${k}`);
+    const body = Buffer.from(await (await r2.get(k)).arrayBuffer());
+    if (k.endsWith('.rep.gz')) {
+      const raw = gunzipSync(body); const h = readReplayHeader(new Uint8Array(raw));
+      assert.ok(isAnonymised(h), `${label}: stored replay is not anonymised`);
+      const leaked = canaryIn(raw.subarray(0, 4096));
+      assert.ok(!leaked, `${label}: canary ${leaked} stored in a replay header`);
+      const side = JSON.parse(await (await r2.get(k.replace(/\.rep\.gz$/, '.json'))).text());
+      const { received, ...sc } = side; checkSidecar(sc);
+      assert.ok(!canaryIn(Buffer.from(JSON.stringify(sc))), `${label}: canary stored in a sidecar: ${JSON.stringify(sc).match(/"[a-zA-Z]+":"[^"]*(QXZCANARY|Alice Liddell|ALICE-HOME-PC|192.168.77.7)[^"]*"/)?.[0]}`);
+      assert.equal(sc.map, headerMap(h.gameOptions), `${label}: sidecar map ${JSON.stringify(sc.map)} is not the replay's map`);
+    } else if (k.includes('/snapshots/')) {
+      const { received, ...e } = JSON.parse(body.toString()); checkSnapshotEnvelope(e);
+    }
+    stats.stored++;
+  }
+  return res.status;
+}
+
+// A valid upload, to mutate.
+function valid() {
+  const anon = anonymise(synthReplay({ options: rnd() < 0.5 ? SKIRMISH_OPTIONS : MP_OPTIONS, localIndex: ri(2) }));
+  return { anon, gz: new Uint8Array(gzipSync(anon.bytes)), sc: sidecarFor(anon) };
+}
+{ const v = valid(); assert.equal(await send(await multipart([['sidecar', JSON.stringify({ ...v.sc, frames: v.sc.frames + 1 })], ['replay', v.gz]]), 'mismatch'), 400, 'a sidecar that does not match its replay is refused'); }
+{ const v = valid(); assert.equal(await send(await multipart([['sidecar', JSON.stringify(v.sc)], ['replay', v.gz]]), 'baseline'), 201, 'baseline upload stored'); }
+
+// --- S: one sidecar field replaced (or added, or the JSON text itself damaged) ---
+for (let i = 0; i < ITER; i++) {
+  const v = valid(); const sc = structuredClone(v.sc); let text;
+  const op = ri(5);
+  if (op === 0) { const k = pick(Object.keys(sc)); sc[k] = randValue(); }
+  else if (op === 1) { const sl = pick(sc.slots); sl[pick(['type', 'ai', 'color', 'name', 'ip', 'slot'])] = randValue(); }
+  else if (op === 2) sc[pick(['name', 'ip', 'host', '__proto__', 'extra'])] = randValue();
+  else if (op === 3) sc.map = pick([`userdata/maps/${pick(CANARIES)}`, `maps/${pick(CANARIES)}`, 'userdata/maps/custom', 'save', randValue()]);
+  else sc.browser = { family: pick(CANARIES.concat(['Firefox'])), version: pick(['143', '1e3', '99999', ''])} ;
+  text = JSON.stringify(sc);
+  if (rnd() < 0.1) { const at = ri(text.length); text = text.slice(0, at) + pick(['"', '}', '\\u0000', ',', '__proto__']) + text.slice(at); }
+  await send(await multipart([['sidecar', text], ['replay', v.gz]]), `S#${i}`);
+}
+// --- R: the replay (header edited before gzip, or the gzip bytes damaged) ---
+for (let i = 0; i < ITER; i++) {
+  const v = valid(); let raw = Buffer.from(v.anon.bytes); let gz;
+  const op = ri(4);
+  if (op === 0) {        // a real name back in a slot (a page that skipped the anonymiser)
+    const t = raw.toString('latin1').replace(/HP(\d)/, `H${pick(CANARIES)}`); raw = Buffer.from(t, 'latin1'); gz = gzipSync(raw);
+  } else if (op === 1) { // an option value changed in place, same length or not
+    const t = raw.toString('latin1').replace(pick([/M=00[^;]*/, /SD=[^;]*/, /O=[YN]/, /MC=[^;]*/]), (x) => x.slice(0, x.indexOf('=') + 1) + pick([pick(CANARIES), 'userdata/maps/' + pick(CANARIES), '00maps/x', '1', '']));
+    raw = Buffer.from(t, 'latin1'); gz = gzipSync(raw);
+  } else if (op === 2) { // random header byte flips
+    for (let k = 0; k < 1 + ri(6); k++) raw[ri(Math.min(raw.length, 600))] = ri(256); gz = gzipSync(raw);
+  } else {               // damaged or truncated gzip, or not gzip at all
+    gz = Buffer.from(v.gz); const m = ri(3);
+    if (m === 0) for (let k = 0; k < 1 + ri(8); k++) gz[ri(gz.length)] = ri(256);
+    else if (m === 1) gz = gz.subarray(0, ri(gz.length));
+    else gz = Buffer.from(raw);
+  }
+  // The sidecar is re-derived where it can be, so the header check, not the sidecar mismatch, is hit.
+  await send(await multipart([['sidecar', JSON.stringify(v.sc)], ['replay', new Uint8Array(gz)]]), `R#${i}`);
+}
+// --- H: the HTTP envelope ---
+for (let i = 0; i < ITER; i++) {
+  const v = valid(); const sc = JSON.stringify(v.sc);
+  const fields = pick([[['sidecar', sc], ['replay', v.gz]], [['replay', v.gz]], [['sidecar', sc]], [['sidecar', sc], ['replay', v.gz], ['x', 'y']],
+    [['sidecar', sc], ['sidecar', sc]], [['replay', sc], ['sidecar', v.gz]], [['sidecar', 'x'.repeat(70000)], ['replay', v.gz]]]);
+  const opt = { origin: pick([ORIGIN, ORIGIN, null, 'https://evil.example', 'null', ORIGIN + '/', 'http://generals.fadilabib.com']),
+    path: pick(['/v1/replay', '/v1/replay', '/v1/snapshot', '/v1/replay/', '/', '/v1/../v1/replay', '/V1/REPLAY']),
+    method: pick(['POST', 'POST', 'PUT', 'OPTIONS', 'GET', 'DELETE']),
+    ctype: pick([null, null, 'text/plain', 'application/json', 'multipart/form-data', 'multipart/form-data; boundary=x']),
+    length: pick(['exact', 'exact', null, 0, 99999999, 'abc', -1]) };
+  await send(await multipart(fields, opt), `H#${i}`);
+}
+// --- N: snapshot envelopes ---
+for (let i = 0; i < ITER; i++) {
+  const e = { formatVersion: 1, session: hex(32), build: { ...BUILD }, browser: { family: 'Firefox', version: '140' }, t: NOW, snapshot: { verdict: 'x', clicks: { page: 1 } } };
+  const op = ri(4);
+  if (op === 0) e[pick(Object.keys(e).concat(['extra']))] = randValue();
+  else if (op === 1) { let o = e.snapshot; for (let d = 0; d < ri(12); d++) o = o[`k${d}`] = {}; o.v = randValue(); }
+  else if (op === 2) e.snapshot = Object.fromEntries(Array.from({ length: ri(30) }, (_, k) => [pick([`k${k}`, 'bad key\n', '', 'x'.repeat(70)]), randValue()]));
+  let text = JSON.stringify(e);
+  if (op === 3) { const at = ri(text.length); text = text.slice(0, at) + pick(['"', '{', 'NaN', '1e999']) + text.slice(at); }
+  const headers = { 'Content-Type': pick(['text/plain;charset=UTF-8', 'text/plain', 'application/json']), 'Content-Length': String(Buffer.byteLength(text)), Origin: ORIGIN };
+  await send(new Request('https://relay.example/v1/snapshot', { method: 'POST', headers, body: text }), `N#${i}`);
+}
+
+console.log(`status counts: ${Object.entries(stats.byStatus).map(([k, v]) => `${k}:${v}`).join(' ')}`);
+console.log(`PASS: relay fuzz (seed ${SEED}) -- ${stats.requests} requests, ${stats.stored} stored objects checked, 0 crashes (500), 0 leaks`);

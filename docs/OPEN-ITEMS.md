@@ -906,6 +906,19 @@ real engine replays on disk are all accepted; dataset-e2e still plays the stored
 0 CRC mismatches. Sabotage check: a copy of the anonymiser without text blanking, without the
 option check, or without the map rename each fails the fuzz.
 
+**Automated 2026-12-16** (docs/SANITIZERS.md "What runs where"): both fuzz tests on every PR and
+weekly with fresh seeds, gitleaks on every PR, and `CI_SAN=1` runs ASan/UBSan and the Release stack
+check in the heavy path. First runs found, in the relay (both fixed, each proven by removing the fix):
+- the sidecar's `map` was never compared with the replay's, so a modified client could store a
+  custom map's folder name there while the replay said `custom`; now it must equal the header's;
+- `browser.family` accepted any letters, so a name fitted; now only the 9 values the page sends.
+Not fixed (integrity, not privacy): nothing verifies the sidecar's `replaySha256` against the stored
+replay, not the relay and not the archive pull. Relay fuzz: 4 seeds, 240k requests, no 500s. Sanitizer
+gate on the current engine: 0 reports (ASan match and Release stack-check match, 9000 frames each).
+gitleaks over the full history: 3 hits in this repo, all RFC 6455's sample WebSocket key in tests
+(allowlisted); 0 in dx8wasm; 14 in the engine, all upstream code (constant names, the DirectX SDK
+header), none secrets.
+
 **BYO import hardening (same day):** every file is SHA-256 hashed while copied, read back and
 hashed again; the hash goes in the manifest and "Check game data" compares it. A missing required
 archive blocks the import (named in the folder step), non-English installs get a clear message,

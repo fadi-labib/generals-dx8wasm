@@ -96,6 +96,10 @@ async function handleReplay(request, env, origin, now) {
     return respond(400, { error: 'replay: ' + (e instanceof HeaderError ? e.message : 'bad gzip') }, origin);
   }
   if (!isAnonymised(head)) return respond(422, { error: 'replay is not anonymised' }, origin);
+  // The sidecar's map must be the replay's own (already checked by isAnonymised), so it cannot carry
+  // a name the replay header was cleaned of.
+  const m = /(?:^|;)M=[0-9a-f]{2}([^;]*);/.exec(head.gameOptions);
+  if (!m || sc.map !== m[1]) return respond(400, { error: 'sidecar does not match the replay header' }, origin);
   if (head.frameCount !== sc.frames || head.localIndex !== sc.localSlot || head.humans.length !== sc.humans)
     return respond(400, { error: 'sidecar does not match the replay header' }, origin);
   if (!burstOk('r', sc.session, LIMITS.replaysPerMinute, now)) return respond(429, { error: 'slow down' }, origin);

@@ -14,6 +14,7 @@
 //   CAPGPU=1 node web-runtime/dataset/generate-replays.mjs
 //   CAPGPU=1 N=5 OUT=build/dataset/sample MAX_FRAMES=18000 node web-runtime/dataset/generate-replays.mjs
 //
+// Env: GX_SAVE_PAGE_LOG=1 writes <id>.console.log (all page console lines) next to each match.
 // Env: N (default 1), OUT (default build/dataset/replays, gitignored), GEN_SEED (default 1),
 //      MAX_FRAMES (default 36000 = 20 game minutes; 0 = until a side is defeated),
 //      MAPS / FACTIONS / DIFFS (comma-separated pools; ';' separates MAPS because map names have
@@ -86,9 +87,10 @@ export async function generateOne(plan, { out, id, port, maxFrames, timeoutMs, g
   const t0 = Date.now();
   const srv = startServer(port, { map: plan.map, extra });
   await waitForServerUp(srv);
-  let replay = null; let endLine = null; let logsCopy = [];
+  let replay = null; let endLine = null; let logsCopy = []; let logsRef = null;
   try {
     await withDeadline(withSession(srv.url, async ({ send, sessionId, logs }) => {
+      logsRef = logs;
       let lastReport = Date.now(); let lastFrameSeen = null;
       while (!endLine) {
         endLine = logs.find((l) => l.startsWith('[DATASET] dataset.match_end')) || null;
@@ -122,6 +124,9 @@ export async function generateOne(plan, { out, id, port, maxFrames, timeoutMs, g
     }, { gpu, windowSize: [800, 600] }), timeoutMs, `[${id}] match`);
   } finally {
     await stopServer(srv);
+    // GX_SAVE_PAGE_LOG=1: keep every page console line (scripts/sanitizer-gate.sh scans them for
+    // ASan/UBSan/stack-check reports), also when the match failed or aborted.
+    if (process.env.GX_SAVE_PAGE_LOG === '1' && logsRef) writeFileSync(join(out, `${id}.console.log`), logsRef.join('\n') + '\n');
   }
   if (!replay) throw new Error(`[${id}] match ended (${endLine}) but the replay header was never finalised -- ` +
     `stopRecording() did not run; not saving a half-written replay`);
