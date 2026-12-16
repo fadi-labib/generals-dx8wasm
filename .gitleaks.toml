@@ -1,0 +1,7 @@
+# gitleaks config for scripts/ci.sh and .github/workflows/ci.yml: the default rules plus one allowlist.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "RFC 6455's sample Sec-WebSocket-Key (base64 of 'the sample nonce'), used by the mcp-general WebSocket tests"
+regexes = ['''dGhlIHNhbXBsZSBub25jZQ==''']

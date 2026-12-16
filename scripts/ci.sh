@@ -154,6 +154,9 @@ node web-runtime/dataset-pull-test.mjs
 #   fuzz-test        seeded fuzz of the anonymiser + the relay's header check: generated and mutated
 #                    command streams, every option value, cuts and junk at the end of the file;
 #                    refused or fully anonymised, never a crash or a surviving canary;
+#   relay-fuzz-test  seeded fuzz of the relay Worker: sidecar fields, replay bytes, the HTTP envelope,
+#                    snapshot envelopes; never a 500, and everything stored reads back anonymised,
+#                    schema-valid, with the sidecar's map equal to the replay's;
 #   page-test        the real page against the real Worker run under Node: consent off -> 0
 #                    requests (relay log + interception), toggle, session ID, upload, snapshots,
 #                    retry, pagehide keepalive, withdrawal;
@@ -161,6 +164,7 @@ node web-runtime/dataset-pull-test.mjs
 # The real-engine run (anonymised replay plays back with 0 CRC mismatches) is dataset-e2e-test.mjs
 # in the CI_HEAVY list.
 node relay/test/worker-test.mjs
+node relay/test/relay-fuzz-test.mjs
 node web-runtime/dataset-unit-test.mjs
 node web-runtime/dataset-fuzz-test.mjs
 node web-runtime/dataset-page-test.mjs
@@ -202,6 +206,16 @@ if (cd tools/mcp-general && node --test $mcp_tests); then
 else
   echo "  FAIL: MCP unit suite -- run: (cd tools/mcp-general && node --test \$(ls test/*.test.mjs | grep -v -e wire -e e2e))"
   exit 1
+fi
+
+# Secret scan of this repo's whole history (default gitleaks rules + .gitleaks.toml). GitHub CI
+# always runs it (.github/workflows/ci.yml installs a pinned gitleaks); locally only if installed.
+GITLEAKS=$(command -v gitleaks || { [ -x build/tools/gitleaks ] && echo build/tools/gitleaks; } || true)
+if [ -n "$GITLEAKS" ]; then
+  echo "== secret scan (gitleaks) =="
+  "$GITLEAKS" git . --no-banner --redact -c .gitleaks.toml || { echo "FAIL: gitleaks found a possible secret"; exit 1; }
+else
+  echo "== secret scan skipped (no gitleaks; GitHub CI runs it) =="
 fi
 
 if [ "${CI_HEAVY:-0}" != "1" ]; then
@@ -506,6 +520,10 @@ node web-runtime/skirmish-soak-test.mjs
 # the STORED replay plays back with 0 CRC mismatches (replay-determinism-test.mjs playback); a build
 # without the variable boots with no toggle and no foreign request. Needs the .wnd layouts above.
 node web-runtime/dataset-e2e-test.mjs
+# Sanitizers (docs/SANITIZERS.md), opt-in on top of CI_HEAVY because the ASan build alone takes a
+# long while: ASan + UBSan + Emscripten runtime checks on one AI-vs-AI match, and the stack check
+# relinked onto the Release objects on another; any report in the page console fails.
+if [ "${CI_SAN:-0}" = "1" ]; then bash scripts/sanitizer-gate.sh; fi
 # The lobby's default player name on the web: a SAVED "emscripten" (the hostname the old fallback
 # persisted for every existing player) is treated as unset and replaced by GX_WEB_DEFAULT_PLAYER,
 # and leaving the lobby writes the replacement back. Read through Module.FS, not a screenshot.

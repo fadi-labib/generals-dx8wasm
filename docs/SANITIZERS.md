@@ -3,6 +3,22 @@
 Test builds that catch memory errors, undefined behaviour, stack overflows and data races. None of
 them ships: they are several times slower and larger than the Release build.
 
+## What runs where
+
+| Check | Where | How |
+|---|---|---|
+| Anonymiser fuzz (`web-runtime/dataset-fuzz-test.mjs`) | every PR (seed 1, ~24k inputs); weekly with fresh seeds (~1.6M) | `scripts/ci.sh`; `.github/workflows/fuzz-weekly.yml` |
+| Relay fuzz (`relay/test/relay-fuzz-test.mjs`) | every PR (seed 1, 6k requests); weekly with fresh seeds (400k) | same |
+| Secret scan (gitleaks, `.gitleaks.toml`) | every PR, whole history | `.github/workflows/ci.yml`; `scripts/ci.sh` if gitleaks is installed |
+| ASan + UBSan + runtime checks, one AI match | local, opt-in: `CI_HEAVY=1 CI_SAN=1 bash scripts/ci.sh` | `scripts/sanitizer-gate.sh` |
+| Stack check on the Release objects, one AI match | same | same |
+| TSan (native) | by hand before a release | the recipe below |
+| cppcheck / clang-tidy | by hand (ran once, 2026-12-14) | not scripted |
+
+The sanitizer and stack-check matches need a real GPU and the game data, which hosted runners do
+not have; a failure prints the report lines and the page log path (`build/dataset/san-gate-*`).
+A failing weekly fuzz run prints its seed: `SEED=<seed> ITER=<iter> node <test>` reproduces it.
+
 ## Wasm: AddressSanitizer + UndefinedBehaviorSanitizer (+ Emscripten runtime checks)
 
 ```bash

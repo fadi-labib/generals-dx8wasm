@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Weekly long fuzz of the gameplay-dataset privacy path, with fresh seeds each run (the per-PR CI
+# runs both tests briefly on seed 1). Engine-free and GPU-free, so hosted runners are enough:
+#   web-runtime/dataset-fuzz-test.mjs  the replay anonymiser (+ the relay's independent header check)
+#   relay/test/relay-fuzz-test.mjs     the relay Worker end to end, with the in-memory R2 stand-in
+# A failure prints the seed: reproduce locally with SEED=<seed> ITER=<iter> node <test>.
+name: fuzz-weekly
+on:
+  schedule:
+    - cron: '17 3 * * 1'     # Mondays 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Anonymiser fuzz (4 seeds x 100k per family)
+        run: |
+          for i in 1 2 3 4; do
+            seed=$(( (${{ github.run_id }} * 4 + i) % 2147483647 ))
+            echo "seed $seed"
+            SEED=$seed ITER=100000 node web-runtime/dataset-fuzz-test.mjs
+          done
+      - name: Relay fuzz (4 seeds x 25k per family)
+        run: |
+          for i in 1 2 3 4; do
+            seed=$(( (${{ github.run_id }} * 4 + i + 1000) % 2147483647 ))
+            echo "seed $seed"
+            SEED=$seed ITER=25000 node relay/test/relay-fuzz-test.mjs
+          done

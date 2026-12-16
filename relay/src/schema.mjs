@@ -41,9 +41,12 @@ export function checkBuild(b) {
   if (typeof b.date !== 'string' || !DATE.test(b.date)) bad('build.date is not YYYY-MM-DD');
 }
 
+// Exactly the names web/dataset.js browser() can produce: a free-text field here could carry
+// anything a modified client put in it.
+export const BROWSER_FAMILIES = ['Microsoft Edge', 'Google Chrome', 'Opera', 'Brave', 'Chromium', 'Firefox', 'Chrome', 'Safari', 'Other'];
 export function checkBrowser(b) {
   keysExactly(b, ['family', 'version'], [], 'browser');
-  if (typeof b.family !== 'string' || !/^[A-Za-z][A-Za-z ]{0,31}$/.test(b.family)) bad('browser.family');
+  if (!BROWSER_FAMILIES.includes(b.family)) bad('browser.family');
   if (typeof b.version !== 'string' || !/^\d{0,4}$/.test(b.version)) bad('browser.version');
 }
 
