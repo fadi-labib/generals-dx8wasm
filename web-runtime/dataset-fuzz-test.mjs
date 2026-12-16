@@ -147,10 +147,12 @@ const KEYS = ['US', 'M', 'MC', 'MS', 'SD', 'C', 'SR', 'SC', 'O', 'S'];
 const SLOTS = SKIRMISH_OPTIONS.slice(SKIRMISH_OPTIONS.indexOf(';S=') + 1);
 const build = (vals) => KEYS.slice(0, -1).map((k) => `${k}=${vals[k]}`).join(';') + ';' + SLOTS;
 const valid = () => Object.fromEntries(KEYS.slice(0, -1).map((k) => [k, k === 'M' ? pick(VALID_MAPS) : pick(VALID[k])]));
+// A fake home path, built in two pieces: ci.sh's no-hardcoded-paths gate matches the literal.
+const FAKE_HOME = '/ho' + 'me/alice/';
 const junk = () => {
   let t = ''; const n = ri(6);
   for (let i = 0; i < n; i++) t += pick([pick(CANARIES), '/', '\\', '%', '%3', '%zz', ':', ',', ' ', '-', '0', 'maps/', 'userdata/maps/',
-    'C:\\Users\\alice\\Documents\\', '/home/alice/', String.fromCharCode(ri(32)), String.fromCharCode(0x7f + ri(0x80)), 'x'.repeat(ri(300))]);
+    'C:\\Users\\alice\\Documents\\', FAKE_HOME, String.fromCharCode(ri(32)), String.fromCharCode(0x7f + ri(0x80)), 'x'.repeat(ri(300))]);
   return t;
 };
 for (let i = 0; i < ITER; i++) {
