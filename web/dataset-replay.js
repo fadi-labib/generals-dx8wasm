@@ -29,6 +29,9 @@
 //     build's) and must be printable ASCII.
 //   * The SYSTEMTIME (local wall clock, which would reveal the time zone) is rewritten as the UTC
 //     time of startTime. It is display-only.
+//   * A map from the player's own map folder ("userdata/maps/<folder the player named>") becomes
+//     "userdata/maps/custom". Shipped maps ("maps/<name>") are kept. Every other option must be
+//     one of the keys the engine writes, in its order, with a value of exactly its type.
 // The slot list changes length, so everything after it moves; nothing in the file holds an
 // absolute offset past the fixed header fields (the recorder only seeks to frameCount/endTime).
 // The proof that playback is unaffected is web-runtime/dataset-e2e-test.mjs: an anonymised replay
@@ -117,7 +120,7 @@
         // (TT/TF/FT/FF), color, template, startPos, team, NAT behaviour. They are written back
         // verbatim, so each must be exactly that and nothing else (a hostname would survive here).
         for (var k = 1; k < 8; k++)
-          if (!(k === 2 ? /^[TF]{2}$/ : /^-?\d+$/).test(tail[k])) fail('human slot ' + i + ' has a bad field ' + k);
+          if (!(k === 2 ? /^[TF]{2}$/ : /^-?\d{1,11}$/).test(tail[k])) fail('human slot ' + i + ' has a bad field ' + k);
         return { slot: i, type: 'human', raw: s, name: f.slice(0, f.length - 8).join(','), ip: tail[0], rest: tail.slice(1),
           color: Number(tail[3]), template: Number(tail[4]), startPos: Number(tail[5]), team: Number(tail[6]) };
       }
@@ -126,7 +129,7 @@
         if (f.length !== 5 || !(s.charAt(1) in AI_LEVEL) || s.charAt(2) !== ',') fail('bad AI slot ' + i);
         if (f[0] !== '') fail('bad AI slot ' + i);
         f = f.slice(1);
-        for (var m = 0; m < 4; m++) if (!/^-?\d+$/.test(f[m])) fail('AI slot ' + i + ' has a bad field');
+        for (var m = 0; m < 4; m++) if (!/^-?\d{1,11}$/.test(f[m])) fail('AI slot ' + i + ' has a bad field');
         return { slot: i, type: 'ai', raw: s, ai: AI_LEVEL[s.charAt(1)], color: Number(f[0]), template: Number(f[1]),
           startPos: Number(f[2]), team: Number(f[3]) };
       }
@@ -147,11 +150,41 @@
     });
   }
 
+  // The options the engine writes (GameInfo.cpp buildGameInfoAsciiString, Zero Hour), in its order.
+  // Each value other than M and S is written back verbatim, so it must be exactly its printf type.
+  var OPTION_KEYS = ['US', 'M', 'MC', 'MS', 'SD', 'C', 'SR', 'SC', 'O', 'S'];
+  var OPTION_VALUE = { US: /^-?\d{1,11}$/, MC: /^[0-9A-F]{1,8}$/, MS: /^-?\d{1,11}$/, SD: /^-?\d{1,11}$/,
+    C: /^-?\d{1,11}$/, SR: /^\d{1,10}$/, SC: /^\d{1,10}$/, O: /^[YN]$/ };
+  var CUSTOM_MAP = 'userdata/maps/custom';
+  // M = "%2.2x" content mask + the map's portable directory (lower case, '/'-separated,
+  // percentEncodeMapName escapes % [ ] ; =). A shipped map ("maps/<name>") is kept: playback needs
+  // it, and on the web it can only come from a .big archive (the BYO import copies no loose Maps
+  // folder), so the game or a mod's author named it, not the player. A player's own map folder ("userdata/maps/...") was named by the
+  // player, so it becomes CUSTOM_MAP (such a replay cannot be played back without the map file
+  // anyway). "save" (a map from a save game) has no name. Anything else, such as the absolute
+  // path realMapPathToPortableMapPath falls back to, is refused.
+  function anonymiseMap(v) {
+    var m = /^([0-9a-f]{2})(.*)$/.exec(v);
+    if (!m || v.length > 128) fail('bad map option');
+    var path = m[2];
+    if (/^userdata\/maps\/./.test(path)) return { value: m[1] + CUSTOM_MAP, map: CUSTOM_MAP };
+    if (path === 'save') return { value: v, map: path };
+    // The leaf after "maps/": printable ASCII, no further separators, '%' only as the engine's escapes.
+    var leaf = /^maps\/(.+)$/.exec(path);
+    if (!leaf || !/^(?:[\x20-\x24\x26-\x2e\x30-\x5a\x5e-\x7e]|%(?:25|5B|5D|3B|3D))+$/.test(leaf[1])) fail('bad map path');
+    return { value: v, map: path };
+  }
+
   function anonymiseOptions(s) {
     var opts = parseOptions(s), slots = null, map = '', ipMap = {}, nextIp = 1;
-    var out = opts.map(function (kv) {
-      if (kv[0] === 'M') map = kv[1].replace(/^[0-9A-Fa-f]{2}/, '');
-      if (kv[0] !== 'S') return kv[0] + '=' + kv[1];
+    if (opts.length !== OPTION_KEYS.length) fail('expected ' + OPTION_KEYS.length + ' options, got ' + opts.length);
+    var out = opts.map(function (kv, i) {
+      if (kv[0] !== OPTION_KEYS[i]) fail('option ' + i + ' is not ' + OPTION_KEYS[i]);
+      if (kv[0] === 'M') { var am = anonymiseMap(kv[1]); map = am.map; return 'M=' + am.value; }
+      if (kv[0] !== 'S') {
+        if (!OPTION_VALUE[kv[0]].test(kv[1])) fail('bad value for option ' + kv[0]);
+        return kv[0] + '=' + kv[1];
+      }
       if (slots) fail('two slot lists');
       slots = parseSlots(kv[1]);
       return 'S=' + slots.map(function (sl) {

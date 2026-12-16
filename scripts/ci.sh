@@ -151,6 +151,9 @@ node web-runtime/dataset-pull-test.mjs
 #                    POST of a match is 409 and changes no byte), every rejection, no IP handling;
 #   unit-test        the replay anonymiser on synthetic replays (names, addresses, typed text,
 #                    clock), refusing anything it cannot fully parse;
+#   fuzz-test        seeded fuzz of the anonymiser + the relay's header check: generated and mutated
+#                    command streams, every option value, cuts and junk at the end of the file;
+#                    refused or fully anonymised, never a crash or a surviving canary;
 #   page-test        the real page against the real Worker run under Node: consent off -> 0
 #                    requests (relay log + interception), toggle, session ID, upload, snapshots,
 #                    retry, pagehide keepalive, withdrawal;
@@ -159,6 +162,7 @@ node web-runtime/dataset-pull-test.mjs
 # in the CI_HEAVY list.
 node relay/test/worker-test.mjs
 node web-runtime/dataset-unit-test.mjs
+node web-runtime/dataset-fuzz-test.mjs
 node web-runtime/dataset-page-test.mjs
 node web-runtime/dataset-killswitch-test.mjs
 
