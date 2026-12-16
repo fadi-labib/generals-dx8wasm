@@ -828,8 +828,16 @@ A 15-round soak on the released v0.3.7 build (2026-12-16) shows it levels off: r
 3016 -> 3136 MB by round 6, then within 4 MB through round 15 (steps 16, 67, -1, 4, 33, then
 |step| <= 4). GPU RSS stepped 389 -> 529 MB by round 4 and 555 -> 566 MB in rounds 11-15; heap
 high-water jumped once (+260 MB, round 8) and stayed flat. OpenAL audio 38-42 MB, JS after GC
-~5 MB, every round. What fills the first ~120 MB of renderer RSS is **not identified** (not the JS
-heap, not OpenAL); it does not grow per match, so it is not a leak in the sense the soak gates.
+~5 MB, every round. **Explained 2026-12-16** (`MEMDUMP=1` in the soak: Chrome memory-infra dumps plus the renderer's
+`/proc/<pid>/smaps` per round): the rise is the game's own wasm heap reaching a new peak. The
+3.5 GB wasm Memory is one mapping; its resident part went 570 MB (menu) -> 699 (round 1) -> 699
+-> 747 (round 3) -> 747 -> 747. A wasm heap cannot return pages to the OS, so resident = the
+highest working set so far: the first skirmish touches ~130 MB of heap the menu never used, a
+later one with a slightly bigger peak ~50 MB more, and after that freed blocks are reused and
+nothing new is touched. The rest of the renderer rose ~45 MB once in round 1 (Chrome's
+partition_alloc caches, per memory-infra) and then stayed flat. A fixed 1962 MB mapping is the
+dev server's preloaded `assets.data` (game data held in RAM by the test setup only; the live
+site reads game data from OPFS, so players do not carry it). Not a leak; nothing to fix.
 
 ## SAN. Sanitizer pass, 2026-12-14 — all findings fixed ✅ (anonymiser fuzz follow-up done 2026-12-16)
 

@@ -390,7 +390,79 @@ async function heapSnapshot(label) {
   writeFileSync(f, chunks.join(''));
   return f;
 }
+// MEMDUMP=1: a detailed Chrome memory-infra dump at every sample (the same data as about:tracing's
+// memory view): per process, resident set and the size each allocator owns (malloc, partition_alloc,
+// v8, blink_gc, gpu, skia, cc, ...). Written to OUT/memdump-<label>.json as
+// { <process label>: { rssMB, alloc: { <allocator>: MB } } }, and the processes' top allocators are
+// logged. Also the renderer's resident memory by mapping (smaps): the wasm Memory is its own
+// multi-GB mapping, so its touched pages (which never return to the OS) are separated from the rest.
+// Found with it 2026-12-16 (OPEN-ITEMS §AUD): the round 1-3 RSS rise is the wasm heap's touched
+// high-water, then flat.
+let browserCdp = null;
+async function memDump(label) {
+  if (!browserCdp) browserCdp = await browser.newBrowserCDPSession();
+  const events = [];
+  const onData = (e) => events.push(...e.value);
+  browserCdp.on('Tracing.dataCollected', onData);
+  const done = new Promise((r) => browserCdp.once('Tracing.tracingComplete', r));
+  await browserCdp.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible',
+    includedCategories: ['disabled-by-default-memory-infra'], excludedCategories: ['*'], memoryDumpConfig: { triggers: [] } } });
+  const r = await browserCdp.send('Tracing.requestMemoryDump', { deterministic: true, levelOfDetail: 'detailed' });
+  await browserCdp.send('Tracing.end');
+  await done;
+  browserCdp.off('Tracing.dataCollected', onData);
+  const names = {};
+  for (const e of events) if (e.ph === 'M' && e.name === 'process_name') names[e.pid] = e.args.name;
+  const out = {};
+  const hexMB = (v) => (v == null ? 0 : Number(BigInt('0x' + String(v).replace(/^0x/, ''))) / 1048576);
+  for (const e of events) {
+    if (e.ph !== 'v' || !e.args || !e.args.dumps) continue;
+    const d = e.args.dumps, key = `${names[e.pid] || 'pid'}:${e.pid}`;
+    const o = out[key] || (out[key] = { rssMB: 0, alloc: {} });
+    if (d.process_totals) o.rssMB = Math.max(o.rssMB, hexMB(d.process_totals.resident_set_bytes));
+    for (const [n, a] of Object.entries(d.allocators || {})) {
+      const depth = n.split('/').length;
+      if (depth > 3 || !a.attrs || !a.attrs.size) continue;
+      o.alloc[n] = Math.max(o.alloc[n] || 0, hexMB(a.attrs.size.value));
+    }
+  }
+  // The renderer's resident memory by mapping (/proc/<pid>/smaps): the wasm Memory is one mapping of
+  // several GB (the reservation), so its touched pages are separated from everything else.
+  let rpid = null, rbest = 0;
+  for (const pid of procTree(process.pid)) {
+    try {
+      const cmd = readFileSync(`/proc/${pid}/cmdline`, 'utf8');
+      const rss = Number((readFileSync(`/proc/${pid}/status`, 'utf8').match(/VmRSS:\s+(\d+)/) || [])[1] || 0);
+      if (/--type=renderer/.test(cmd) && rss > rbest) { rbest = rss; rpid = pid; }
+    } catch {}
+  }
+  if (rpid) {
+    const maps = []; let cur = null;
+    for (const line of readFileSync(`/proc/${rpid}/smaps`, 'utf8').split('\n')) {
+      const h = /^([0-9a-f]+)-([0-9a-f]+) \S+ \S+ \S+ \S+\s*(.*)$/.exec(line);
+      if (h) { cur = { sizeMB: Number(BigInt('0x' + h[2]) - BigInt('0x' + h[1])) / 1048576, path: h[3] || '[anon]', rssMB: 0 }; maps.push(cur); continue; }
+      const r = /^Rss:\s+(\d+) kB/.exec(line); if (r && cur) cur.rssMB = Number(r[1]) / 1024;
+    }
+    const huge = maps.filter((m) => m.sizeMB >= 1024);
+    const sum = (a) => a.reduce((t, m) => t + m.rssMB, 0);
+    out.rendererSmaps = { hugeMappings: huge.map((m) => ({ sizeMB: Math.round(m.sizeMB), rssMB: +m.rssMB.toFixed(1), path: m.path })),
+      hugeRssMB: +sum(huge).toFixed(1), restRssMB: +(sum(maps) - sum(huge)).toFixed(1),
+      top: maps.filter((m) => m.sizeMB < 1024).sort((x, y) => y.rssMB - x.rssMB).slice(0, 8).map((m) => ({ sizeMB: +m.sizeMB.toFixed(1), rssMB: +m.rssMB.toFixed(1), path: m.path })) };
+    log(`smaps ${label} renderer: mappings >= 1 GB ${out.rendererSmaps.hugeRssMB.toFixed(0)} MB resident ` +
+      `(${huge.map((m) => `${(m.sizeMB / 1024).toFixed(1)} GB: ${m.rssMB.toFixed(0)}`).join(', ')}); everything else ${out.rendererSmaps.restRssMB.toFixed(0)} MB`);
+  }
+  writeFileSync(join(OUT, `memdump-${label}.json`), JSON.stringify(out, null, 1));
+  for (const [k, o] of Object.entries(out)) {
+    if (!o.alloc) continue;   // (the rendererSmaps entry)
+    const top = Object.entries(o.alloc).filter(([n]) => !n.includes('/')).sort((x, y) => y[1] - x[1]);
+    const total = top.reduce((t, [, v]) => t + v, 0);
+    if (total < 100) continue;
+    log(`memdump ${label} ${k}: tracked ${total.toFixed(0)} MB; ${top.slice(0, 8).map(([n, v]) => `${n} ${v.toFixed(1)}`).join(', ')}${r.success ? '' : ' (dump not successful)'}`);
+  }
+}
+
 async function sampleMemory(label = 'x') {
+  if (process.env.MEMDUMP) { try { await memDump(label); } catch (e) { log(`memdump failed: ${e.message}`); } }
   let jsGc = null;
   try { await send('HeapProfiler.collectGarbage'); jsGc = (await send('Runtime.getHeapUsage')).usedSize; } catch {}
   if (process.env.HEAPSNAP) { try { log(`heap snapshot: ${await heapSnapshot(label)}`); } catch (e) { log(`heap snapshot failed: ${e.message}`); } }
