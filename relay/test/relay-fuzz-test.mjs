@@ -6,7 +6,7 @@
 //   - every key has the exact layout scripts/dataset-pull.sh accepts;
 //   - a stored replay gunzips, its header reads, isAnonymised accepts it, and no planted canary is
 //     in its header; its stored sidecar passes checkSidecar, carries no canary, and its map equals
-//     the replay header's map;
+//     the replay header's map, and its replayBytes/replaySha256 are the stored replay's;
 //   - a stored snapshot passes checkSnapshotEnvelope;
 //   - nothing is stored for a request that was not answered 201.
 // Families: S sidecar fields, R replay bytes (header edits, gzip damage), H the HTTP envelope
@@ -97,6 +97,8 @@ async function send(req, label, { expectStored = null } = {}) {
       const { received, ...sc } = side; checkSidecar(sc);
       assert.ok(!canaryIn(Buffer.from(JSON.stringify(sc))), `${label}: canary stored in a sidecar: ${JSON.stringify(sc).match(/"[a-zA-Z]+":"[^"]*(QXZCANARY|Alice Liddell|ALICE-HOME-PC|192.168.77.7)[^"]*"/)?.[0]}`);
       assert.equal(sc.map, headerMap(h.gameOptions), `${label}: sidecar map ${JSON.stringify(sc.map)} is not the replay's map`);
+      assert.equal(sc.replayBytes, raw.length, `${label}: sidecar replayBytes is not the stored replay's size`);
+      assert.equal(sc.replaySha256, createHash('sha256').update(raw).digest('hex'), `${label}: sidecar replaySha256 is not the stored replay's`);
     } else if (k.includes('/snapshots/')) {
       const { received, ...e } = JSON.parse(body.toString()); checkSnapshotEnvelope(e);
     }

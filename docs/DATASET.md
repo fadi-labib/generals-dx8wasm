@@ -443,7 +443,10 @@ bash scripts/dataset-pull.sh --month 2026-11           # a specific month
   sides support them). Any mismatch exits 4 and **deletes nothing**.
 - Deletes exactly the verified keys from R2 (a key outside the month's prefixes aborts the run).
 - Writes `$GX_ARCHIVE_ROOT/manifests/<yyyy-mm>.json`: counts and bytes per kind and extension,
-  sessions, matches, builds, status, failures. It is built from the local files, so late arrivals
+  sessions, matches, builds, status, failures, and `replay_integrity`: every replay is unzipped
+  and checked against its sidecar's `replayBytes` and `replaySha256`; mismatches, unreadable files
+  and replays without a sidecar are listed there and logged as a WARN, but do not stop the run (the
+  copy itself is already verified). It is built from the local files, so late arrivals
   for a month are added on a re-run. Log: `$GX_ARCHIVE_ROOT/logs/dataset-pull-<yyyy-mm>.log`.
 - Safe to re-run: with nothing left on R2 for the month it does nothing. The current month is refused.
 
@@ -581,7 +584,9 @@ Every key below is required and no other key is accepted (the relay's schema is 
 | `replayBytes`, `replaySha256` | int, 64 hex | size and SHA-256 of the anonymised replay before gzip |
 | `browser` | `{family, version}` | e.g. `Chrome`, `131` (major version only) |
 
-The relay checks that `frames`, `localSlot` and the human slots agree with the replay header. The
+The relay checks that `frames`, `localSlot`, the human slots and `map` agree with the replay header,
+and that `replayBytes` and `replaySha256` are the size and SHA-256 of the replay it received (it
+unzips the whole file, stopping at `replayBytes`, so a gzip bomb cannot expand past it). The
 stored `.json` is the sidecar plus `received` (server time, ISO 8601, to the second).
 
 ### Snapshot envelope (formatVersion 1)

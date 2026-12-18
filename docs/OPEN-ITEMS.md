@@ -920,8 +920,10 @@ check in the heavy path. First runs found, in the relay (both fixed, each proven
 - the sidecar's `map` was never compared with the replay's, so a modified client could store a
   custom map's folder name there while the replay said `custom`; now it must equal the header's;
 - `browser.family` accepted any letters, so a name fitted; now only the 9 values the page sends.
-Not fixed (integrity, not privacy): nothing verifies the sidecar's `replaySha256` against the stored
-replay, not the relay and not the archive pull. Relay fuzz: 4 seeds, 240k requests, no 500s. Sanitizer
+Then fixed 2026-12-18 (integrity, not privacy): nothing verified the sidecar's `replaySha256`. Now
+the relay refuses a pair whose size or SHA-256 doesn't match the replay sent, the relay fuzz checks
+it on every stored pair, and the archive pull lists mismatches in the manifest's `replay_integrity`.
+Relay fuzz: 4 seeds, 240k requests, no 500s. Sanitizer
 gate on the current engine: 0 reports (ASan match and Release stack-check match, 9000 frames each).
 gitleaks over the full history: 3 hits in this repo, all RFC 6455's sample WebSocket key in tests
 (allowlisted); 0 in dx8wasm; 14 in the engine, all upstream code (constant names, the DirectX SDK
