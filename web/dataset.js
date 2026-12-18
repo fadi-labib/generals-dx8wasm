@@ -63,6 +63,7 @@
   var REPLAY_PATH = '/gxuser/Replays/00000000.rep';
   var MIN_FRAMES = 300;                 // 10 s of game time: shorter "matches" are not worth keeping
   var MAX_GZ = 2 * 1024 * 1024;         // relay limit (relay/src/schema.mjs LIMITS.replayGzBytes)
+  var MAX_RAW = 16 * 1024 * 1024;       // relay limit (relay/src/schema.mjs LIMITS.replayRawBytes)
   var SNAP_MAX = 64 * 1024;             // relay limit for a snapshot request body
   var SNAP_PER_PAGE = 3;
   var KEEPALIVE_BUDGET = 60000;         // browsers cap in-flight keepalive bodies at 64 KiB in total
@@ -251,7 +252,7 @@
     ]).then(function (r) {
       if (consent() !== session) { stats.dropped++; return; }          // withdrawn meanwhile
       var gz = r[3];
-      if (gz.length > MAX_GZ) { stats.skipped++; log('replay too large to send (' + gz.length + ' bytes gzipped)'); return; }
+      if (gz.length > MAX_GZ || a.bytes.length > MAX_RAW) { stats.skipped++; log('replay too large to send (' + gz.length + ' bytes gzipped)'); return; }
       var sidecar = JSON.stringify({
         formatVersion: FORMAT, session: session, matchId: r[0].slice(0, 32), gameKey: r[1].slice(0, 32), build: build(),
         map: info.map.replace(/[^\x20-\x7e]/g, '?').slice(0, 160), slots: info.slots, humans: info.humans, localSlot: info.localSlot,

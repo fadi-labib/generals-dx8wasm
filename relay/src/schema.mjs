@@ -10,6 +10,8 @@
 export const FORMAT_VERSION = 1;
 export const LIMITS = {
   replayGzBytes: 2 * 1024 * 1024,          // the gzipped replay
+  replayRawBytes: 16 * 1024 * 1024,        // the replay unzipped (a 5-minute match is ~125 KB); the
+                                           // relay unzips into one buffer of the declared size
   sidecarBytes: 8 * 1024,
   replayRequestBytes: 2 * 1024 * 1024 + 32 * 1024,   // multipart overhead included
   snapshotBytes: 64 * 1024,                // the whole snapshot request body
@@ -86,7 +88,7 @@ export function checkSidecar(s) {
   if (typeof s.desync !== 'boolean' || typeof s.quitEarly !== 'boolean') bad('desync/quitEarly');
   for (const k of ['gameMode', 'difficulty']) if (!isInt(s[k], -1000, 1000)) bad(k);
   if (!isInt(s.commands, 0, 1e8)) bad('commands');
-  if (!isInt(s.replayBytes, 64, 64 * 1024 * 1024)) bad('replayBytes');
+  if (!isInt(s.replayBytes, 64, LIMITS.replayRawBytes)) bad('replayBytes');
   if (typeof s.replaySha256 !== 'string' || !HEX64.test(s.replaySha256)) bad('replaySha256');
 }
 
