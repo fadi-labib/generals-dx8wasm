@@ -12,7 +12,7 @@ import vm from 'node:vm';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handle, _resetLimiter } from '../src/worker.mjs';
-import { LIMITS } from '../src/schema.mjs';
+import { LIMITS, checkSidecar, SchemaError } from '../src/schema.mjs';
 import { R2Stub } from '../r2-stub.mjs';
 import { synthReplay, MP_OPTIONS } from '../../web-runtime/dataset/synth-replay.mjs';
 
@@ -168,6 +168,9 @@ const fresh = () => { _resetLimiter(); const r2 = new R2Stub(); return { r2, env
     ['replay not gzip', await replayRequest({ gz: anon.bytes, sidecar: sc }), 400],
     ['gzip of something else', await replayRequest({ gz: gzipSync(Buffer.alloc(500, 65)), sidecar: sc }), 400],
   ];
+  // The decompression buffer is sized from replayBytes, so the schema must cap it server-side.
+  assert.throws(() => checkSidecar({ ...sc, replayBytes: LIMITS.replayRawBytes + 1 }), (e) => e instanceof SchemaError && /replayBytes/.test(e.message));
+  checkSidecar({ ...sc, replayBytes: LIMITS.replayRawBytes });
   for (const [name, req, want] of cases) {
     const { r2, env } = fresh();
     const res = await handle(req, env, NOW);

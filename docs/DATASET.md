@@ -586,7 +586,8 @@ Every key below is required and no other key is accepted (the relay's schema is 
 
 The relay checks that `frames`, `localSlot`, the human slots and `map` agree with the replay header,
 and that `replayBytes` and `replaySha256` are the size and SHA-256 of the replay it received (it
-unzips the whole file, stopping at `replayBytes`, so a gzip bomb cannot expand past it). The
+unzips the whole file into one buffer of `replayBytes`, which the schema caps at 16 MB, so a gzip
+bomb cannot expand past it). The
 stored `.json` is the sidecar plus `received` (server time, ISO 8601, to the second).
 
 ### Snapshot envelope (formatVersion 1)

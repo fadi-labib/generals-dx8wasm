@@ -54,25 +54,23 @@ async function dailyCount(env, prefix, suffix, cap) {
   return r.objects.filter((o) => o.key.endsWith(suffix)).length;
 }
 
-// Decompresses the whole replay, refusing more than `max` bytes so a small gzip that expands to a
-// huge body (a "zip bomb") stops at the sidecar's declared size. Replays are small (KBs to ~100 KB).
+// Decompresses the whole replay into one buffer of exactly `size` bytes (the sidecar's replayBytes,
+// itself capped by LIMITS.replayRawBytes in checkSidecar), refusing anything longer, so a small gzip
+// that expands to a huge body (a "zip bomb") stops there and memory stays at one bounded copy.
 class TooBig extends Error {}
-async function gunzipAll(bytes, max) {
+async function gunzipExact(bytes, size) {
   const ds = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
   const reader = ds.getReader();
-  const parts = []; let n = 0;
+  const out = new Uint8Array(size); let n = 0;
   try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      n += value.length;
-      if (n > max) throw new TooBig();
-      parts.push(value);
+      if (n + value.length > size) throw new TooBig();
+      out.set(value, n); n += value.length;
     }
   } finally { reader.cancel().catch(() => {}); }
-  const out = new Uint8Array(n); let o = 0;
-  for (const p of parts) { out.set(p, o); o += p.length; }
-  return out;
+  return n === size ? out : null;
 }
 
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -98,9 +96,11 @@ async function handleReplay(request, env, origin, now) {
   const gz = new Uint8Array(await file.arrayBuffer());
   if (gz.length < 20 || gz[0] !== 0x1f || gz[1] !== 0x8b || gz[2] !== 8) return respond(400, { error: 'replay is not gzip' }, origin);
   let raw, head;
-  try { raw = await gunzipAll(gz, sc.replayBytes); } catch (e) {
+  try { raw = await gunzipExact(gz, sc.replayBytes); } catch (e) {
     return respond(400, { error: e instanceof TooBig ? 'sidecar does not match the replay' : 'replay: bad gzip' }, origin);
   }
+  // Shorter than declared: the header may still be readable, but the pair is refused below.
+  if (raw === null) return respond(400, { error: 'sidecar does not match the replay' }, origin);
   try { head = readReplayHeader(raw); } catch (e) {
     return respond(400, { error: 'replay: ' + (e instanceof HeaderError ? e.message : 'bad header') }, origin);
   }
@@ -111,7 +111,7 @@ async function handleReplay(request, env, origin, now) {
   if (!m || sc.map !== m[1]) return respond(400, { error: 'sidecar does not match the replay header' }, origin);
   // The sidecar's size and fingerprint must be those of the replay actually sent, so the archive
   // can trust them (a mismatched pair would describe some other file).
-  if (raw.length !== sc.replayBytes || hex(await crypto.subtle.digest('SHA-256', raw)) !== sc.replaySha256)
+  if (hex(await crypto.subtle.digest('SHA-256', raw)) !== sc.replaySha256)
     return respond(400, { error: 'sidecar does not match the replay' }, origin);
   if (head.frameCount !== sc.frames || head.localIndex !== sc.localSlot || head.humans.length !== sc.humans)
     return respond(400, { error: 'sidecar does not match the replay header' }, origin);
