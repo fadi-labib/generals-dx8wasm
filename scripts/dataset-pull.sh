@@ -120,10 +120,34 @@ fi
 # ---- 2. manifest writer (built from the LOCAL files, so re-runs and late arrivals stay right) --
 write_manifest() { # $1 = status
   python3 -I - "$ARCHIVE" "$MONTH" "$1" "$FAILS" "$SRC" "$MANIFEST" <<'PY'
-import json, os, sys, datetime
+import json, os, sys, datetime, gzip, hashlib
 archive, month, status, fails, src, out = sys.argv[1:7]
 y, m = month.split("-")
 kinds, sessions, matches, builds, odd = {}, set(), set(), set(), []
+# Replay integrity: each .rep.gz must match the replayBytes/replaySha256 of its .json sidecar. The
+# relay refuses a mismatched pair (since 2026-12-18), so a hit here means data stored before that,
+# or damage after upload. Recorded, never a reason to stop: the copy itself is verified above.
+integ = {"checked": 0, "mismatched": [], "unreadable": [], "no_sidecar": []}
+def check_replay(p, rel):
+    side = p[:-len(".rep.gz")] + ".json"
+    if not os.path.exists(side):
+        integ["no_sidecar"].append(rel); return
+    try:
+        sc = json.load(open(side))
+        want_n, want_h = int(sc["replayBytes"]), str(sc["replaySha256"])
+        h, n = hashlib.sha256(), 0
+        with gzip.open(p, "rb") as f:
+            while True:
+                b = f.read(65536)
+                if not b: break
+                n += len(b)
+                if n > want_n: break          # stop at the declared size: no zip bomb
+                h.update(b)
+    except Exception:
+        integ["unreadable"].append(rel); return
+    integ["checked"] += 1
+    if n != want_n or h.hexdigest() != want_h:
+        integ["mismatched"].append(rel)
 for kind in ("replays", "snapshots"):
     k = {"objects": 0, "bytes": 0, "by_extension": {}}
     root = os.path.join(archive, "v1", kind, y, m)
@@ -138,6 +162,8 @@ for kind in ("replays", "snapshots"):
             ext = ".rep.gz" if fn.endswith(".rep.gz") else os.path.splitext(fn)[1] or "(none)"
             e = k["by_extension"].setdefault(ext, {"objects": 0, "bytes": 0})
             e["objects"] += 1; e["bytes"] += sz
+            if kind == "replays" and fn.endswith(".rep.gz"):
+                check_replay(p, f"v1/{kind}/{y}/{m}/" + "/".join(rel))
             if len(rel) == 4:                      # dd/build/session/file
                 _, build, session, _f = rel
                 builds.add(build); sessions.add(f"{build}/{session}")
@@ -155,11 +181,15 @@ doc = {
     "total": {"objects": sum(k["objects"] for k in kinds.values()), "bytes": sum(k["bytes"] for k in kinds.values())},
     "sessions": len(sessions), "matches": len(matches),
     "builds": sorted(builds), "unexpected_paths": sorted(odd), "failures": failures,
+    "replay_integrity": {k: (sorted(v) if isinstance(v, list) else v) for k, v in integ.items()},
 }
 tmp = out + ".tmp"
 with open(tmp, "w") as f:
     json.dump(doc, f, indent=2, sort_keys=True); f.write("\n")
 os.replace(tmp, out)
+bad = len(integ["mismatched"]) + len(integ["unreadable"])
+if bad:
+    print(f"WARN: {bad} replay(s) do not match their sidecar's replayBytes/replaySha256; see replay_integrity in {out}", file=sys.stderr)
 PY
 }
 

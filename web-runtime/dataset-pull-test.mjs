@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const script = path.resolve(here, '../scripts/dataset-pull.sh');
@@ -34,8 +35,12 @@ function seed() {
     for (const sess of ['sessA', 'sessB']) {
       const base = `v1/replays/${y}/${m}/${dd}/abc1234/${sess}`;
       for (const id of ['match1', 'match2']) {
-        put(`${base}/${id}.rep.gz`, crypto.randomBytes(300 + id.length * 7));
-        put(`${base}/${id}.json`, JSON.stringify({ id, mon, sess }));
+        const raw = crypto.randomBytes(300 + id.length * 7);
+        // One planted bad pair in the target month: its sidecar fingerprints some other file.
+        const lie = mon === TARGET && dd === '17' && sess === 'sessB' && id === 'match2';
+        put(`${base}/${id}.rep.gz`, zlib.gzipSync(raw));
+        put(`${base}/${id}.json`, JSON.stringify({ id, mon, sess, replayBytes: raw.length,
+          replaySha256: crypto.createHash('sha256').update(lie ? Buffer.from('other') : raw).digest('hex') }));
       }
       put(`v1/snapshots/${y}/${m}/${dd}/abc1234/${sess}/1764000000000.json`, `{"snap":"${mon}${sess}"}`);
     }
@@ -141,6 +146,11 @@ try {
   ok(m.sessions === 3 && m.builds.join() === 'abc1234,def5678', `manifest: 3 sessions, builds abc1234,def5678 (got ${m.sessions}, ${m.builds})`);
   ok(m.matches === 3, `manifest: 3 distinct matches (got ${m.matches})`);
   ok(Array.isArray(m.failures) && m.failures.length === 0 && m.unexpected_paths.length === 0, 'manifest: no failures');
+  const ri = m.replay_integrity;
+  ok(ri && ri.checked === 8 && ri.unreadable.length === 0, `manifest: 8 replays fingerprint-checked (got ${ri && ri.checked})`);
+  ok(ri && ri.mismatched.join() === 'v1/replays/2025/11/17/abc1234/sessB/match2.rep.gz', `manifest: the planted bad pair is flagged (got ${ri && ri.mismatched})`);
+  ok(ri && ri.no_sidecar.join() === 'v1/replays/2025/11/05/def5678/sessC/m9.rep.gz', 'manifest: replay without a sidecar listed');
+  ok(/WARN: 1 replay\(s\) do not match/.test(r.out), 'run warns about the mismatch');
 
   console.log('idempotent re-run');
   const mfBytes = fs.readFileSync(mf);

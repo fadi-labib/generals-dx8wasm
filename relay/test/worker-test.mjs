@@ -160,6 +160,11 @@ const fresh = () => { _resetLimiter(); const r2 = new R2Stub(); return { r2, env
     ['sidecar slot with a name', await replayRequest({ gz, sidecar: { ...sc, slots: sc.slots.map((s, i) => (i === 0 ? { ...s, name: 'Zorblax' } : s)) } }), 400],
     ['sidecar map with control chars', await replayRequest({ gz, sidecar: { ...sc, map: 'a\nb' } }), 400],
     ['sidecar frames mismatch header', await replayRequest({ gz, sidecar: { ...sc, frames: sc.frames + 1 } }), 400],
+    ['sidecar sha256 of another file', await replayRequest({ gz, sidecar: { ...sc, replaySha256: 'f'.repeat(64) } }), 400],
+    ['sidecar replayBytes too small', await replayRequest({ gz, sidecar: { ...sc, replayBytes: sc.replayBytes - 1 } }), 400],
+    ['sidecar replayBytes too large', await replayRequest({ gz, sidecar: { ...sc, replayBytes: sc.replayBytes + 1 } }), 400],
+    ['zip bomb past declared size', await replayRequest({ gz: gzipSync(Buffer.concat([anon.bytes, Buffer.alloc(32 * 1024 * 1024)])), sidecar: sc }), 400],
+    ['gzip with trailing junk', await replayRequest({ gz: Buffer.concat([gz, Buffer.from('junkjunk')]), sidecar: sc }), 400],
     ['replay not gzip', await replayRequest({ gz: anon.bytes, sidecar: sc }), 400],
     ['gzip of something else', await replayRequest({ gz: gzipSync(Buffer.alloc(500, 65)), sidecar: sc }), 400],
   ];
