@@ -282,11 +282,46 @@ const fresh = () => { _resetLimiter(); const r2 = new R2Stub(); return { r2, env
     eq(third.status, 429, 'budget: third snapshot of the day -> 429');
     eq(await third.json(), { error: 'daily budget' }, '...with {error:"daily budget"}');
     eq(r2.keys().length, 2, '...and nothing more is stored');
-    eq((await getConfig(env, ORIGIN, NOW + 3).then((r) => r.json())).streams.watchdog.mode, 'off', 'config: spent budget -> mode off');
-    eq((await getConfig(env, ORIGIN, NOW + 3).then((r) => r.json())).streams.replays.mode, 'on', '...other streams unaffected');
+    eq((await getConfig(env, ORIGIN, NOW + 40000).then((r) => r.json())).streams.watchdog.mode, 'off', 'config: spent budget -> mode off');
+    eq((await getConfig(env, ORIGIN, NOW + 40000).then((r) => r.json())).streams.replays.mode, 'on', '...other streams unaffected');
     const nextDay = Date.UTC(2026, 11, 14, 0, 0, 1);
     eq((await snap(3, nextDay)).status, 201, 'budget: next UTC day -> 201 again');
     eq((await getConfig(env, ORIGIN, nextDay).then((r) => r.json())).streams.watchdog.mode, 'on', 'config: next day -> on again');
+  }
+  // R5: only stored uploads count; duplicates (409) do not drain the budget
+  { const { r2, env } = cfgEnv('{"replays":{"dailyBudget":5}}');
+    const anon = anonymise(synthReplay()); const gz = gzipSync(anon.bytes);
+    const count = () => env.BUDGET.get(env.BUDGET.idFromName('replays/2026-12-13')).count();
+    eq((await handle(await replayRequest({ gz, sidecar: sidecarFor(anon) }), env, NOW)).status, 201, 'replay stored');
+    eq(count(), 1, 'a stored replay counts once');
+    for (let i = 0; i < 3; i++) eq((await handle(await replayRequest({ gz, sidecar: sidecarFor(anon) }), env, NOW + 1 + i)).status, 409, 'duplicate -> 409');
+    eq(count(), 1, 'duplicates (409) do not change the count');
+    const sres = cfgEnv('{"watchdog":{"dailyBudget":5}}'); const sc = () => sres.env.BUDGET.get(sres.env.BUDGET.idFromName('watchdog/2026-12-13')).count();
+    eq((await handle(snapshotRequest(snapEnv({ extra: 1 })), sres.env, NOW)).status, 400, 'invalid snapshot refused'); eq(sc(), 0, 'refused snapshot does not count');
+  }
+  // R5: a failing counter fails open: config 200 (not spent), uploads 201
+  { const { env } = cfgEnv('{"watchdog":{"dailyBudget":1}}');
+    const boom = { idFromName: (n) => n, get: () => ({ fetch: async () => { throw new Error('DO down'); } }) };
+    env.BUDGET = boom;
+    const cres = await getConfig(env);
+    eq(cres.status, 200, 'DO error -> config still 200');
+    ok(Object.values((await cres.json()).streams).every((s) => s.mode === 'on'), '...streams reported on (fail open)');
+    eq((await handle(snapshotRequest(snapEnv()), env, NOW)).status, 201, 'DO error -> snapshot upload 201');
+    eq((await handle(snapshotRequest(snapEnv({ session: 'b'.repeat(32) })), env, NOW + 1)).status, 201, '...and again (nothing is counted)');
+    const anon = anonymise(synthReplay());
+    eq((await handle(await replayRequest({ gz: gzipSync(anon.bytes), sidecar: sidecarFor(anon) }), env, NOW)).status, 201, 'DO error -> replay upload 201');
+  }
+  // I1: /v1/config only answers GET and OPTIONS; a POST must not reach the snapshot handler
+  { const { r2, env } = cfgEnv();
+    const body = JSON.stringify(snapEnv());
+    for (const m of ['POST', 'PUT', 'DELETE']) {
+      const res = await handle(new Request('https://relay.example/v1/config', { method: m, headers: { 'Content-Type': 'text/plain', 'Content-Length': String(body.length), Origin: ORIGIN }, body }), env, NOW);
+      eq(res.status, 405, `${m} /v1/config -> 405`);
+    }
+    eq(r2.keys(), [], '...and nothing is stored');
+    const cres = await getConfig(env); eq(cres.headers.get('Vary'), 'Origin', 'config always varies on Origin');
+    eq((await getConfig(env, null)).headers.get('Vary'), 'Origin', '...also without an origin');
+    eq((await handle(new Request('https://relay.example/v1/config', { method: 'OPTIONS', headers: { Origin: ORIGIN } }), env, NOW)).status, 204, 'OPTIONS /v1/config -> 204');
   }
   // replay budget
   { const { r2, env } = cfgEnv('{"replays":{"dailyBudget":0}}');

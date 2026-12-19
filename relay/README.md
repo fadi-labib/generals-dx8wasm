@@ -99,8 +99,12 @@ Or edit the `STREAM_CONFIG` variable in the dashboard (Workers > gx-dataset-rela
 Variables). Defaults: `errors` 50000/day, `watchdog` 5000/day, `replays` 20000/day.
 
 The budgets are counted in a Durable Object (`BudgetCounter`, binding `BUDGET`, one per stream and
-day), which needs the **Workers Paid plan ($5/month)**. `wrangler.toml` always binds it. Without the
-binding (the local relay with no budget stub) budget checks are skipped.
+day). The plan is **Workers Paid ($5/month)**, the chosen deployment. `wrangler.toml` always binds it.
+Without the binding (local development) budget checks are skipped.
+
+Only a successfully stored upload counts toward a budget (a duplicate `409`, a refused upload or a
+failed write does not), so replaying one upload cannot drain it. The counter **fails open**: if it
+errors, uploads proceed uncounted and `/v1/config` reports the stream as not spent.
 
 ## Switch it on in the site
 

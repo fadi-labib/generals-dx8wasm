@@ -14,6 +14,7 @@ export class BudgetNamespaceStub {
   idFromName(name) { return name; }
   get(id) {
     if (!this.counters.has(id)) this.counters.set(id, new BudgetCounter({ storage: new MemStorage() }, {}));
-    return this.counters.get(id);
+    const c = this.counters.get(id);
+    return { fetch: (url) => c.fetch(new Request(url)), count: () => c.state.storage.m.get('n') || 0 };
   }
 }

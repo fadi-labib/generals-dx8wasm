@@ -22,7 +22,7 @@ import {
   LIMITS, SchemaError, checkSidecar, checkSnapshotEnvelope, replayKeys, snapshotKey, sessionPrefix,
 } from './schema.mjs';
 import { parseRelayConfig, streamOff, STREAMS } from './config.mjs';
-import { takeBudget, budgetSpent } from './budget.mjs';
+import { countStored, budgetSpent } from './budget.mjs';
 import { readReplayHeader, isAnonymised, HeaderError } from './replay-header.mjs';
 
 export { BudgetCounter } from './budget.mjs';   // wrangler requires the Durable Object class in the main module
@@ -125,7 +125,7 @@ async function handleReplay(request, env, origin, now) {
   if (!burstOk('r', sc.session, LIMITS.replaysPerMinute, now)) return respond(429, { error: 'slow down' }, origin);
   const prefix = sessionPrefix('replays', now, sc.build, sc.session);
   if (await dailyCount(env, prefix, '.rep.gz', LIMITS.replaysPerDay) >= LIMITS.replaysPerDay) return respond(429, { error: 'daily limit' }, origin);
-  if (!(await takeBudget(env, 'replays', cfg.dailyBudget, now))) return respond(429, { error: 'daily budget' }, origin);
+  if (await budgetSpent(env, 'replays', cfg.dailyBudget, now)) return respond(429, { error: 'daily budget' }, origin);
 
   const keys = replayKeys(now, sc);
   const put1 = await env.DATASET.put(keys.rep, gz, { ...WRITE_ONCE(), httpMetadata: { contentType: 'application/gzip' } });
@@ -144,6 +144,7 @@ async function handleReplay(request, env, origin, now) {
   const record = JSON.stringify({ ...sc, received: new Date(Math.floor(now / 1000) * 1000).toISOString() }) + '\n';
   const put2 = await env.DATASET.put(keys.json, record, { ...WRITE_ONCE(), httpMetadata: { contentType: 'application/json' } });
   if (put2 === null) return respond(409, { error: 'already stored' }, origin);
+  await countStored(env, 'replays', cfg.dailyBudget, now);   // only a stored upload counts
   return respond(201, { ok: true }, origin);
 }
 
@@ -164,28 +165,38 @@ async function handleSnapshot(request, env, origin, now) {
   if (!burstOk('s', e.session, LIMITS.snapshotsPerMinute, now)) return respond(429, { error: 'slow down' }, origin);
   const prefix = sessionPrefix('snapshots', now, e.build, e.session);
   if (await dailyCount(env, prefix, '.json', LIMITS.snapshotsPerDay) >= LIMITS.snapshotsPerDay) return respond(429, { error: 'daily limit' }, origin);
-  if (!(await takeBudget(env, 'watchdog', cfg.dailyBudget, now))) return respond(429, { error: 'daily budget' }, origin);
+  if (await budgetSpent(env, 'watchdog', cfg.dailyBudget, now)) return respond(429, { error: 'daily budget' }, origin);
   const record = JSON.stringify({ ...e, received: new Date(Math.floor(now / 1000) * 1000).toISOString() }) + '\n';
   // Two snapshots in the same millisecond: the next free millisecond, never an overwrite.
   for (let i = 0; i < 5; i++) {
     const r = await env.DATASET.put(snapshotKey(now, e, now + i), record, { ...WRITE_ONCE(), httpMetadata: { contentType: 'application/json' } });
-    if (r !== null) return respond(201, { ok: true }, origin);
+    if (r !== null) { await countStored(env, 'watchdog', cfg.dailyBudget, now); return respond(201, { ok: true }, origin); }
   }
   return respond(409, { error: 'already stored' }, origin);
 }
 
 // What the page may do, per stream. A stream that is switched off, or whose budget for today is
 // spent, is reported as mode 'off' so pages stop sending; the budget itself is not disclosed.
+// spent() answers are remembered for 30 s per isolate (by stream and day) to spare the counter.
+const spentMemo = new WeakMap();
+async function spentCached(env, name, cap, now) {
+  if (!env.BUDGET) return false;
+  let m = spentMemo.get(env.BUDGET); if (!m) spentMemo.set(env.BUDGET, m = new Map());
+  const k = name + '/' + new Date(now).toISOString().slice(0, 10), e = m.get(k);
+  if (e && now - e.at < 30000 && now >= e.at) return e.v;
+  const v = await budgetSpent(env, name, cap, now); m.set(k, { at: now, v }); return v;
+}
 async function handleConfig(env, origin, now) {
   const { streams } = parseRelayConfig(env.STREAM_CONFIG);
   const out = {};
   for (const name of STREAMS) {
     const { enabled, dailyBudget, mode, ...rest } = streams[name];
-    const off = streamOff(streams[name]) || (dailyBudget !== undefined && await budgetSpent(env, name, dailyBudget, now));
+    const off = streamOff(streams[name]) || (dailyBudget !== undefined && await spentCached(env, name, dailyBudget, now));
     out[name] = { ...rest, mode: off ? 'off' : mode };
   }
   const r = respond(200, { formatVersion: 2, streams: out }, origin);
   r.headers.set('Cache-Control', 'public, max-age=300');
+  r.headers.set('Vary', 'Origin');   // the CORS header depends on the caller's origin
   return r;
 }
 
@@ -195,6 +206,7 @@ export async function handle(request, env, now = Date.now()) {
   const ok = allowedOrigins(env).includes(origin);
   const route = url.pathname === '/v1/replay' || url.pathname === '/v1/snapshot' || url.pathname === '/v1/config';
   if (!route) return respond(404, { error: 'not found' }, ok ? origin : null);
+  if (url.pathname === '/v1/config' && request.method !== 'GET' && request.method !== 'OPTIONS') return respond(405, { error: 'method not allowed' }, ok ? origin : null);
   if (url.pathname === '/v1/config' && request.method === 'GET') {
     // Public and read-only: any origin may fetch it, but only the site's gets CORS headers.
     try { return await handleConfig(env, ok ? origin : null, now); } catch { return respond(500, { error: 'internal error' }, ok ? origin : null); }
@@ -208,7 +220,9 @@ export async function handle(request, env, now = Date.now()) {
   if (request.method !== 'POST') return respond(405, { error: 'method not allowed' }, ok ? origin : null);
   if (!ok) return respond(403, { error: 'origin not allowed' }, null);
   try {
-    return url.pathname === '/v1/replay' ? await handleReplay(request, env, origin, now) : await handleSnapshot(request, env, origin, now);
+    if (url.pathname === '/v1/replay') return await handleReplay(request, env, origin, now);
+    if (url.pathname === '/v1/snapshot') return await handleSnapshot(request, env, origin, now);
+    return respond(405, { error: 'method not allowed' }, origin);
   } catch {
     // No details: an exception message could echo request content into a log.
     return respond(500, { error: 'internal error' }, origin);

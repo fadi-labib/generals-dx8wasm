@@ -160,7 +160,7 @@ for (let i = 0; i < ITER; i++) {
   const fields = pick([[['sidecar', sc], ['replay', v.gz]], [['replay', v.gz]], [['sidecar', sc]], [['sidecar', sc], ['replay', v.gz], ['x', 'y']],
     [['sidecar', sc], ['sidecar', sc]], [['replay', sc], ['sidecar', v.gz]], [['sidecar', 'x'.repeat(70000)], ['replay', v.gz]]]);
   const opt = { origin: pick([ORIGIN, ORIGIN, null, 'https://evil.example', 'null', ORIGIN + '/', 'http://generals.fadilabib.com']),
-    path: pick(['/v1/replay', '/v1/replay', '/v1/snapshot', '/v1/replay/', '/', '/v1/../v1/replay', '/V1/REPLAY']),
+    path: pick(['/v1/replay', '/v1/replay', '/v1/snapshot', '/v1/config', '/v1/replay/', '/', '/v1/../v1/replay', '/V1/REPLAY']),
     method: pick(['POST', 'POST', 'PUT', 'OPTIONS', 'GET', 'DELETE']),
     ctype: pick([null, null, 'text/plain', 'application/json', 'multipart/form-data', 'multipart/form-data; boundary=x']),
     length: pick(['exact', 'exact', null, 0, 99999999, 'abc', -1]) };

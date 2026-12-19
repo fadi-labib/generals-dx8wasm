@@ -5,7 +5,7 @@
 // handler, exactly as the Workers runtime does.
 //
 //   node relay/local-relay.mjs                       # :8787, origin http://127.0.0.1:8200, objects in RAM
-//   STREAM_CONFIG='{"replays":{"mode":"off"}}' node relay/local-relay.mjs   # try the switches
+//   (switches: startLocalRelay({ streamConfig: '{"replays":{"mode":"off"}}' }) as a module)
 //   PORT=8787 ORIGINS=http://127.0.0.1:8200 DIR=/tmp/gx-relay node relay/local-relay.mjs
 //
 // As a module: startLocalRelay({ port, origins, dir }) -> { url, r2, log, close() }. `log` gets one
@@ -21,7 +21,7 @@ export async function startLocalRelay({ port = 0, origins = [], dir = null, host
   const r2 = new R2Stub({ dir });
   const log = [];
   let hookFn = hook;
-  const env = { DATASET: r2, BUDGET: new BudgetNamespaceStub(), ALLOWED_ORIGINS: origins.join(','), STREAM_CONFIG: streamConfig ?? process.env.STREAM_CONFIG };
+  const env = { DATASET: r2, BUDGET: new BudgetNamespaceStub(), ALLOWED_ORIGINS: origins.join(','), STREAM_CONFIG: streamConfig };
   const server = createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
