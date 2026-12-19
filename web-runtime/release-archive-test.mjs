@@ -20,18 +20,15 @@ const ghLog = path.join(tmp, 'gh.log');
 fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh
 echo "$@" >> "$GH_LOG"
 case "$1 $2" in
-  "release upload") cp "$4" "$GH_STATE"; exit 0;;
+  "release upload") [ -z "$GH_FAIL_UPLOAD" ] || exit 1; cp "$4" "$GH_STATE"; basename "$4" > "$GH_STATE.name"; exit 0;;
   "release view")
     size=$(wc -c < "$GH_STATE"); size=$((size + \${GH_SIZE_DELTA:-0}))
     echo "{\\"assets\\":[{\\"name\\":\\"$(cat "$GH_STATE.name")\\",\\"size\\":$size}]}"; exit 0;;
 esac
 exit 9
 `, { mode: 0o755 });
-// upload stores the tarball; remember its basename for the view answer
-fs.writeFileSync(path.join(bin, 'gh'), fs.readFileSync(path.join(bin, 'gh'), 'utf8')
-  .replace('cp "$4" "$GH_STATE"; exit 0;;', 'cp "$4" "$GH_STATE"; basename "$4" > "$GH_STATE.name"; exit 0;;'), { mode: 0o755 });
 
-function mkDist(name, { wasm = true, extra = [] } = {}) {
+function mkDist(name, { wasm = true, extra = [], setup } = {}) {
   const d = path.join(tmp, name);
   const g = path.join(d, 'GeneralsMD');
   fs.mkdirSync(g, { recursive: true });
@@ -39,15 +36,18 @@ function mkDist(name, { wasm = true, extra = [] } = {}) {
   if (wasm) fs.writeFileSync(path.join(g, 'GeneralsXZH.wasm'), 'wasm-bytes');
   fs.writeFileSync(path.join(g, 'opfs-io-worker.js'), 'w');
   fs.writeFileSync(path.join(g, 'GeneralsXZH.worker.js'), 'tw');
+  fs.writeFileSync(path.join(g, 'glue.mjs'), 'm');
   fs.writeFileSync(path.join(g, 'telemetry.js'), 'not engine glue');
   fs.writeFileSync(path.join(g, 'index.html'),
     '<html><script>window.__gxBuild={"game":"abc1234","engine":"e5e5e5e","sdk":"5d5d5d5","date":"2026-12-15"};</script></html>');
-  for (const e of extra) fs.writeFileSync(path.join(g, e), 'x');
+  for (const e of extra) { fs.mkdirSync(path.dirname(path.join(g, e)), { recursive: true }); fs.writeFileSync(path.join(g, e), 'x'); }
+  if (setup) setup(d, g);
   return d;
 }
+let archN = 0;
 function run(dist, extraEnv = {}) {
   fs.rmSync(ghLog, { force: true });
-  const arch = path.join(tmp, 'archive');
+  const arch = extraEnv.ARCH || path.join(tmp, 'archive' + (archN++));
   const r = spawnSync('bash', [script, 'v1.2.3', dist], {
     encoding: 'utf8',
     env: { ...process.env, PATH: bin + ':' + process.env.PATH, GH_LOG: ghLog, GH_STATE: path.join(tmp, 'gh-state'),
@@ -60,14 +60,14 @@ try {
   // happy path
   let r = run(mkDist('d1'));
   ok(r.status === 0, 'happy path exits 0 ' + (r.status === 0 ? '' : r.stderr + r.stdout));
-  ok(/release upload v1\.2\.3 \S*engine-abc1234\.tar\.gz --clobber/.test(r.log), 'uploads engine-<game>.tar.gz with --clobber');
+  ok(/release upload v1\.2\.3 \S*engine-abc1234-e5e5e5e-5d5d5d5\.tar\.gz --clobber/.test(r.log), 'uploads engine-<game>.tar.gz with --clobber');
   ok(/release view v1\.2\.3 --json assets/.test(r.log), 'verifies via gh release view');
-  const tgz = path.join(r.arch, 'engine-abc1234.tar.gz');
+  const tgz = path.join(r.arch, 'engine-abc1234-e5e5e5e-5d5d5d5.tar.gz');
   ok(fs.existsSync(tgz), 'tarball copied to GX_BUILD_ARCHIVE');
   ok(fs.existsSync(tgz + '.sha256') && /^[0-9a-f]{64}\s/.test(fs.readFileSync(tgz + '.sha256', 'utf8')), 'sha256 alongside');
   const ls = spawnSync('tar', ['-tzf', tgz], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean)
     .map((s) => s.replace(/^\.\//, '')).sort();
-  ok(JSON.stringify(ls) === JSON.stringify(['GeneralsXZH.js', 'GeneralsXZH.wasm', 'GeneralsXZH.worker.js', 'build.json', 'opfs-io-worker.js']),
+  ok(JSON.stringify(ls) === JSON.stringify(['GeneralsXZH.js', 'GeneralsXZH.wasm', 'GeneralsXZH.worker.js', 'build.json', 'glue.mjs', 'opfs-io-worker.js']),
     'tarball has exactly the engine files + build.json: ' + ls.join(','));
   const bj = JSON.parse(spawnSync('tar', ['-xzOf', tgz, 'build.json'], { encoding: 'utf8' }).stdout || spawnSync('tar', ['-xzOf', tgz, './build.json'], { encoding: 'utf8' }).stdout);
   ok(JSON.stringify(bj) === JSON.stringify({ game: 'abc1234', engine: 'e5e5e5e', dx8wasm: '5d5d5d5', date: '2026-12-15' }), 'build.json maps sdk -> dx8wasm');
@@ -85,6 +85,40 @@ try {
   // size mismatch
   r = run(mkDist('d4'), { GH_SIZE_DELTA: '1' });
   ok(r.status === 1, 'gh view with different size -> exit 1');
+  ok(!fs.existsSync(path.join(r.arch, 'engine-abc1234-e5e5e5e-5d5d5d5.tar.gz')), 'size mismatch: no local copy left');
+
+  const sym = (rel, target) => (d, g) => fs.symlinkSync(target, path.join(g, rel));
+  const bail = (label, dist, env) => {
+    const x = run(dist, env);
+    ok(x.status === 1, label + ' -> exit 1');
+    ok(!/upload/.test(x.log), label + ': nothing uploaded');
+    return x;
+  };
+  fs.writeFileSync(path.join(tmp, 'real.bin'), 'x');
+  bail('symlinked assets.data', mkDist('d5', { setup: sym('assets.data', path.join(tmp, 'real.bin')) }));
+  fs.mkdirSync(path.join(tmp, 'realdir')); fs.writeFileSync(path.join(tmp, 'realdir', 'x.big'), 'x');
+  bail('symlinked dir containing x.big', mkDist('d6', { setup: sym('linkdir', path.join(tmp, 'realdir')) }));
+  bail('uppercase sub/FOO.BIG', mkDist('d7', { extra: ['sub/FOO.BIG'] }));
+  bail('uppercase ASSETS.JS', mkDist('d7b', { extra: ['ASSETS.JS'] }));
+  bail('symlinked engine file', mkDist('d8', { setup: (d, g) => {
+    fs.rmSync(path.join(g, 'opfs-io-worker.js')); fs.symlinkSync(path.join(tmp, 'real.bin'), path.join(g, 'opfs-io-worker.js')); } }));
+
+  // never overwrite an archived build
+  const A = path.join(tmp, 'keep'); fs.mkdirSync(A);
+  const nm = 'engine-abc1234-e5e5e5e-5d5d5d5.tar.gz';
+  fs.writeFileSync(path.join(A, nm), 'different');
+  r = bail('existing archive with different content', mkDist('d9'), { ARCH: A });
+  ok(fs.readFileSync(path.join(A, nm), 'utf8') === 'different', 'existing archive untouched');
+  fs.rmSync(path.join(A, nm));
+  r = run(mkDist('d10'), { ARCH: A });
+  ok(r.status === 0, 're-run setup ok');
+  r = run(mkDist('d10'), { ARCH: A });
+  ok(r.status === 0, 'same archive re-run -> exit 0 ' + r.stderr);
+
+  // failed upload leaves no local copy
+  r = run(mkDist('d11'), { GH_FAIL_UPLOAD: '1' });
+  ok(r.status === 1, 'failed gh upload -> exit 1');
+  ok(!fs.existsSync(path.join(r.arch, nm)), 'failed upload: no local copy');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

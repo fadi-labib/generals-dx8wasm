@@ -22,7 +22,7 @@ files are kept forever. After `gh release create <tag> ...`, run:
 scripts/release-archive.sh <tag> dist
 ```
 
-It attaches `engine-<game>.tar.gz` (engine files + `build.json`, never game data) to the release,
+It attaches `engine-<game>-<engine>-<dx8wasm>.tar.gz` (engine files + `build.json`, never game data) to the release,
 verifies the asset is listed with the same size, and copies it plus a `.sha256` to
 `$GX_BUILD_ARCHIVE` (default `~/gx-dataset/builds/`). The release is not done until it passes.
 

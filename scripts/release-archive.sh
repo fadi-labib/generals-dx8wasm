@@ -11,7 +11,7 @@
 #
 # Collects GeneralsXZH.js, GeneralsXZH.wasm, opfs-io-worker.js, any *.worker.js / *.mjs engine
 # glue, and build.json (window.__gxBuild from index.html as {game, engine, dx8wasm, date}) into
-# engine-<game>.tar.gz. Refuses if the engine is incomplete or any game data is in <distDir>.
+# engine-<game>-<engine>-<dx8wasm>.tar.gz. Refuses if the engine is incomplete or any game data is in <distDir>.
 # Exit: 0 ok | 1 failure (message on stderr) | 2 usage.
 set -euo pipefail
 
@@ -26,7 +26,8 @@ for f in GeneralsXZH.js GeneralsXZH.wasm; do
 done
 
 # Never game data, anywhere under dist (checked before anything is built or uploaded).
-bad=$(find "$dist" -type f \( -name '*.big' -o -name '*.data' -o -name 'assets.js' -o -name '*.rep' \) | sort)
+# Case-insensitive, and symlinks (also to directories) are followed or refused, so none can hide data.
+bad=$(find -L "$dist" ! -type d \( -iname '*.big' -o -iname '*.data' -o -iname 'assets.js' -o -iname '*.rep' \) | sort)
 [ -z "$bad" ] || fail "game data found under $dist, refusing to archive:"$'\n'"$bad"
 
 stage=$(mktemp -d)
@@ -42,33 +43,43 @@ node -e '
   if (!b.game) { console.error("release-archive: __gxBuild has no game"); process.exit(1); }
   fs.writeFileSync(process.argv[2], JSON.stringify({ game: b.game, engine: b.engine, dx8wasm: b.sdk, date: b.date }, null, 2) + "\n");
 ' "$gmd/index.html" "$stage/build.json" || fail "could not extract build stamp"
-game=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).game)' "$stage/build.json")
-case "$game" in *[!A-Za-z0-9._-]*|'') fail "unsafe build id '$game'";; esac
+name_of() { node -e 'const b=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log([b.game,b.engine,b.dx8wasm].join("-"))' "$1"; }
+id=$(name_of "$stage/build.json")
+case "$id" in *[!A-Za-z0-9._-]*|'') fail "unsafe build id '$id'";; esac
+name="engine-$id.tar.gz"
 
 for f in GeneralsXZH.js GeneralsXZH.wasm opfs-io-worker.js "$gmd"/*.worker.js "$gmd"/*.mjs; do
   f=$(basename "$f")
-  [ -f "$gmd/$f" ] && cp "$gmd/$f" "$stage/$f"
+  [ ! -L "$gmd/$f" ] || fail "$gmd/$f is a symlink: engine files must be real files"
+  if [ -f "$gmd/$f" ]; then cp "$gmd/$f" "$stage/$f"; fi
 done
 [ -f "$stage/opfs-io-worker.js" ] || fail "$gmd/opfs-io-worker.js is missing"
 
-out="$stage/engine-$game.tar.gz"
-files=$(cd "$stage" && LC_ALL=C ls -1 | grep -v '^engine-.*\.tar\.gz$')
+out="$stage/$name"
+files=$(cd "$stage" && LC_ALL=C ls -1 | grep -v '^engine-.*\.tar\.gz$' || true)
 tar_opts=(--owner=0 --group=0 --numeric-owner --mtime=@0)
 # shellcheck disable=SC2086
-(cd "$stage" && tar "${tar_opts[@]}" -czf "engine-$game.tar.gz" $files) || fail "tar failed"
+(cd "$stage" && tar "${tar_opts[@]}" -cf - $files | gzip -n > "$name") || fail "tar failed"
 size=$(wc -c < "$out" | tr -d ' ')
+
+# A build is never overwritten: an archived file with different content stops the release.
+arch=${GX_BUILD_ARCHIVE:-$HOME/gx-dataset/builds}
+sha=$(sha256sum "$out" | cut -d' ' -f1)
+if [ -e "$arch/$name" ]; then
+  old=$(sha256sum "$arch/$name" | cut -d' ' -f1)
+  [ "$old" = "$sha" ] || fail "$arch/$name already exists with different content (sha256 $old, new $sha); refusing to overwrite an archived build"
+fi
 
 gh release upload "$tag" "$out" --clobber || fail "gh release upload failed"
 listed=$(gh release view "$tag" --json assets | node -e '
   const a = JSON.parse(require("fs").readFileSync(0, "utf8")).assets || [];
   const x = a.find((e) => e.name === process.argv[1]);
   console.log(x ? x.size : "");
-' "engine-$game.tar.gz")
-[ -n "$listed" ] || fail "engine-$game.tar.gz is not listed on release $tag after upload"
-[ "$listed" = "$size" ] || fail "release $tag lists engine-$game.tar.gz as $listed bytes, uploaded $size"
+' "$name")
+[ -n "$listed" ] || fail "$name is not listed on release $tag after upload"
+[ "$listed" = "$size" ] || fail "release $tag lists $name as $listed bytes, uploaded $size"
 
-arch=${GX_BUILD_ARCHIVE:-$HOME/gx-dataset/builds}
 mkdir -p "$arch"
 cp "$out" "$arch/"
-(cd "$arch" && sha256sum "engine-$game.tar.gz" > "engine-$game.tar.gz.sha256")
-echo "archived engine-$game.tar.gz ($size bytes) on release $tag and in $arch"
+(cd "$arch" && sha256sum "$name" > "$name.sha256")
+echo "archived $name ($size bytes) on release $tag and in $arch"
