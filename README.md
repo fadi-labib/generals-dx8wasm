@@ -455,7 +455,10 @@ matches on one machine, recovery from lossy links, and the trust model
 ([`docs/SECURITY-MP.md`](docs/SECURITY-MP.md)). **Not verified yet:** a match between two people on
 different home networks. Internet play relies on free public signaling brokers and a shared public
 relay, so connections can fail under load; same-network play and invite links are the most reliable
-path. If you try it across networks, reports are welcome, whether it worked or not.
+path. If you try it across networks, reports are welcome, whether it worked or not: step-by-step
+in [`docs/MANUAL-TESTS.md`](docs/MANUAL-TESTS.md) T9, using the "Multiplayer across networks"
+issue form. On each side, `await gxMpReportText()` in the console (or hover `#mpinfo`) gives the
+connect time and whether the path went direct or through the TURN relay, with no IP addresses.
 
 Details in [`docs/MULTIPLAYER.md`](docs/MULTIPLAYER.md).
 

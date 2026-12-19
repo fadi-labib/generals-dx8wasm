@@ -39,6 +39,7 @@ cd web-runtime && npm install
 | `mp-2p.mjs` | a real 2-player LAN match through the in-game lobby GUI (host + join + PLAY GAME) |
 | `mp-mesh-n.mjs` | N-player mesh transport: broadcast, joiner↔joiner unicast, drop/rejoin |
 | `mp-bar-e2e-test.mjs` | the real multiplayer bar UI (click/type Host, Join, Copy invite): host code, invite URL, and every join path (link / room+code / key only / wrong code / empty) with the visible status as oracle |
+| `mp-report-test.mjs` | issue #38 connection report: invite-link connect on both sides (local broker), asserting `gxLobby.report()` connect time, verified-by, host-code agreement, the getStats ICE path (direct vs relayed) and that the paste-ready text carries no IPs or fingerprint |
 | `site-smoke-test.mjs` | deploy smoke of the static export (local `dist/` or read-only `SITE_URL=`): redirect keeps query, COI, wasm 200/magic/md5, About stamp + source links, BYO wizard |
 | `mp-nav.mjs` | scripted menu navigation via click sequences, screenshotting each step (manual debugging aid) |
 | `broker-test.mjs` | the local MQTT-over-WebSocket signaling broker (subscribe/publish fan-out, large payload) |

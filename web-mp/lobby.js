@@ -94,6 +94,8 @@ class GxLobby {
     this.onPeers = null;          // (count) UI callback
     this.onQuality = null;        // (list of {vip, rtt, drops}) UI callback
     this._qualTimer = null;
+    this._t0 = 0;                 // host()/join() entered (report timing, issue #38)
+    this._connectedAt = 0;        // joiner: host committed; host: first joiner channel open
   }
 
   get myFp() { return this.identity ? this.identity.fp : null; }
@@ -117,6 +119,7 @@ class GxLobby {
   async host(roomKey, opts) {
     this.role = 'host';
     this.key = roomKey;
+    this._t0 = Date.now(); this._connectedAt = 0;
     this.myName = this._cleanName(opts && opts.name);
     gxNet.reset();
     gxNet.setSelf(gxVip(1), true, 0);
@@ -151,6 +154,7 @@ class GxLobby {
     this.expectHostFp = vFp;
     this.expectHostCode = this.expectHostFp ? null : vCode;
     this.hostFpFromLink = !!this.expectHostFp;
+    this._t0 = Date.now(); this._connectedAt = 0;
     gxNet.reset();
     this.identity = await gxMpIdentity();
     this.sig = new GxSignaling();
@@ -225,6 +229,7 @@ class GxLobby {
   }
 
   leave() {
+    this._t0 = 0; this._connectedAt = 0;
     this._stopQuality();
     this._clearVerifyTimer();
     this.joinProblem = null;
@@ -262,6 +267,111 @@ class GxLobby {
   _loadIdentity() {
     try { return JSON.parse(sessionStorage.getItem('gx-mp-identity') || 'null'); }
     catch { return null; }
+  }
+
+  // ── Connection report (issue #38: a match across two home networks) ─────────
+  //
+  // A cross-network attempt has to answer three questions: how long connecting took, whether
+  // the path needed the TURN relay or went direct, and whether the match stayed in step. The
+  // first two are transport facts this object carries (per-peer ICE path from getStats(),
+  // candidate types only - no addresses, see gxPathFromStats in signaling.js). The third is
+  // the engine's call, not the transport's: a diverging peer ends the match with the engine's
+  // own CRC/desync report, which the reporter reads off the screen/console (MANUAL-TESTS.md
+  // T9); this report deliberately does not invent a desync verdict from RTT or drops.
+  // The room key and the full fingerprint are left out of both forms: the formatted text is
+  // meant to be pasted into a public issue after the match, and neither is needed there (the
+  // short host code, which both sides can compare, is).
+
+  _turnLabel() {
+    const servers = (typeof window !== 'undefined' && window.gxNetConfig && window.gxNetConfig.iceServers) || [];
+    const urls = [];
+    for (const s of servers) for (const u of [].concat((s && s.urls) || [])) urls.push(String(u));
+    const turn = urls.filter((u) => /^turns?:/i.test(u));
+    if (!turn.length) return 'no TURN server configured';
+    return turn.some((u) => /metered\.ca/i.test(u)) ? 'shared public TURN (default)' : 'custom TURN';
+  }
+
+  async report() {
+    const entries = [...this.peersBySig.values()].sort((a, b) => (a.vip >>> 0) - (b.vip >>> 0));
+    const peers = [];
+    for (const e of entries) {
+      let path = e.peer.pathInfo;
+      if (e.peer._open) path = await e.peer.collectPathInfo();   // refresh: ICE restart/re-dial can move the path
+      peers.push({
+        vip: gxVipToString(e.vip),
+        name: this.role === 'host' ? (this.names.get(e.vip) || '')
+          : (e.vip === gxVip(1) ? this.hostName : ''),
+        open: !!e.peer._open,
+        pending: !!e.pending,
+        connectMs: e.peer.connectMs(),
+        rttMs: e.peer.rttMs >= 0 ? Math.round(e.peer.rttMs) : -1,
+        dropsQueue: e.peer.dropsQueue,
+        path: path || null,
+      });
+    }
+    return {
+      role: this.role,
+      room: this.key,
+      startedAt: this._t0 ? new Date(this._t0).toISOString() : null,
+      connectMs: (this._t0 && this._connectedAt) ? this._connectedAt - this._t0 : null,
+      verifiedBy: this.role === 'join' ? this.hostVerifiedBy : null,
+      joinProblem: this.joinProblem,
+      hostCode: this.hostCode,
+      broker: (this.sig && this.sig.mqtt && typeof gxBrokerLabel === 'function')
+        ? gxBrokerLabel(this.sig.mqtt.currentBrokerUrl) : null,
+      turn: this._turnLabel(),
+      peers,
+    };
+  }
+
+  formatReport(r) {
+    const L = ['Multiplayer connection report (issue #38, two home networks)'];
+    L.push('role: ' + (r.role === 'join' ? 'joiner' : r.role || 'not connected'));
+    L.push('verified by: ' + (r.role === 'host' ? 'host'
+      : r.verifiedBy === 'link' ? 'invite link'
+      : r.verifiedBy === 'code' ? 'host code' : 'not verified (room key only)'));
+    if (r.hostCode) L.push('host code: ' + r.hostCode);
+    L.push('connect time: ' + (r.connectMs != null
+      ? r.connectMs + ' ms (Host/Join to connected)'
+      : 'not connected (' + (r.joinProblem || 'still waiting') + ')'));
+    L.push('signaling broker: ' + (r.broker || 'unknown'));
+    L.push('ICE relay: ' + r.turn);
+    if (!r.peers.length) L.push('peers: none');
+    for (const p of r.peers) {
+      const kind = !p.path ? 'path unknown' : p.path.relayed ? 'relayed via TURN' : 'direct (no TURN relay)';
+      const types = p.path ? ' [' + (p.path.localType || '?') + ' -> ' + (p.path.remoteType || '?') +
+        (p.path.protocol ? ', ' + p.path.protocol : '') + ']' : '';
+      L.push('peer ' + p.vip + (p.name ? ' (' + p.name + ')' : '') + ': ' + kind + types +
+        ', rtt ' + p.rttMs + ' ms, drops ' + p.dropsQueue +
+        (p.connectMs != null ? ', dialled in ' + p.connectMs + ' ms' : '') + (p.open ? '' : ', not open'));
+    }
+    L.push('match outcome (fill in): played ___ min, desync/stall/drop: ___');
+    return L.join('\n');
+  }
+
+  // Short synchronous form for the MP bar tooltip, from already-collected stats only
+  // (getStats is async; report() above is the on-demand refresh).
+  connectionSummaryText() {
+    const parts = [];
+    if (this._t0 && this._connectedAt) parts.push('connect ' + ((this._connectedAt - this._t0) / 1000).toFixed(1) + 's');
+    for (const e of this.peersBySig.values()) {
+      if (e.pending || !e.peer.pathInfo) continue;
+      const p = e.peer.pathInfo;
+      parts.push((p.relayed ? 'relayed via TURN' : 'direct') + ' ' + (p.localType || '?') + '->' + (p.remoteType || '?'));
+      break;
+    }
+    if (this.sig && this.sig.mqtt && typeof gxBrokerLabel === 'function') {
+      const b = gxBrokerLabel(this.sig.mqtt.currentBrokerUrl);
+      if (b) parts.push('broker ' + b);
+    }
+    return parts.join(', ');
+  }
+
+  _logReport(tag) {
+    this.report().then((r) => {
+      console.log('[mp-report] ' + tag + ' ' + JSON.stringify(r));
+      console.log('[mp-report]\n' + this.formatReport(r));
+    }).catch(() => {});
   }
 
   // ── Signaling dispatch ──────────────────────────────────────────────────────
@@ -394,6 +504,7 @@ class GxLobby {
     gxNet.setSelf(vip, false, gxVip(1));
     gxNet.addPeer(gxVip(1), entry.peer);
     gxNet.meshEpoch++;
+    if (!this._connectedAt) { this._connectedAt = Date.now(); this._logReport('connected'); }
     this._saveIdentity();
     this._peersChanged();
     const who = this.hostName ? this.hostName + ' · ' : '';
@@ -458,6 +569,7 @@ class GxLobby {
         gxNet.addPeer(vip, peer);
       }
       if (this.role === 'host' && vip !== gxVip(1)) {
+        if (!this._connectedAt) { this._connectedAt = Date.now(); this._logReport('host connected'); }
         // The old channel may have died and gone into the grace hold while this one was opening;
         // the slot is live again, so its timer must not later erase the binding below.
         const r = this.reserved.get(vip);
@@ -660,3 +772,8 @@ class GxLobby {
 }
 
 window.gxLobby = new GxLobby();
+// Paste-ready connection report for a cross-network attempt (issue #38): run gxMpReportText()
+// in the DevTools console on both sides and paste the two blocks into the report. No IPs,
+// room key or fingerprint in the formatted text.
+window.gxMpReport = () => window.gxLobby.report();
+window.gxMpReportText = async () => window.gxLobby.formatReport(await window.gxLobby.report());

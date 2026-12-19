@@ -123,6 +123,13 @@ node web-runtime/byo-opfs-default-test.mjs
 # -and-findings.md §3c had listed as still-not-done.
 node web-runtime/mp-test.mjs
 
+# Issue #38 (two home networks) instrumentation: both sides' gxLobby.report() after a real
+# invite-link connect -- connect time, verified-by, host-code agreement, and the getStats ICE
+# path classification (direct vs relayed via TURN, candidate types only) plus the guarantee that
+# the paste-ready report carries no IP, broker host or fingerprint. Local broker, loopback path,
+# so it is engine-free and belongs in the fast list beside mp-test.
+node web-runtime/mp-report-test.mjs
+
 # Graphics-backend detection (web/gl-backend.js). Pure classifier plus its banner, so no engine and
 # no game data. It warns a player to change a browser setting, which makes a FALSE POSITIVE the
 # expensive failure: Mesa (AMD/Intel) drives ANGLE-over-OpenGL cheaply and must never be warned, or
