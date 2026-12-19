@@ -167,6 +167,7 @@ node relay/test/worker-test.mjs
 node relay/test/relay-fuzz-test.mjs
 node web-runtime/dataset-unit-test.mjs
 node web-runtime/dataset-fuzz-test.mjs
+node web-runtime/dataset-switches-test.mjs
 node web-runtime/dataset-page-test.mjs
 node web-runtime/dataset-killswitch-test.mjs
 

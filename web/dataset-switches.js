@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Per-stream switch resolution for the field-data collection (docs/DATASET.md, docs/PRIVACY.md).
+//
+// Four layers decide whether a stream collects in this tab, and each can only LOWER the one
+// before it: the build ceiling (DATASET_STREAMS in scripts/build-static.mjs), the relay's remote
+// config (GET /v1/config, can switch a stream off or sample it without a new build), the player's
+// choices (localStorage gx-data-choices) and a per-tab random draw for sampling. Pure functions
+// plus two guarded localStorage helpers; loaded only by DATASET_RELAY_URL builds and by the Node
+// test (web-runtime/dataset-switches-test.mjs) through require().
+(function (root) {
+  'use strict';
+  var STREAMS = ['errors', 'watchdog', 'replays', 'result'];
+  var MODES = ['off', 'optin', 'on'];
+  var KEY = 'gx-data-choices';
+  var OLD_KEY = 'gx-dataset-consent';
+  // Same defaults as relay/src/config.mjs, so a ceiling that only sets mode/sample still carries
+  // the extras the page enforces.
+  var EXTRAS = { errors: { maxPerTab: 20 }, replays: { minFrames: 300, modes: ['skirmish', 'multiplayer'] } };
+
+  function isObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
+  function isCount(v) { return typeof v === 'number' && isFinite(v) && v >= 0 && Math.floor(v) === v; }
+  function isModes(v) { return Array.isArray(v) && v.every(function (m) { return typeof m === 'string'; }); }
+  var CHECKS = { maxPerTab: isCount, minFrames: isCount, modes: isModes };
+  // How a remote extra combines with the ceiling's: always the stricter.
+  var STRICTER = {
+    maxPerTab: Math.min,
+    minFrames: Math.max,
+    modes: function (a, b) { return a.filter(function (m) { return b.indexOf(m) >= 0; }); },
+  };
+
+  function defaultCeiling() {
+    var s = {};
+    STREAMS.forEach(function (n) { s[n] = { mode: 'on', sample: 1 }; });
+    return { streams: s };
+  }
+  // A stream entry that is not {mode: off|optin|on, ...} counts as absent.
+  function validStream(src, name) {
+    if (!isObj(src) || !isObj(src.streams) || !isObj(src.streams[name])) return null;
+    return MODES.indexOf(src.streams[name].mode) >= 0 ? src.streams[name] : null;
+  }
+  function sampleOf(s) {
+    return typeof s.sample === 'number' && isFinite(s.sample) ? Math.min(1, Math.max(0, s.sample)) : 1;
+  }
+  function has(list, name) { return Array.isArray(list) && list.indexOf(name) >= 0; }
+
+  function resolve(ceiling, remote, choices, draw) {
+    var c = isObj(ceiling) && isObj(ceiling.streams) ? ceiling : defaultCeiling();
+    var out = {};
+    STREAMS.forEach(function (name) {
+      var cs = validStream(c, name) || { mode: 'off', sample: 0 }; // a stream the ceiling does not name stays off
+      var rs = validStream(remote, name);
+      var mode = cs.mode, sample = sampleOf(cs);
+      if (rs) {
+        if (MODES.indexOf(rs.mode) < MODES.indexOf(mode)) mode = rs.mode;
+        sample = Math.min(sample, sampleOf(rs));
+      }
+      var res = { mode: mode, sample: sample, active: false };
+      var defs = EXTRAS[name] || {};
+      Object.keys(defs).forEach(function (k) {
+        var v = CHECKS[k](cs[k]) ? cs[k] : defs[k];
+        if (rs && CHECKS[k](rs[k])) v = STRICTER[k](v, rs[k]);
+        res[k] = v;
+      });
+      var wanted = mode === 'on' ? !has(choices && choices.off, name) : mode === 'optin' ? has(choices && choices.on, name) : false;
+      var d = draw && draw[name];
+      res.active = wanted && typeof d === 'number' && d >= 0 && d < sample;
+      out[name] = res;
+    });
+    return out;
+  }
+
+  function names(list) {
+    return Array.isArray(list) ? list.filter(function (n) { return STREAMS.indexOf(n) >= 0; }) : [];
+  }
+  function loadChoices() {
+    var res = { off: [], on: [], notice: false };
+    try { root.localStorage.removeItem(OLD_KEY); } catch (e) { /* storage blocked: nothing to remove */ }
+    try {
+      var raw = root.localStorage.getItem(KEY);
+      var j = raw ? JSON.parse(raw) : null;
+      if (isObj(j) && j.v === 1) { res.off = names(j.off); res.on = names(j.on); res.notice = !!j.notice; }
+    } catch (e) { /* corrupt or blocked: defaults */ }
+    return res;
+  }
+  function saveChoices(c) {
+    try {
+      root.localStorage.setItem(KEY, JSON.stringify({ v: 1, off: names(c && c.off), on: names(c && c.on), notice: c && c.notice ? 1 : 0 }));
+      return true;
+    } catch (e) { return false; }
+  }
+
+  var api = { resolve: resolve, loadChoices: loadChoices, saveChoices: saveChoices, defaultCeiling: defaultCeiling, STREAMS: STREAMS };
+  root.GXDataSwitches = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);

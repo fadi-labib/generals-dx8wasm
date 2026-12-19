@@ -131,15 +131,34 @@ if (datasetRelayUrl) {
     console.error('DATASET_RELAY_URL must be https://host[/path] (http:// only for a local test relay), no query or credentials');
     process.exit(1);
   }
-  console.log(`gameplay dataset: COMPILED IN, uploads (only after a player opts in) go to ${datasetRelayUrl}`);
+  console.log(`gameplay dataset: COMPILED IN, uploads go to ${datasetRelayUrl}`);
 } else {
   console.log('gameplay dataset: not compiled in (set DATASET_RELAY_URL to enable the opt-in toggle)');
+}
+
+// Per-stream build ceiling: DATASET_STREAMS="errors=on,watchdog=on,replays=optin,result=on:0.5"
+// (name=off|optin|on[:sample]). The remote config and the player can only lower it. A typo fails
+// the build rather than silently collecting more or less than intended.
+const STREAM_NAMES = ['errors', 'watchdog', 'replays', 'result'];
+const datasetCeiling = { streams: {} };
+for (const n of STREAM_NAMES) datasetCeiling.streams[n] = { mode: 'on', sample: 1 };
+if (datasetRelayUrl && (process.env.DATASET_STREAMS || '').trim()) {
+  for (const part of process.env.DATASET_STREAMS.split(',')) {
+    const m = /^\s*([a-z]+)\s*=\s*(off|optin|on)(?::(\d*\.?\d+))?\s*$/.exec(part);
+    const sample = m && m[3] !== undefined ? Number(m[3]) : 1;
+    if (!m || !STREAM_NAMES.includes(m[1]) || !(sample >= 0 && sample <= 1)) {
+      console.error(`DATASET_STREAMS: bad entry ${JSON.stringify(part)}; expected name=off|optin|on[:sample 0..1] with name in ${STREAM_NAMES.join('|')}`);
+      process.exit(1);
+    }
+    datasetCeiling.streams[m[1]] = { mode: m[2], sample };
+  }
+  console.log('gameplay dataset ceiling: ' + STREAM_NAMES.map((n) => `${n}=${datasetCeiling.streams[n].mode}:${datasetCeiling.streams[n].sample}`).join(' '));
 }
 
 // Static page: MP scripts under a copied mp/ dir, COI service worker, broker per the above.
 writeFileSync(join(out, 'index.html'),
   gameHtml({ arguments: engineArgs, mpPrefix: 'mp/', localBroker: false, coiServiceWorker: true,
-    byoAssets: byo, brokerUrl, brokerOnly, build: buildStamp, datasetRelayUrl, ...ice }));
+    byoAssets: byo, brokerUrl, brokerOnly, build: buildStamp, datasetRelayUrl, datasetCeiling, ...ice }));
 console.log(`  build stamp: game ${buildStamp.game}, engine ${buildStamp.engine}, dx8wasm ${buildStamp.sdk}, ${buildStamp.date}`);
 
 // Root redirect: the game lives at /GeneralsMD/, and the deployment's ROOT URL is the first
@@ -204,7 +223,7 @@ copyFileSync(join(repo, 'web', 'manifest.webmanifest'), join(out, 'manifest.webm
 copyFileSync(join(repo, 'web', 'user-data.js'), join(out, 'user-data.js'));
 // The dataset scripts ship ONLY in a DATASET_RELAY_URL build (the kill switch above).
 if (datasetRelayUrl)
-  for (const f of ['dataset-replay.js', 'dataset.js']) copyFileSync(join(repo, 'web', f), join(out, f));
+  for (const f of ['dataset-replay.js', 'dataset-switches.js', 'dataset.js']) copyFileSync(join(repo, 'web', f), join(out, f));
 // Touch controls (tap/hold/pinch/2-finger scroll). No-ops on non-touch devices.
 copyFileSync(join(repo, 'web', 'touch-controls.js'), join(out, 'touch-controls.js'));
 // OPFS I/O worker: serves archive reads on demand instead of holding them in RAM. Constructed by

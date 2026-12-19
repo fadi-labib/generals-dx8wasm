@@ -21,6 +21,8 @@
 //   datasetRelayUrl  - opt-in gameplay dataset (web/dataset.js): the relay to upload to. Empty (the
 //                      default) compiles the feature out completely: no consent toggle, no script,
 //                      no window.gxDataset. Set only by build-static.mjs DATASET_RELAY_URL=.
+//   datasetCeiling   - {streams:{errors|watchdog|replays|result:{mode,sample}}}: the build-time ceiling
+//                      per stream (build-static.mjs DATASET_STREAMS=). Missing = all four on, sample 1.
 // Asset-bundle prefetch: halves the peak memory of the download.
 //
 // file_packager's own loader (assets.js) streams the .data into a chunks[] array and THEN
@@ -167,6 +169,13 @@ export function socialMeta() {
 <meta name="twitter:image" content="${OG_IMAGE_URL}">`;
 }
 
+// Everything on, sample 1: the ceiling when a caller (dev server, tests) names none.
+function defaultDatasetCeiling() {
+  const streams = {};
+  for (const n of ['errors', 'watchdog', 'replays', 'result']) streams[n] = { mode: 'on', sample: 1 };
+  return { streams };
+}
+
 export function gameHtml(opts = {}) {
   const {
     arguments: argList = [],
@@ -184,6 +193,7 @@ export function gameHtml(opts = {}) {
     logTags = [],
     controlChannel = false,
     datasetRelayUrl = '',
+    datasetCeiling = null,
   } = opts;
   if (datasetRelayUrl && !/^https:\/\/[^\s"'<>]+$|^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/[^\s"'<>]*)?$/.test(datasetRelayUrl))
     throw new Error(`datasetRelayUrl must be an https:// URL (http:// only for 127.0.0.1/localhost), got ${JSON.stringify(datasetRelayUrl)}`);
@@ -231,8 +241,8 @@ export function gameHtml(opts = {}) {
   // dataset.js wraps window.gxFlushUserData (the engine's "replay closed" hook), so it must come
   // after user-data.js, and before the engine so the wrap is in place when the first match ends.
   const datasetTag = datasetRelayUrl
-    ? '<script>window.__gxDatasetCfg=' + JSON.stringify({ relay: datasetRelayUrl }).replace(/</g, '\\u003c') +
-      ';</script>\n<script src="dataset-replay.js"></script>\n<script src="dataset.js"></script>\n'
+    ? '<script>window.__gxDatasetCfg=' + JSON.stringify({ relay: datasetRelayUrl, ceiling: datasetCeiling || defaultDatasetCeiling() }).replace(/</g, '\\u003c') +
+      ';</script>\n<script src="dataset-replay.js"></script>\n<script src="dataset-switches.js"></script>\n<script src="dataset.js"></script>\n'
     : '';
   const userDataTag = '<script src="telemetry.js"></script>\n<script src="gl-backend.js"></script>\n<script src="game-keys.js"></script>\n<script src="user-data.js"></script>\n' + datasetTag + '<script src="touch-controls.js"></script>\n';
   const byoTags = ['byo-groups.js', 'byo-manifest.js', 'byo-handle.js', 'byo-wizard.js',

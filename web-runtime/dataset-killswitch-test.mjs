@@ -33,7 +33,9 @@ console.log('1. page template');
 const off = gameHtml(base);
 const offByo = gameHtml({ ...base, byoAssets: true });
 for (const [name, h] of [['bundled', off], ['BYO', offByo]]) {
-  check(!/dataset|gxDataset|__gxDatasetCfg|gxdatasetrow/i.test(h), `${name} page without a relay URL mentions nothing of the dataset`);
+  check(!/dataset|gxDataset|__gxDatasetCfg|gxdatasetrow|ceiling/i.test(h), `${name} page without a relay URL mentions nothing of the dataset`);
+  const withCeiling = gameHtml({ ...base, datasetCeiling: { streams: { errors: { mode: 'off', sample: 1 } } } });
+  check(!/ceiling|dataset-switches/i.test(withCeiling), 'a ceiling without a relay URL is ignored: no ceiling, no dataset-switches.js');
 }
 const on = gameHtml({ ...base, datasetRelayUrl: 'https://relay.example' });
 check(/<div class=gxrow id=gxdatasetrow><\/div>/.test(on) && /<script src="dataset\.js"><\/script>/.test(on), 'sabotage: with a relay URL the same check DOES find the toggle row and script');
@@ -55,7 +57,16 @@ if (!existsSync(join(repo, BUILD_DIR, 'GeneralsMD', 'GeneralsXZH.js'))) {
   check(a.status === 0 && b.status === 0, 'both builds succeed', (a.stderr + b.stderr).slice(-400));
   const filesOff = readdirSync(join(tmp, 'off', 'GeneralsMD')), filesOn = readdirSync(join(tmp, 'on', 'GeneralsMD'));
   check(!filesOff.some((f) => /dataset/.test(f)), 'build without DATASET_RELAY_URL ships no dataset*.js', filesOff.join(' '));
-  check(filesOn.includes('dataset.js') && filesOn.includes('dataset-replay.js'), 'sabotage: the build WITH it ships both scripts');
+  check(filesOn.includes('dataset.js') && filesOn.includes('dataset-replay.js') && filesOn.includes('dataset-switches.js'), 'sabotage: the build WITH it ships all three scripts');
+  check(!filesOff.includes('dataset-switches.js') && !/ceiling/.test(readFileSync(join(tmp, 'off', 'GeneralsMD', 'index.html'), 'utf8')), 'build without DATASET_RELAY_URL has no dataset-switches.js and no ceiling');
+  const onHtml = readFileSync(join(tmp, 'on', 'GeneralsMD', 'index.html'), 'utf8');
+  check(/"ceiling":\{"streams"/.test(onHtml), 'sabotage: the build WITH it carries the ceiling');
+  const badStreams = run('badstreams', { DATASET_RELAY_URL: 'https://relay.example', DATASET_STREAMS: 'errors=maybe' });
+  const badName = run('badname', { DATASET_RELAY_URL: 'https://relay.example', DATASET_STREAMS: 'bogus=on' });
+  check(badStreams.status === 1 && badName.status === 1, 'an unknown DATASET_STREAMS value or name fails the build');
+  const tuned = run('tuned', { DATASET_RELAY_URL: 'https://relay.example', DATASET_STREAMS: 'replays=optin,result=on:0.5' });
+  const tunedHtml = tuned.status === 0 ? readFileSync(join(tmp, 'tuned', 'GeneralsMD', 'index.html'), 'utf8') : '';
+  check(/"replays":\{"mode":"optin","sample":1\}/.test(tunedHtml) && /"result":\{"mode":"on","sample":0\.5\}/.test(tunedHtml), 'DATASET_STREAMS sets mode and sample in the baked ceiling', tuned.stderr.slice(-300));
   const textOff = filesOff.filter((f) => /\.(js|html|webmanifest)$/.test(f) && f !== 'GeneralsXZH.js').map((f) => readFileSync(join(tmp, 'off', 'GeneralsMD', f), 'utf8')).join('\n');
   // The one allowed mention: problem-report.js's guarded hand-over of a dead-input snapshot, inert
   // when the page has no dataset object (docs/TELEMETRY.md "Dead-input snapshot"). Exactly that
