@@ -276,6 +276,14 @@ ANGLE's documented per-platform defaults. **Neither has been run.**
 
 - [ ] **One capture on Windows** — read `window.__gxGL` and `frame.client`. If ANGLE reports `d3d`
       and the frame is healthy, the prediction holds and can stop being hedged.
+      **2026-12-13: the capture is now one command, but the numbers are still not in.** Run
+      `await gxPlatformCapture()` in DevTools inside a live skirmish (recipe and
+      pre-registered healthy bars in [`MANUAL-TESTS.md`](MANUAL-TESTS.md) T9; gated by
+      `platform-capture-test.mjs`). It prints the build stamp, browser, GPU renderer, ANGLE
+      backend, steady `frame.client`, fps from `client.frames` (never `1000/frame.client`)
+      and `tel.dropped`, and refuses a verdict on an invalid capture. Paste the block on
+      issue #31; only then does this bullet close, with "measured" or "not as predicted"
+      written here either way.
 - [ ] **One capture on Android** — `adb reverse` recipe is in [MANUAL-TESTS.md](MANUAL-TESTS.md).
       Expect the buffer uploads to dominate harder: tile-based GPUs interact badly with mid-frame
       respecification, and bandwidth is shared with the CPU.

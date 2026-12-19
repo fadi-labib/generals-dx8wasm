@@ -276,6 +276,45 @@ Load any build, click the canvas, then — with at least two tabs open so a swit
       real hardware, since headless Chromium cannot genuinely grow the viewport on fullscreen — and
       real hardware found two defects in one day (2026-08-28) that synthetic screenshots had missed.
 
+## T9 — Windows (and Android) platform capture ★ settles OPEN-ITEMS section 0d
+
+**Decides:** a prediction that has been repeated as fact-shaped prose without ever being run:
+that on Windows Chrome/Edge's ANGLE defaults to Direct3D 11 and the frame cost is healthy
+there (`RESULTS-2026-08-07-frame-cost-and-platforms.md`). One capture with `backend: d3d`, a
+healthy frame and a valid telemetry stream turns "reasoned" into "measured"; anything else
+turns it into "not as predicted", which is just as valuable and must be posted as-is.
+
+Needs: a Windows machine, Chrome or Edge, and a Zero Hour install of your own (the deployed
+site with the BYO flow, or a local serve: `node scripts/serve-game.mjs` after
+`scripts/build-engine.sh z_generals` and `scripts/pack-assets.sh`).
+
+1. Get into a **live skirmish** and play for at least 30 seconds (boot and loading spans are
+   excluded by the sampler, but a menu capture is not a skirmish capture).
+2. Open DevTools Console and run:
+   ```js
+   await gxPlatformCapture()
+   ```
+   It samples a 5-second forward window (`{seconds: 10}` for longer) and prints a plain-text
+   block: build stamp (About panel), browser and version, GPU renderer string, the ANGLE
+   backend from `window.__gxGL`, steady `frame.client` mean/median/p95, fps from the
+   `client.frames` gauge, `frame.logic`, the buffer-upload gauges, `tel.dropped`, and a
+   one-line assessment against the pre-registered bars (valid capture, fps >= 50,
+   `frame.client` mean <= 8 ms).
+3. Paste that block, unedited, as a comment on issue #31 (or reply wherever section 0d is
+   being worked). Add one human line: did it feel healthy, and on what GPU/display.
+
+**Only a valid capture counts.** If the block says `INVALID` (`tel.dropped > 0`, or no
+`frame.client` spans), rerun inside the skirmish — a dropped-records stream is missing an
+unknown amount and its means mean nothing (`TELEMETRY.md`).
+
+**Android variant:** same command after the `adb reverse` recipe at the top of this file;
+the report's platform/backend/fps lines are the section 0d Android numbers. Expect the
+buffer-upload gauges to matter more there, which is why they are in the block.
+
+Do not hand-roll the numbers from `gxTelemetryBuffer` instead: the earlier published snippet
+derived fps as `1000/frame.client`, which overstates this port's rate roughly 3x (IM-15).
+`platform-capture-test.mjs` pins the helper against fixtures with known answers.
+
 ---
 
 ## Machine tests you can just run
