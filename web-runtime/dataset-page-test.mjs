@@ -474,6 +474,56 @@ console.log('part 9b: send-time result gating, slow relay, in-flight abort');
   check(sc2 && !('result' in sc2), 'unticking "Match results" while the replay waits for a retry: the stored sidecar has no result', JSON.stringify(sc2 && sc2.result));
   await ctx.close();
 }
+
+console.log('part 9c: the engine\'s window.gxMatchResult hook (RecorderClass::stopRecording)');
+{
+  const ctx = await newCtx();
+  const p = await open(ctx);
+  await baseline(p);
+  const tab = (await state(p)).tab;
+  const cnt = { unitsBuilt: 21, unitsLost: 4, unitsDestroyed: 9, buildingsBuilt: 6, buildingsLost: 0, buildingsDestroyed: 3, moneyEarned: 15000, moneySpent: 14200 };
+  const RESULT = { slots: [{ slot: 0, outcome: 'won', ...cnt }, { slot: 1, outcome: 'lost', ...cnt, moneyEarned: 0 }] };
+  const sideFor = async (start) => { const k = relay.r2.keys().find((x) => x.startsWith('v1/replays/') && x.endsWith(`/${tab}/${matchIdOf(tab, start)}.json`)); return k ? r2Json(relay, k) : null; };
+  // What the engine does at match end: gxMatchResult(json), then (file closed) gxFlushUserData().
+  const engineEnd = async (json, buf) => { await p.evaluate(([j, b64]) => { window.gxMatchResult(j); window.__putReplay(b64); window.gxFlushUserData(); }, [json, buf.toString('base64')]); };
+  const stored = async (start, t) => { await waitFor(() => posts(relay, t, '/v1/replay').some((e) => e.status === 201), 8000, 'replay stored'); return sideFor(start); };
+  check(await p.evaluate(() => typeof window.gxMatchResult) === 'function', 'a relay build defines window.gxMatchResult');
+
+  const s1 = nextStart(), t1 = Date.now();
+  await engineEnd(JSON.stringify(RESULT), synthReplay({ startTime: s1 }));
+  const sc1 = await stored(s1, t1);
+  check(sc1 && JSON.stringify(sc1.result) === JSON.stringify(RESULT), 'gxMatchResult then gxFlushUserData: the stored sidecar carries that result', JSON.stringify(sc1 && sc1.result));
+
+  const s2 = nextStart(), t2 = Date.now();
+  await engineEnd('{"slots":[{"slot":0,', synthReplay({ startTime: s2 }));
+  const sc2 = await stored(s2, t2);
+  check(sc2 && !('result' in sc2), 'malformed JSON from the engine: the replay is still sent, without a result', JSON.stringify(sc2));
+
+  const s3 = nextStart(), t3 = Date.now();
+  const openSlot = { slots: [...RESULT.slots, { slot: 2, outcome: 'none', ...cnt }] };   // slot 2 is open in the synth replay
+  await engineEnd(JSON.stringify(openSlot), synthReplay({ startTime: s3 }));
+  const sc3 = await stored(s3, t3);
+  check(sc3 && !('result' in sc3), 'a result naming an open slot: the replay is still sent, without a result', JSON.stringify(sc3));
+
+  // A result with no replay after it: nothing is sent, and it does not ride with a later replay.
+  const t4 = Date.now();
+  await p.evaluate((j) => { window.gxMatchResult(j); window.gxFlushUserData(); }, JSON.stringify(RESULT));
+  await sleep(1500);
+  check(posts(relay, t4).length === 0, 'a result with no following replay sends nothing', JSON.stringify(posts(relay, t4)));
+  const s5 = nextStart(), t5 = Date.now();
+  await finishMatch(p, synthReplay({ startTime: s5 }));
+  const sc5 = await stored(s5, t5);
+  check(sc5 && !('result' in sc5), '...and it is dropped: the next match (no result of its own) is sent without it', JSON.stringify(sc5 && sc5.result));
+
+  // "Match results" unticked: the engine still reports, the sidecar has no result.
+  await openAbout(p);
+  await p.click('#gxdata-result');
+  const s6 = nextStart(), t6 = Date.now();
+  await engineEnd(JSON.stringify(RESULT), synthReplay({ startTime: s6 }));
+  const sc6 = await stored(s6, t6);
+  check(sc6 && !('result' in sc6), 'with "Match results" unticked: the replay is sent, its sidecar has no result', JSON.stringify(sc6 && sc6.result));
+  await ctx.close();
+}
 {
   // I2b: a replay in flight on a slow link, then 20 distinct errors: the replay is still stored.
   const ctx = await newCtx();

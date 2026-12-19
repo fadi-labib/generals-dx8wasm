@@ -445,15 +445,21 @@
       } });
     });
   }
-  // The engine reports the result just before it closes the replay; it rides with that replay only.
+  // The engine reports the result just before it closes the replay (RecorderClass::stopRecording,
+  // recording only, never in playback), then calls gxFlushUserData(). The result rides with the
+  // replay that flush finds, or with none: every engine flush clears it, so a result whose replay
+  // was not picked up (too short, replays off, user data still loading) is dropped, never carried
+  // over to a later match. Validation is cleanResult's, at prepare time, against that replay's slots.
   function matchResult(json) {
     try { pendingResult = typeof json === 'string' ? JSON.parse(json) : json; } catch (e) { pendingResult = null; }
   }
+  window.gxMatchResult = function (jsonText) { try { matchResult(jsonText); } catch (e) {} };
   // Wrap the engine's flush hook (user-data.js defines it; this script loads after it).
   var origFlush = window.gxFlushUserData;
   window.gxFlushUserData = function () {
     var r = typeof origFlush === 'function' ? origFlush.apply(this, arguments) : undefined;
     try { check('engine'); } catch (e) {}
+    pendingResult = null;
     return r;
   };
   setInterval(function () { try { check('poll'); } catch (e) {} }, POLL_MS);

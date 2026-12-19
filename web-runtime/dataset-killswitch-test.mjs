@@ -121,7 +121,7 @@ async function scenario(pageHtml) {
     if (typeof window.gxFlushUserData === 'function') window.gxFlushUserData();
     let snap = 'absent';
     if (window.gxDataset) snap = window.gxDataset.snapshot({ verdict: 'x' });
-    return { hasApi: typeof window.gxDataset !== 'undefined', toggle: !!document.getElementById('gxdatasetrow') || !!document.getElementById('gxdatanotice'), snap,
+    return { hasApi: typeof window.gxDataset !== 'undefined' && typeof window.gxMatchResult === 'function', noApi: typeof window.gxDataset === 'undefined' && typeof window.gxMatchResult === 'undefined', toggle: !!document.getElementById('gxdatasetrow') || !!document.getElementById('gxdatanotice'), snap,
       scripts: [...document.scripts].map((s) => s.src).filter((s) => /dataset/.test(s)).length };
   }, [synthReplay({ startTime: 1765600000 }).toString('base64'), synthReplay({ startTime: 1765600100, options: MP_OPTIONS }).toString('base64')]);
   await sleep(2500);
@@ -131,7 +131,7 @@ async function scenario(pageHtml) {
   return { ...r, foreign, relayed };
 }
 const r0 = await scenario(gameHtml({ ...base, coiServiceWorker: false }));
-check(!r0.hasApi && !r0.toggle && r0.scripts === 0, 'no window.gxDataset, no toggle, no dataset script in the page', JSON.stringify(r0));
+check(r0.noApi && !r0.toggle && r0.scripts === 0, 'no window.gxDataset, no window.gxMatchResult, no toggle, no dataset script in the page', JSON.stringify(r0));
 check(r0.foreign.length === 0, 'a finished match sends nothing: 0 requests to any other origin (interception)', JSON.stringify(r0.foreign));
 check(r0.relayed.length === 0, '...and the listening relay saw 0 requests', JSON.stringify(r0.relayed));
 const r1 = await scenario(gameHtml({ ...base, coiServiceWorker: false, datasetRelayUrl: relay2.url }));
