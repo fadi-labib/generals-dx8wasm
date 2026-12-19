@@ -443,6 +443,98 @@ console.log('part 9: errors in a storm, pagehide flush with keepalive');
   await ctx.close();
 }
 
+console.log('part 9b: send-time result gating, slow relay, in-flight abort');
+{
+  const ctx = await newCtx();
+  const p = await open(ctx);
+  await baseline(p);
+  const cnt = { unitsBuilt: 12, unitsLost: 3, unitsDestroyed: 7, buildingsBuilt: 5, buildingsLost: 1, buildingsDestroyed: 2, moneyEarned: 9000, moneySpent: 8000 };
+  const RESULT = { slots: [{ slot: 0, outcome: 'won', ...cnt }, { slot: 1, outcome: 'lost', ...cnt }] };
+  const sideFor = async (tab, start) => { const k = relay.r2.keys().find((x) => x.startsWith('v1/replays/') && x.endsWith(`/${tab}/${matchIdOf(tab, start)}.json`)); return k ? r2Json(relay, k) : null; };
+  const tab = (await state(p)).tab;
+  // Control: with result active, the engine's result rides with the replay.
+  const s1 = nextStart(), t1 = Date.now();
+  await p.evaluate((r) => window.gxDataset.matchResult(JSON.stringify(r)), RESULT);
+  await finishMatch(p, synthReplay({ startTime: s1 }));
+  await waitFor(() => posts(relay, t1, '/v1/replay').some((e) => e.status === 201), 8000, 'replay with result');
+  const sc1 = await sideFor(tab, s1);
+  check(sc1 && JSON.stringify(sc1.result) === JSON.stringify(RESULT), 'sabotage: with result active, the stored sidecar carries the result', JSON.stringify(sc1 && sc1.result));
+  // I1: the replay waits for a retry; the player unticks "Match results" meanwhile.
+  let once = true;
+  relay.setHook((e) => (e.path === '/v1/replay' && once ? (once = false, 503) : null));
+  const s2 = nextStart(), t2 = Date.now();
+  await p.evaluate((r) => window.gxDataset.matchResult(JSON.stringify(r)), RESULT);
+  await finishMatch(p, synthReplay({ startTime: s2 }));
+  await waitFor(() => posts(relay, t2).some((e) => e.status === 503), 5000, 'first replay attempt');
+  await openAbout(p);
+  await p.click('#gxdata-result');
+  await waitFor(() => posts(relay, t2, '/v1/replay').some((e) => e.status === 201), 12000, 'retried replay');
+  relay.setHook(null);
+  const sc2 = await sideFor(tab, s2);
+  check(sc2 && !('result' in sc2), 'unticking "Match results" while the replay waits for a retry: the stored sidecar has no result', JSON.stringify(sc2 && sc2.result));
+  await ctx.close();
+}
+{
+  // I2b: a replay in flight on a slow link, then 20 distinct errors: the replay is still stored.
+  const ctx = await newCtx();
+  const p = await open(ctx);
+  await baseline(p);
+  const tab = (await state(p)).tab;
+  relay.setHook((e) => (e.path === '/v1/replay' ? { delay: 4000 } : e.path === '/v1/error' ? { delay: 4000, status: 201 } : null));
+  const s1 = nextStart(), t1 = Date.now();
+  await finishMatch(p, synthReplay({ startTime: s1 }));
+  await waitFor(() => relay.log.some((e) => e.at >= t1 && e.path === '/v1/replay'), 5000, 'replay arriving');
+  await p.evaluate(() => { for (let i = 0; i < 20; i++) setTimeout(() => { throw new Error('slow link ' + i); }, i * 5); });
+  await waitFor(() => posts(relay, t1, '/v1/replay').some((e) => e.status === 201), 15000, 'slow replay stored');
+  relay.setHook(null);
+  const st = posts(relay, t1, '/v1/replay').map((e) => e.status);
+  check(JSON.stringify(st) === '[201]' && relay.r2.keys().some((k) => k.endsWith(`/${tab}/${matchIdOf(tab, s1)}.rep.gz`)),
+    'a replay in flight on a slow relay survives 20 errors queued behind it (stored, not aborted, not re-sent)', JSON.stringify(st));
+  await ctx.close();
+}
+{
+  // Turn off while an upload is in flight: it is aborted and nothing is stored.
+  const ctx = await newCtx();
+  const p = await open(ctx);
+  await baseline(p);
+  const tab = (await state(p)).tab;
+  relay.setHook((e) => (e.path === '/v1/replay' ? { delay: 3000 } : null));
+  const s1 = nextStart(), t1 = Date.now();
+  await finishMatch(p, synthReplay({ startTime: s1 }));
+  await waitFor(() => relay.log.some((e) => e.at >= t1 && e.path === '/v1/replay'), 5000, 'replay arriving');
+  await p.click('#gxdataoff');
+  await sleep(4500);
+  relay.setHook(null);
+  const l = relay.log.filter((e) => e.at >= t1 && e.path === '/v1/replay');
+  check(l.length === 1 && l[0].status === 499 && !relay.r2.keys().some((k) => k.includes(`/${tab}/`) && k.startsWith('v1/replays/')),
+    'Turn off aborts the replay upload in flight: the relay never handles it, nothing stored', JSON.stringify(l));
+  await ctx.close();
+}
+
+{
+  // Scrub fails closed; a multi-MB message costs a bounded scrub and arrives clipped.
+  const ctx = await newCtx();
+  const p = await open(ctx);
+  const t1 = Date.now();
+  const r = await p.evaluate(() => {
+    const big = 'x'.repeat(5e6) + ' ABCD-EFGH';
+    const t = performance.now();
+    window.gxDataset.error({ kind: 'engine error line', msg: big, loc: '', stack: '' });
+    return performance.now() - t;
+  });
+  await waitFor(() => posts(relay, t1, '/v1/error').some((e) => e.status === 201), 6000, 'big error');
+  check(r < 200 && posts(relay, t1, '/v1/error').length === 1, `a 5 MB error message is handled in ${Math.round(r)} ms and sent once, clipped (the relay accepted it)`);
+  await sleep(300);
+  const t2 = Date.now();
+  const res = await p.evaluate(() => {
+    window.gxProblem.scrub = () => { throw new Error('scrub broken'); };
+    return [window.gxDataset.error({ kind: 'uncaught error', msg: 'room ABCD-EFGH', loc: '', stack: '' }), window.gxDataset.snapshot({ who: 'ABCD-EFGH' })];
+  });
+  await sleep(2000);
+  check(JSON.stringify(res) === '[false,false]' && posts(relay, t2).length === 0, 'scrub throwing: the error and the snapshot are dropped, nothing sent raw', JSON.stringify([res, posts(relay, t2)]));
+  await ctx.close();
+}
+
 console.log('part 10: oracle self-checks (sabotage)');
 {
   // The interception oracle must see a request if one is made.

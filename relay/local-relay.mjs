@@ -33,9 +33,19 @@ export async function startLocalRelay({ port = 0, origins = [], dir = null, host
       status: 0, at: Date.now() };
     log.push(entry);
     let resp;
-    const forced = hookFn ? hookFn(entry) : null;   // tests: e.g. answer 503 once to exercise the retry queue
-    // A hook answers a bare status, or { status, error } to choose the body's error text.
-    if (forced) resp = new Response(JSON.stringify({ error: (forced && forced.error) || 'forced by test' }),
+    // Tests: a hook answers a bare status (e.g. 503 once, to exercise the retry queue), or
+    // { status, error } to choose the body's error text, or { delay } (with or without a status) to
+    // play a slow relay. A client that hangs up during the delay is never handed to the Worker and is
+    // logged with status 499, like a request that did not finish arriving.
+    let forced = hookFn ? hookFn(entry) : null;
+    if (forced && forced.delay) {
+      let gone = false;
+      res.on('close', () => { if (!res.writableFinished) gone = true; });
+      await new Promise((r) => setTimeout(r, forced.delay));
+      if (gone) { entry.status = 499; return; }
+      forced = forced.status ? forced : null;
+    }
+    if (forced) resp = new Response(JSON.stringify({ error: forced.error || 'forced by test' }),
       { status: forced.status || forced, headers: { 'Access-Control-Allow-Origin': entry.origin || '*' } });
     else {
       const request = new Request(`http://${host}${req.url}`, {

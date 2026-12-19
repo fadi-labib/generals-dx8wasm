@@ -83,7 +83,11 @@
   var FOLD_MS = 1000;                   // a repeat of the same error within this is counted, not sent
   var CONFIG_TIMEOUT_MS = 5000;
   var KEEPALIVE_BUDGET = 60000;         // browsers cap in-flight keepalive bodies at 64 KiB in total
-  var QUEUE_ITEMS = 4, QUEUE_BYTES = 4 * 1024 * 1024;
+  // Each stream has its own slots, and only an item of the same stream is ever evicted for a new
+  // one: an error storm cannot push out (or abort) a replay. QUEUE_BYTES caps the replays' share;
+  // the small streams add at most 4 x 8 KB + 3 x 64 KB on top.
+  var QUEUE_ITEMS = { replays: 2, watchdog: 3, errors: 4 }, QUEUE_BYTES = 4 * 1024 * 1024;
+  var ERR_PRECLIP = 4096;               // raw error text is cut to this before any scrub work
   var RETRY_MS = [5000, 30000, 120000, 600000];
   var POLL_MS = 5000;
 
@@ -268,9 +272,12 @@
     it.attempts = 0;
     queue.push(it);
     var bytes = queue.reduce(function (a, x) { return a + x.size; }, 0);
-    while (queue.length > QUEUE_ITEMS || (bytes > QUEUE_BYTES && queue.length > 1)) {
-      var old = queue.shift(); dropItem(old); bytes -= old.size; stats.dropped++;
+    var mine = function () { return queue.filter(function (x) { return x.stream === it.stream; }); };
+    var own = mine();
+    while (own.length > (QUEUE_ITEMS[it.stream] || 1) || (bytes > QUEUE_BYTES && own.length > 1)) {
+      var old = own[0]; dropItem(old); remove(old); bytes -= old.size; stats.dropped++;
       log('queue full: dropped the oldest ' + old.kind);
+      own = mine();
     }
     send(it, !!keepalive);
   }
@@ -279,13 +286,16 @@
     if (it.inflight || queue.indexOf(it) < 0) return;
     if (!active(it.stream)) { remove(it); stats.dropped++; return; }
     it.inflight = true; it.attempts++;
-    it.abort = (typeof AbortController === 'function' && !keepalive) ? new AbortController() : null;
+    // Keepalive sends get one too, so Turn off or an untick also stops an upload made at pagehide.
+    it.abort = typeof AbortController === 'function' ? new AbortController() : null;
     var init = { method: 'POST', body: it.body(), mode: 'cors', credentials: 'omit', cache: 'no-store',
       referrerPolicy: 'no-referrer', keepalive: !!keepalive };
     if (it.abort) init.signal = it.abort.signal;
     fetch(RELAY + it.path, init).then(function (r) {
-      it.inflight = false;
+      // `inflight` stays true until the answer is decided (a 429 needs its body read first), so a
+      // pagehide flush in between cannot send the same item twice.
       // 409: the relay already holds this object (a retry whose first answer was lost): done.
+      if (r.status !== 429) it.inflight = false;
       if (r.ok || r.status === 409) { remove(it); stats.sent++; log('sent ' + it.kind + ' (' + r.status + ')'); return; }
       // 403 "stream off": the relay no longer takes this stream. Stop asking for this tab.
       if (r.status === 403) { remove(it); stats.failed++; stopStream(it.stream, 'relay: stream off'); return; }
@@ -293,6 +303,7 @@
         // "daily budget" is the whole site's cap for the day: stop. "slow down" / "daily limit" are
         // per-tab rates: wait and retry.
         return r.json().then(function (j) { return j && j.error; }, function () { return ''; }).then(function (why) {
+          it.inflight = false;
           if (why === 'daily budget') { remove(it); stats.failed++; stopStream(it.stream, 'relay: daily budget'); return; }
           retry(it, 'HTTP 429');
         });
@@ -311,10 +322,10 @@
   }
   var flushedOnHide = false;
   function flushOnHide() {
-    flushPendingError(true);   // the held error goes out now, with keepalive, or never
+    var budget = KEEPALIVE_BUDGET;
+    budget -= flushPendingError(true);   // the held error goes out now, with keepalive, or never
     if (flushedOnHide || !queue.length) return;
     flushedOnHide = true;
-    var budget = KEEPALIVE_BUDGET;
     queue.slice().forEach(function (it) {
       if (it.inflight || it.size > budget || !active(it.stream)) return;
       budget -= it.size; clearTimeout(it.timer);
@@ -412,13 +423,17 @@
         frames: info.frames, desync: info.desync, quitEarly: info.quitEarly, gameMode: info.gameMode, difficulty: info.difficulty,
         commands: info.commands, replayBytes: a.bytes.length, replaySha256: r[2], browser: browser(),
       };
-      var res = active('result') ? cleanResult(result, info.slots) : null;
-      if (res) sc.result = res;
-      var sidecar = JSON.stringify(sc);
+      var res = cleanResult(result, info.slots);
       var blob = new Blob([gz], { type: 'application/gzip' });
+      var size = gz.length + JSON.stringify(sc).length + (res ? JSON.stringify(res).length + 10 : 0) + 400;
       stats.replaysQueued++;
-      enqueue({ stream: 'replays', kind: 'replay', path: '/v1/replay', size: gz.length + sidecar.length + 400, body: function () {
-        var fd = new FormData(); fd.append('sidecar', sidecar); fd.append('replay', blob, 'replay.rep.gz'); return fd;
+      enqueue({ stream: 'replays', kind: 'replay', path: '/v1/replay', size: size, body: function () {
+        // Built at SEND time: unticking "Match results" while this replay waits for a retry must
+        // keep the result out of that retry.
+        var out = {};
+        Object.keys(sc).forEach(function (k) { out[k] = sc[k]; });
+        if (res && active('result')) out.result = res;
+        var fd = new FormData(); fd.append('sidecar', JSON.stringify(out)); fd.append('replay', blob, 'replay.rep.gz'); return fd;
       } });
     });
   }
@@ -436,14 +451,19 @@
   setInterval(function () { try { check('poll'); } catch (e) {} }, POLL_MS);
 
   // ---- snapshots (the input watchdog in problem-report.js calls this) -----------------------------
+  // Fails CLOSED: without a working gxProblem.scrub, text is not sent at all (the caller drops the
+  // snapshot or error), never sent raw.
+  function Unscrubbed() {}
   function scrub(s) {
-    try { if (window.gxProblem && window.gxProblem.scrub) return window.gxProblem.scrub(s); } catch (e) {}
-    return s;
+    var out;
+    try { out = window.gxProblem.scrub(s); } catch (e) { throw new Unscrubbed(); }
+    if (typeof out !== 'string') throw new Unscrubbed();
+    return out;
   }
   function clean(v, depth) {
     if (v === null || typeof v === 'boolean') return v;
     if (typeof v === 'number') return isFinite(v) ? v : null;
-    if (typeof v === 'string') { var s = scrub(v); return s.length > 2000 ? s.slice(0, 2000) : s; }
+    if (typeof v === 'string') { var s = scrub(preClip(v)); return s.length > 2000 ? s.slice(0, 2000) : s; }
     if (depth >= 8 || typeof v !== 'object') return undefined;
     if (Array.isArray(v)) return v.slice(0, 200).map(function (x) { var c = clean(x, depth + 1); return c === undefined ? null : c; });
     var o = {}, n = 0;
@@ -463,7 +483,7 @@
       snapsThisPage++; stats.snapshots++;
       enqueue({ stream: 'watchdog', kind: 'snapshot', path: '/v1/snapshot', size: size, body: function () { return new Blob([text], { type: 'text/plain;charset=UTF-8' }); } });
       return true;
-    } catch (e) { return false; }
+    } catch (e) { stats.snapshotsDropped++; return false; }   // includes Unscrubbed: never sent raw
   }
 
   // ---- errors (problem-report.js hands every recorded error and context loss here) ----------------
@@ -479,36 +499,43 @@
     }
     return null;
   }
+  function preClip(s) { s = String(s == null ? '' : s); return s.length > ERR_PRECLIP ? s.slice(0, ERR_PRECLIP) : s; }
   function clipText(s, n) {
-    s = scrub(String(s == null ? '' : s));
+    s = scrub(preClip(s));
     return s.length > n ? s.slice(0, n - 1) + '\u2026' : s;
   }
   var pendingErr = null;               // the newest error, held FOLD_MS so repeats fold into its n
+  // Returns the bytes handed to the queue (0 if none), for the pagehide keepalive budget.
   function flushPendingError(keepalive) {
-    if (!pendingErr) return;
+    if (!pendingErr) return 0;
     var p = pendingErr; pendingErr = null; clearTimeout(p.timer);
-    if (!active('errors')) { stats.errorsDropped++; return; }
-    var text = JSON.stringify(p.env);
-    enqueue({ stream: 'errors', kind: 'error', path: '/v1/error', size: utf8(text).length, body: function () { return new Blob([text], { type: 'text/plain;charset=UTF-8' }); } }, keepalive === true);
+    if (!active('errors')) { stats.errorsDropped++; return 0; }
+    var text = JSON.stringify(p.env), size = utf8(text).length;
+    enqueue({ stream: 'errors', kind: 'error', path: '/v1/error', size: size, body: function () { return new Blob([text], { type: 'text/plain;charset=UTF-8' }); } }, keepalive === true);
+    return size;
   }
+  // Called for every error the page records, possibly every frame: the cheap checks (stream, cap,
+  // repeat of the held error on the pre-clipped raw text) come first, and only a NEW error that
+  // will be sent pays for scrubbing.
   function error(rec) {
     try {
       if (!active('errors') || !rec || ERROR_KINDS.indexOf(rec.kind) < 0) return false;
-      var msg = clipText(rec.msg, ERR_CLIP.msg), now = Date.now();
-      if (pendingErr && pendingErr.env.kind === rec.kind && pendingErr.env.msg === msg && now - pendingErr.last < FOLD_MS) {
+      if (errorsThisPage >= resolved.errors.maxPerTab && !pendingErr) { stats.errorsDropped++; return false; }
+      var raw = preClip(rec.msg), now = Date.now();
+      if (pendingErr && pendingErr.kind === rec.kind && pendingErr.raw === raw && now - pendingErr.last < FOLD_MS) {
         if (pendingErr.env.n < 1000) pendingErr.env.n++;
         pendingErr.last = now;
         return true;
       }
       flushPendingError(false);
       if (errorsThisPage >= resolved.errors.maxPerTab) { stats.errorsDropped++; return false; }
-      errorsThisPage++; stats.errors++;
       var env = { formatVersion: FORMAT, session: TAB, build: build(), browser: browser(), t: now,
         matchId: matchId, frame: matchId ? lastFrame() : null, kind: rec.kind,
-        msg: msg, loc: clipText(rec.loc, ERR_CLIP.loc), stack: clipText(rec.stack, ERR_CLIP.stack), n: 1 };
-      pendingErr = { env: env, last: now, timer: setTimeout(function () { flushPendingError(false); }, FOLD_MS) };
+        msg: clipText(raw, ERR_CLIP.msg), loc: clipText(rec.loc, ERR_CLIP.loc), stack: clipText(rec.stack, ERR_CLIP.stack), n: 1 };
+      errorsThisPage++; stats.errors++;
+      pendingErr = { env: env, kind: rec.kind, raw: raw, last: now, timer: setTimeout(function () { flushPendingError(false); }, FOLD_MS) };
       return true;
-    } catch (e) { return false; }
+    } catch (e) { stats.errorsDropped++; return false; }   // includes Unscrubbed: never sent raw
   }
 
   window.gxDataset = {
