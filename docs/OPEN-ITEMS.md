@@ -722,6 +722,11 @@ alone, target Zero Hour with SDL3, and use bring-your-own retail data held in OP
 **Candidates for this project** (ordered by value; none needs upstream's code):
 1. **Asset integrity.** SHA-256 per file, incremental and resumable, atomic promotion. Ours compares
    byte sizes only (`web/byo-manifest.js` says so itself). The weakest part of our import flow.
+   Design posted for issue 34 in [`HASH-DESIGN.md`](HASH-DESIGN.md): hash while copying at import
+   (stored per-entry hash, boot check stays size-only, Manage deep check gains the hash compare),
+   with a shipped known-good digest table for the `.big` archives as a second tier. Implementation
+   waits on the open decisions listed there (chunked WebCrypto construction vs plain one-shot,
+   stored-hash-only first vs table in the same change).
 2. **Compatibility gating.** Rooms carry `{engine, protocol, determinism}` bound to the hash of the
    exact JS and wasm, and mismatched clients are refused before a slot.
 3. **Signaling and TURN we own.** Own the relay first, then TURN. Our defaults are free public

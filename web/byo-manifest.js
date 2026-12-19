@@ -12,7 +12,9 @@
 // the right length with the wrong contents. Nothing in the UI may claim more than that; the
 // Manage screen's deep check reads every byte of every file instead of just its length -- it
 // therefore also catches a read that errors or truncates mid-stream, but it still computes no
-// hash and cannot detect a file of the right length with the wrong contents either.
+// hash and cannot detect a file of the right length with the wrong contents either. Closing that
+// gap (hash while copying at import, boot check stays size-only) is designed in docs/HASH-DESIGN.md
+// (issue 34); until it is implemented, nothing here may claim more than length.
 (function () {
   'use strict';
   var NAME = '.gx-manifest.json';
