@@ -465,6 +465,19 @@ not investigated here.
 Repro for the next session: `LOAD_PCT=0 DUR_S=150 node web-runtime/input-load-repro.mjs`, about 4%
 per run; run it 3-4 in parallel (own `PORT`) to collect occurrences faster, and read `*.json` `battery` entries.
 
+**Anonymous field data (replaces the opt-in dataset; phase 1 built 2026-12-20, still dark on the live
+site).** Phase 1 is done: default-on, anonymous, one switch per stream. Streams `errors`, `watchdog`,
+`replays`, `result`; relay switches, daily budgets and `/v1/config`; replay sidecar v2 with the
+match outcome and score stats; a notice and About-panel checkboxes; `gx-data-choices` is the only
+thing in localStorage; a per-tab random ID instead of a stored session ID; `scripts/release-archive.sh`
+for the publishable split. docs/PRIVACY.md and docs/DATASET.md describe it. **The live site is still
+dark:** it collects nothing until the owner deploys the relay (Cloudflare Workers Paid, R2 bucket
+`gx-gameplay-dataset`, `npx wrangler deploy` from `relay/`, `node relay/check-deployed.mjs` green) and
+rebuilds and deploys the site with `DATASET_RELAY_URL`. **Phase 2 is open:** streams `perf`, `setup`
+and `visits` (not collected, not described as collected in PRIVACY.md).
+
+History of the first, opt-in version follows.
+
 **Opt-in gameplay dataset (scheduled 2026-12-13; R1 built, nothing collected from players yet).**
 Scope, replay-first: at match end, a consenting player's replay (player names replaced by P1..P8,
 plus the build stamp) is compressed and sent through a small relay to object storage, then archived

@@ -4,18 +4,19 @@
 What the public site (https://generals.fadilabib.com) does with your data. This describes the code
 in this repository as of the date below; it is not legal advice.
 
-*Last checked against the code: 2026-12-13.*
+*Last checked against the code: 2026-12-20.*
 
 ## Short version
 
-- The site has **no accounts, no analytics, no advertising and no telemetry that leaves your
-  browser**, unless you turn on the **opt-in gameplay dataset** (below), which is off by default
-  and exists only in builds that enable it. A problem report goes to GitHub only if you open and
-  submit it yourself.
+- The site has **no accounts, no advertising and no tracking of who you are**. It does collect
+  **anonymous gameplay data** (replays, match results, error reports and input-watchdog snapshots),
+  **on by default**, in builds that enable it. Each of the four kinds is a separate switch you can
+  turn off at any time, in the notice the page shows or in the About panel. Nothing in it
+  identifies you. A problem report goes to GitHub only if you open and submit it yourself.
 - Your game files are copied from your install folder into browser storage on your own computer.
   They are **never uploaded**.
-- Single-player sends nothing to anyone but the host that serves the page (and the dataset relay,
-  if you turned the gameplay dataset on).
+- Single-player sends nothing to anyone but the host that serves the page and, for the streams you
+  left on, the data relay (below).
 - **Multiplayer reveals your IP address** to the other players, to third-party signaling brokers
   and to STUN/TURN servers (below).
 
@@ -25,13 +26,15 @@ The site is hosted by Vercel. Like any web host, it sees standard request data (
 user agent, requested URL, time) in its logs. The page itself loads no third-party scripts, fonts or
 trackers: the About panel links open other sites only if you click them.
 
-## Telemetry stays in your tab
+## Performance diagnostics stay in your tab
 
 The engine and page produce performance and input diagnostics (frame timings, click counters,
 watchdog messages). `web/telemetry.js` keeps them in an in-memory buffer (`window.gxTelemetryBuffer`,
-bounded) and prints them to the browser console with the prefixes `[gxotel]` and `[gxinput]`. Nothing
-sends them anywhere. They are gone when you close the tab, and they are why a bug report asks you to
-copy console lines by hand (or use **Report a problem**, below).
+bounded) and prints them to the browser console with the prefixes `[gxotel]` and `[gxinput]`. This
+buffer is not sent anywhere. It is gone when you close the tab, and it is why a bug report asks you
+to copy console lines by hand (or use **Report a problem**, below). The only things that leave the
+page from this area are the four anonymous streams in the next sections, and only the small pieces
+described there.
 
 ## Problem reports
 
@@ -67,51 +70,74 @@ decide whether to report them.
   free text before showing the report (by value and by pattern). Check the text before you submit
   anyway: it is shown to you for exactly that reason.
 
-## Opt-in gameplay dataset
+## Anonymous gameplay data
 
-Match replays can help research on how the game is played and train and evaluate game-playing AI.
-You can choose to share yours. This is **off by default** and nothing is sent unless you turn it on.
+Match replays and results help research on how the game is played and train and evaluate
+game-playing AI. Error reports and watchdog snapshots help find bugs. This data is collected
+**anonymously and is on by default**; you can switch each kind off.
 
 - **Only in builds that enable it.** The feature is compiled into the site only when the build sets
   `DATASET_RELAY_URL` (see [`relay/README.md`](../relay/README.md)). A build without it has no
-  toggle, no upload code and makes no extra requests (checked by
-  `web-runtime/dataset-killswitch-test.mjs`). If the About panel shows no "Share anonymous gameplay
-  data" switch, the build you are using does not collect anything.
-- **How you turn it on or off.** The About (i) panel has the switch "Share anonymous gameplay data
-  (match replays) to help research and train game-playing AI", with a short note on what it does.
-  The choice is stored in this browser only (localStorage `gx-dataset-consent`) and you can switch
-  it off at any time. Switching off stops sending at once and drops anything still waiting to be
-  sent. Switching on again starts a new session ID.
-- **Session ID.** Turning it on creates a random 128-bit session ID in your browser. Uploads carry
-  only this ID; it is not linked to a name, account, multiplayer identity or IP address. The panel
-  shows it, and the last few earlier IDs, so you can ask for deletion.
-- **What is sent, at the end of a match** (skirmish or multiplayer, at least 10 seconds of game
-  time, only matches that finished while the switch was on):
-  - the match replay, the game's own record of every order given, so the match can be re-simulated;
-    every player name in it is replaced by `P1`…`P8`, network addresses by placeholders, beacon
-    text by underscores, and the recorded start time is rewritten as UTC;
-  - a small description: map name (a map from your own map folder is sent as "custom", not by
-    its folder name), slot factions, colours, start positions and teams, AI levels,
-    number of frames, game mode, build stamp (game, engine and graphics-layer version), and
-    browser name and major version.
-- **Snapshots.** If the input watchdog finds that clicks are being lost, the page may also send a
-  short technical snapshot of engine and input state (at most 3 per page load, at most 64 KB, with
-  the same scrubbing as problem reports), only while the switch is on.
+  notice, no upload code and makes no extra requests (checked by
+  `web-runtime/dataset-killswitch-test.mjs`). If the page shows no data notice and the About panel
+  has no "Anonymous gameplay data" section, the build you are using collects nothing.
+- **The notice.** While any stream is on and you have not dismissed it, the page shows a small bar:
+  "This site collects anonymous gameplay data (replays, match results, errors) to improve the game
+  and train its AI. Nothing identifies you." with **Turn off** (every stream off at once, anything
+  waiting to be sent is dropped) and **Details** (the About panel section below).
+- **The four streams.** The About (i) panel, under "Anonymous gameplay data", has one checkbox per
+  stream and **Turn all off**:
+  - **Error reports (what broke, browser, build)**: when the page hits an error (an uncaught script
+    error, an unhandled rejection, an engine abort or error line, a lost graphics context), a short
+    report: error kind and message, a short stack, the build stamp, browser name and major version,
+    and, if it happened during a match, the match ID and logic frame. Text is scrubbed the same way
+    as problem reports. At most 20 per page load.
+  - **Input watchdog snapshots**: if the input watchdog finds that clicks are being lost, a short
+    technical snapshot of engine and input state (at most 3 per page load, at most 64 KB, scrubbed
+    the same way).
+  - **Match replays (player names removed)**: at the end of a match (skirmish or multiplayer, at least
+    10 seconds of game time), the match replay, the game's own record of every order given, so the
+    match can be re-simulated; every player name in it is replaced by `P1`...`P8`, network addresses
+    by placeholders, beacon text by underscores, and the recorded start time is rewritten as UTC. With
+    it goes a small description: map name (a map from your own map folder is sent as "custom"), slot
+    factions, colours, start positions and teams, AI levels, number of frames, game mode, build
+    stamp, and browser name and major version.
+  - **Match results and score stats**: with the replay's description, the outcome of each slot (won,
+    lost or none) and its score counters (units and buildings built, lost and destroyed, money earned
+    and spent). Numbers only, no names. `outcome` is the outcome once the match was decided; a
+    player who was defeated and then quit while three or more sides were still fighting is recorded
+    as `none`. If you switch results off but leave replays on, the replay is sent without them.
+- **Anonymous.** Each upload carries only a random 128-bit **tab ID**, made when the page loads and
+  kept in memory until the tab closes. It is not stored on your computer and is not linked to a
+  name, account, multiplayer identity or IP address; a new tab or a reload gets a new one. There is
+  no way to tell that two tab IDs came from the same person.
 - **Never sent:** your name, chat, lobby or room names, room keys, host codes, invite links, IP
   addresses, anything you type, file or folder paths, the page address.
+- **Your choices.** They are stored in this browser only (localStorage `gx-data-choices`: which
+  streams you turned off or on, and whether you dismissed the notice), and only after you change
+  something or dismiss the notice. Nothing else identifying is stored on your device. Switching a
+  stream off stops its sending at once and drops anything of it still waiting. The site operator can
+  also lower a stream remotely (switch it off, ask for opt-in, or sample only part of the tabs);
+  this can only reduce collection, never add a stream. Daily budgets on the relay can stop a stream
+  for the rest of a tab's life.
+- **Multiplayer.** In a multiplayer match your replay is uploaded if **your** replays switch is on,
+  even if another player turned theirs off: the replay holds no names or addresses, so it identifies
+  no one, and every player's copy of the same match is the same match. If you do not want your
+  matches recorded, turn replays off before you play.
 - **Where it goes.** Your browser sends it to a small relay (a Cloudflare Worker, code in
   [`relay/`](../relay/)) that checks it and stores it in a Cloudflare R2 bucket. Cloudflare, like
   any host, sees your IP address when the browser connects; the relay code never reads or stores
   it, and its request logging is switched off. Once a month the maintainer moves the data from R2
   to his own storage and deletes it from R2 (see [`DATASET.md`](DATASET.md)).
-- **Why and who.** To study how the game is played and to train and evaluate game-playing AI. The
-  data may be published as a research dataset. The legal basis is your consent, which you can
-  withdraw at any time with the switch; withdrawal does not affect data sent before it.
-- **How long.** As long as the dataset is useful for this purpose. Deleted on request.
-- **Deletion.** Send the session ID shown in the About panel to the maintainer (see Contact) and
-  all data stored under it is deleted. Without the ID the data cannot be found, because nothing
-  else identifies you. Data already included in a published dataset release cannot be recalled
-  from copies others have made.
+- **Why and who.** To study how the game is played, to train and evaluate game-playing AI and to fix
+  bugs. **Replays and match results may be published as a research dataset. Error reports and
+  watchdog snapshots stay private** and are never published. The operator is the maintainer (see
+  Contact).
+- **How long.** As long as the data is useful for these purposes.
+- **Deletion is not possible.** Nothing in the data links it to a person: there is no account, no
+  IP address and no ID that survives the tab, so the maintainer cannot find "your" data. The
+  switches stop future collection; they cannot recall what was sent earlier, and data already in a
+  published dataset release cannot be recalled from copies others have made.
 
 ## What is stored on your computer
 
@@ -126,7 +152,7 @@ All of this stays in your browser profile, under the site's origin.
 | localStorage | `gx-mp-name` | the multiplayer display name you typed |
 | localStorage | `gx-gl-hint-dismissed` | set if you dismissed the slow-graphics-backend notice |
 | localStorage | `gx-problem-toast-off` | set if you chose "Don't show again" on the "Something went wrong" notice |
-| localStorage | `gx-dataset-consent` | only in builds with the gameplay dataset: whether you turned sharing on, your current session ID and up to 3 earlier ones |
+| localStorage | `gx-data-choices` | only in builds with the anonymous gameplay data, and only after you changed a switch or dismissed the notice: the streams you turned off or on, and whether the notice was dismissed. Nothing that identifies you. The tab ID is not stored |
 | sessionStorage (per tab) | `gx-mp-cert` | random id selecting this tab's certificate in `gx-mp` |
 | sessionStorage (per tab) | `gx-mp-identity` | the room, role and virtual address of your current multiplayer session, for reconnecting after a reload; removed when you disconnect |
 | Service worker | `coi-serviceworker.js` | adds the cross-origin-isolation headers the engine needs; it does not keep a cache of your data |
@@ -175,9 +201,10 @@ Single-player and the import wizard use none of these servers.
   clear the site's data in the browser: in Chrome or Edge, open the padlock or tune icon next to the
   address bar, choose Site settings, then **Delete data** (or Settings, Privacy, Site settings,
   View permissions and data stored across sites, search for the site name).
-- Turning off the gameplay dataset switch stops future uploads. To delete data already sent, see
-  [Opt-in gameplay dataset](#opt-in-gameplay-dataset) (note the session ID before clearing the
-  site's data: it is stored only in your browser).
+- Turning off the anonymous gameplay data switches stops future uploads. Data already sent cannot be
+  deleted, because it is not linked to you (see
+  [Anonymous gameplay data](#anonymous-gameplay-data)). Clearing the site's data removes your
+  choices (`gx-data-choices`), after which the defaults apply again.
 - A fresh multiplayer identity is created next time if the old one is gone. Messages already seen by
   a broker or other players cannot be recalled by this project.
 
@@ -187,7 +214,3 @@ Questions or concerns: open an issue at <https://github.com/fadi-labib/generals-
 For a security problem use [`SECURITY.md`](../SECURITY.md) instead.
 
 Operator: Fadi Labib (individual, non-commercial project). Contact: GitHub issues or the security policy.
-
-Gameplay dataset deletion requests: use the contact details on <https://fadilabib.com>, or a GitHub
-issue (a session ID posted in a public issue becomes public, which links that data to your GitHub
-account; prefer the private route).

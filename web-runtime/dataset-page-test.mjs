@@ -50,6 +50,15 @@ const LABELS = { errors: 'Error reports (what broke, browser, build)', watchdog:
   replays: 'Match replays (player names removed)', result: 'Match results and score stats' };
 const ALL = ['errors', 'watchdog', 'replays', 'result'];
 
+// ---- docs/PRIVACY.md says the same as the page: the four stream labels and the notice sentence ----
+{
+  const privacy = readFileSync(join(repo, 'docs', 'PRIVACY.md'), 'utf8').replace(/\s+/g, ' ');
+  for (const n of ALL) check(privacy.includes(LABELS[n]), `docs/PRIVACY.md carries the "${n}" stream label`, LABELS[n]);
+  check(privacy.includes(NOTICE.replace(/\s+/g, ' ')), 'docs/PRIVACY.md quotes the page notice text');
+  const pageSrc = readFileSync(join(repo, 'web', 'dataset.js'), 'utf8');
+  for (const n of ALL) check(pageSrc.includes(LABELS[n]), `web/dataset.js carries the "${n}" stream label`, LABELS[n]);
+}
+
 // ---- the page server: one game page per path, each a different build of the same files ----
 const pages = {};
 const server = createServer((q, s) => {

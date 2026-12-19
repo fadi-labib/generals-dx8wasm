@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Gameplay dataset: headless AI-vs-AI replays and full-information state
 
-R1 is the first step of the opt-in gameplay dataset (docs/OPEN-ITEMS.md §0p). It needs no
+R1 is the first step of the gameplay dataset (docs/OPEN-ITEMS.md §0p). It needs no
 players, no network and no accounts, and it runs on one machine with a GPU. It does three things:
 
 1. **Generator** (`web-runtime/dataset/generate-replays.mjs`) plays N skirmishes between two
@@ -483,10 +483,13 @@ once a month is deleted from R2, the archive holds the only copy.
 
 ## Field collection
 
-R2-R4: players of the public site can choose to share their own match replays. This is the only
-part of the dataset that comes from real players. It is opt-in, off by default, and compiled into
-the site only when the build sets `DATASET_RELAY_URL` (the kill switch). What the player is told,
-and the privacy terms, are in [`PRIVACY.md`](PRIVACY.md#opt-in-gameplay-dataset).
+R2-R4 and field data phase 1: the public site collects anonymous data from real players, **on by
+default, with one switch per stream** (`errors`, `watchdog`, `replays`, `result`), and compiled in
+only when the build sets `DATASET_RELAY_URL` (the kill switch). Tabs carry a random tab ID and
+nothing else identifying. What the player is told, and the privacy terms, are in
+[`PRIVACY.md`](PRIVACY.md#anonymous-gameplay-data). The page's wording (`web/dataset.js`) and
+PRIVACY.md use the same four stream labels (`web-runtime/dataset-page-test.mjs` greps both).
+Not collected yet (phase 2): `perf`, `setup`, `visits` (docs/OPEN-ITEMS.md).
 
 ```
 browser (web/dataset.js) --POST--> relay (relay/, Cloudflare Worker) --write-once--> R2 bucket gx-gameplay-dataset
@@ -499,7 +502,7 @@ browser (web/dataset.js) --POST--> relay (relay/, Cloudflare Worker) --write-onc
 
 | Piece | File | Notes |
 |---|---|---|
-| kill switch | `scripts/build-static.mjs`, `web/game-html.mjs` | without `DATASET_RELAY_URL` the page has no toggle, no `dataset*.js` and no `window.gxDataset` |
+| kill switch | `scripts/build-static.mjs`, `web/game-html.mjs` | without `DATASET_RELAY_URL` the page has no notice, no switches, no `dataset*.js` and no `window.gxDataset` |
 | collection and upload | `web/dataset.js` | notice bar and About-panel stream checkboxes (the page text lives here), tab ID, match ID, match-end detection, queue, snapshots, error reports |
 | anonymiser | `web/dataset-replay.js` | parses the replay header and rewrites it (below); fails closed on anything it does not understand |
 | relay | `relay/src/worker.mjs`, `relay/src/schema.mjs` | checks origin, type, size, schema and anonymisation, then writes to R2 |
@@ -519,7 +522,13 @@ The engine closes the replay `/gxuser/Replays/00000000.rep` and then calls `gxFl
 (RecorderClass::stopRecording). Every way out of a match goes through it: the ESC menu, the score
 screen, and leaving the game. `web/dataset.js` wraps that call and also checks the replay header
 every 5 s. A replay is sent when it is new, has at least 300 frames (10 s), and finished while the
-toggle was on. A replay that finished while the toggle was off is never sent later.
+`replays` stream was active. A replay that finished while it was off is never sent later. In
+multiplayer each page uploads by its own switch, regardless of what the other humans chose: the
+anonymised replay identifies no one, and `gameKey` is equal for all copies of the match.
+
+The `result` stream adds the match outcome and score stats to the sidecar. `outcome` is the outcome
+once the match was decided (`won`, `lost`); a player who was defeated and then quit while three or
+more sides were still fighting is recorded as `none`.
 
 Anonymisation (`GXDatasetReplay.anonymise`), on the bytes of the replay:
 
@@ -649,9 +658,9 @@ v1/errors/<yyyy>/<mm>/<dd>/<buildShort>/<session>/<unixms>.json
 | `relay/test/worker-test.mjs` | fast | keys, write-once (a second POST leaves the bytes unchanged), every rejection, rate limits, no IP headers, `wrangler.toml` |
 | `web-runtime/dataset-unit-test.mjs` | fast | the anonymiser on skirmish and multiplayer headers, beacon text, UTC time, fail-closed cases |
 | `web-runtime/dataset-fuzz-test.mjs` | fast | seeded fuzz: generated and mutated command streams, every option value, cuts and junk at the end of the file; refused or fully anonymised (checked by a third parser and the relay), never a crash or a surviving canary. `SEED`, `ITER`; `ANON_JS` runs it against another copy (sabotage check) |
-| `web-runtime/dataset-page-test.mjs` | fast | the real page and the real Worker in headless Chromium with a fake engine FS: default on with a per-load tab ID, notice and Turn off, per-stream checkboxes, opt-in ceiling, relay config / 403 / daily budget / unreachable, errors (scrub, fold, maxPerTab), upload, retry, snapshots, pagehide keepalive |
-| `web-runtime/dataset-killswitch-test.mjs` | fast | a build without `DATASET_RELAY_URL` has no toggle, no dataset files and makes no requests |
-| `web-runtime/dataset-e2e-test.mjs` | CI_HEAVY (GPU) | real skirmishes in Chrome: nothing sent while off, one replay after opting in, the stored replay is anonymised and plays back with 0 CRC mismatches; the build without the relay sends nothing |
+| `web-runtime/dataset-page-test.mjs` | fast | `docs/PRIVACY.md` carries the four stream labels; the real page and the real Worker in headless Chromium with a fake engine FS: default on with a per-load tab ID, notice and Turn off, per-stream checkboxes, opt-in ceiling, relay config / 403 / daily budget / unreachable, errors (scrub, fold, maxPerTab), upload, retry, snapshots, pagehide keepalive |
+| `web-runtime/dataset-killswitch-test.mjs` | fast | a build without `DATASET_RELAY_URL` has no notice, no dataset files and makes no requests |
+| `web-runtime/dataset-e2e-test.mjs` | CI_HEAVY (GPU) | real skirmishes in Chrome: default on sends one replay with its result, nothing is sent after Turn off, the stored replay is anonymised and plays back with 0 CRC mismatches; the build without the relay sends nothing |
 
 The deployed relay can be checked against real R2 with `node relay/check-deployed.mjs <relay URL>`
 (see [`relay/README.md`](../relay/README.md)).

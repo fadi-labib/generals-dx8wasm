@@ -1,14 +1,15 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Gameplay-dataset relay (Cloudflare Worker)
 
-The receiving end of the **opt-in** gameplay dataset. A player who ticks the box in the game page's
-About panel sends, at the end of each match, an anonymised replay plus a small JSON sidecar, and
-(rarely) an input-watchdog snapshot. This Worker checks each upload and writes it to the R2 bucket
+The receiving end of the anonymous field data. The game page collects it **on by default**, with one
+switch per stream (errors, watchdog snapshots, replays, results) in its notice and About panel. At
+the end of each match it sends an anonymised replay plus a small JSON sidecar (with the match
+result), and, rarely, an input-watchdog snapshot or an error report. This Worker checks each upload and writes it to the R2 bucket
 `gx-gameplay-dataset`. Once a month `scripts/dataset-pull.sh` moves everything to the maintainer's
 own storage (docs/DATASET.md, "Local archive").
 
 What it accepts and the key layout: docs/DATASET.md, "Field collection". What players are told:
-docs/PRIVACY.md and the consent text in `web/dataset.js`.
+docs/PRIVACY.md and the notice text in `web/dataset.js`.
 
 | File | What |
 |---|---|
@@ -111,7 +112,7 @@ If the counter itself is unreachable, uploads **fail closed** with `503 {"error"
 ## Switch it on in the site
 
 The feature is compiled into the static site only when `DATASET_RELAY_URL` is set at build time.
-Without it the site has no toggle and no upload code (the kill switch). Build and deploy the site as
+Without it the site has no notice and no upload code (the kill switch). Build and deploy the site as
 usual, with the variable:
 
 ```bash
