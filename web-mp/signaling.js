@@ -208,6 +208,7 @@ class GxMqttClient {
     this._brokerIdx = 0;
     this._closed = false;
     this._connectPromise = null;
+    this.currentBrokerUrl = null;   // broker picked by _tryBroker (labelled, never posted raw: see gxBrokerLabel)
   }
 
   connect() {
@@ -218,6 +219,7 @@ class GxMqttClient {
 
   _tryBroker() {
     const url = this.brokers[this._brokerIdx % this.brokers.length];
+    this.currentBrokerUrl = url;
     console.log('[mqtt] connecting to', url);
     return new Promise((res, rej) => {
       const ws = new WebSocket(url, ['mqtt']);
@@ -429,6 +431,55 @@ function gxLossDrop(dir, isBinary) {
   return p > 0 && Math.random() < p;
 }
 
+// The ICE path a peer actually connected over, read from RTCPeerConnection.getStats().
+// Issue #38 asks "whether it needed the relay": before this, nothing in the client called
+// getStats(), so a cross-network report could only guess direct-vs-TURN from whether it worked.
+// Candidate addresses are deliberately NOT copied out: candidate types (host/srflx/relay/prflx),
+// protocol and relayProtocol are enough to answer, and a report pasted into a public issue must
+// not carry either player's IP. `relayed` is true exactly when either end is a relay candidate
+// (a TURN allocation); srflx<->srflx discovered via STUN is direct, not relayed.
+// Accepts an RTCStatsReport or a plain array of stat objects. null when there is no usable pair:
+// callers say "path unknown", never "direct", for that.
+function gxPathFromStats(stats) {
+  if (!stats) return null;
+  let arr = [];
+  try { arr = [...stats.values()]; } catch { try { arr = [...stats]; } catch { return null; } }
+  arr = arr.filter((s) => s && typeof s === 'object' && s.type);
+  const byId = new Map(arr.filter((s) => s.id).map((s) => [s.id, s]));
+  const transport = arr.find((s) => s.type === 'transport' && s.selectedCandidatePairId);
+  let pair = transport ? byId.get(transport.selectedCandidatePairId) : null;
+  if (!pair) {
+    const pairs = arr.filter((s) => s.type === 'candidate-pair');
+    pair = pairs.find((p) => p.state === 'succeeded' && p.nominated) || pairs.find((p) => p.nominated) ||
+      pairs.find((p) => p.state === 'succeeded') || pairs[0] || null;
+  }
+  if (!pair) return null;
+  const lc = byId.get(pair.localCandidateId) || null;
+  const rc = byId.get(pair.remoteCandidateId) || null;
+  const localType = lc && lc.candidateType ? String(lc.candidateType) : null;
+  const remoteType = rc && rc.candidateType ? String(rc.candidateType) : null;
+  return {
+    localType, remoteType,
+    protocol: (lc && lc.protocol) || (rc && rc.protocol) || null,
+    relayProtocol: (lc && lc.relayProtocol) || (rc && rc.relayProtocol) || null,
+    relayed: localType === 'relay' || remoteType === 'relay',
+    nominated: !!pair.nominated,
+    state: pair.state || null,
+  };
+}
+
+// A broker URL labelled for a copy-paste report: a public broker's hostname is fine to post, but
+// an IP-literal or loopback URL is a self-hosted/on-origin broker and may carry a LAN address.
+function gxBrokerLabel(url) {
+  if (!url) return null;
+  try {
+    const h = new URL(url).hostname;
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(':') || h === 'localhost' || h.endsWith('.local'))
+      return 'self-hosted/on-origin';
+    return h;
+  } catch { return 'self-hosted/on-origin'; }
+}
+
 class GxRtcPeer {
   /**
    * @param sig       GxSignaling
@@ -462,12 +513,16 @@ class GxRtcPeer {
     // stats
     this.rttMs = -1;
     this.dropsQueue = 0;    // frames dropped by queue/buffer caps
+    this._startedAt = 0;    // start() entered (per-peer connect timing, issue #38)
+    this._openedAt = 0;     // DataChannel opened
+    this.pathInfo = null;   // gxPathFromStats() result, filled on open and by collectPathInfo()
     this._kaTimer = null;
     this._kaMisses = 0;
     this._kaAwait = 0;      // timestamp of the ping we're waiting on (0 = none)
   }
 
   async start() {
+    this._startedAt = Date.now();
     const cfg = { iceServers: window.gxNetConfig.iceServers };
     if (this.cert) cfg.certificates = [this.cert];
     this.pc = new RTCPeerConnection(cfg);
@@ -510,13 +565,27 @@ class GxRtcPeer {
     }
   }
 
+  // ms from start() to the DataChannel opening, or null if it never opened. (Lobby-level timing
+  // from clicking Host/Join is GxLobby's connectMs; this is one peer's dial.)
+  connectMs() { return (this._startedAt && this._openedAt) ? this._openedAt - this._startedAt : null; }
+
+  // Refresh pathInfo from getStats(). Never throws: a closed connection just means "unknown".
+  async collectPathInfo() {
+    if (!this.pc) { this.pathInfo = null; return null; }
+    try { this.pathInfo = gxPathFromStats(await this.pc.getStats()); }
+    catch { this.pathInfo = null; }
+    return this.pathInfo;
+  }
+
   _bindDC(dc) {
     dc.binaryType = 'arraybuffer';
     dc.onopen = () => {
       this._open = true;
+      this._openedAt = Date.now();
       this._kaMisses = 0;
       this._startKeepalive();
       this._flush();
+      this.collectPathInfo();   // fire-and-forget; lobby.report() re-collects on demand
       this.onOpen && this.onOpen();
     };
     dc.onclose = () => {
@@ -711,3 +780,5 @@ window.gxHostCode = gxHostCode;
 window.gxNormalizeHostCode = gxNormalizeHostCode;
 window.gxParseJoinInput = gxParseJoinInput;
 window.gxMpIdentity = gxMpIdentity;
+window.gxPathFromStats = gxPathFromStats;
+window.gxBrokerLabel = gxBrokerLabel;
