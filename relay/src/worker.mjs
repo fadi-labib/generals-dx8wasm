@@ -5,6 +5,7 @@
 //
 //   POST /v1/replay    multipart/form-data: "replay" = gzipped anonymised .rep, "sidecar" = JSON
 //   POST /v1/snapshot  text/plain: a JSON envelope around one watchdog snapshot
+//   POST /v1/error     text/plain: a JSON envelope around one page or engine error
 //   GET  /v1/config    the per-stream switches the page obeys (STREAM_CONFIG var, budgets)
 //   OPTIONS            CORS preflight, for the allowed site origin(s) only
 //
@@ -19,7 +20,7 @@
 // on pagehide. The origin check therefore happens here, on the POST itself, before anything is
 // read or stored.
 import {
-  LIMITS, SchemaError, checkSidecar, checkSnapshotEnvelope, replayKeys, snapshotKey, sessionPrefix,
+  LIMITS, SchemaError, checkSidecar, checkSnapshotEnvelope, checkErrorEnvelope, replayKeys, snapshotKey, errorKey, sessionPrefix,
 } from './schema.mjs';
 import { parseRelayConfig, streamOff, STREAMS } from './config.mjs';
 import { reserveBudget, releaseBudget, budgetSpent } from './budget.mjs';
@@ -110,8 +111,10 @@ async function handleReplay(request, env, origin, now) {
   try { sc = JSON.parse(sidecarText); checkSidecar(sc); } catch (e) {
     return respond(400, { error: 'sidecar: ' + (e instanceof SchemaError ? e.message : 'not JSON') }, origin);
   }
-  const cfg = parseRelayConfig(env.STREAM_CONFIG).streams.replays;
+  const { replays: cfg, result: resultCfg } = parseRelayConfig(env.STREAM_CONFIG).streams;
   if (streamOff(cfg)) return respond(403, { error: 'stream off' }, origin);
+  // The result stream rides inside this upload: switched off, the replay is still stored, without it.
+  if (streamOff(resultCfg)) delete sc.result;
   const gz = new Uint8Array(await file.arrayBuffer());
   if (gz.length < 20 || gz[0] !== 0x1f || gz[1] !== 0x8b || gz[2] !== 8) return respond(400, { error: 'replay is not gzip' }, origin);
   let raw, head;
@@ -191,6 +194,36 @@ async function storeSnapshot(env, origin, now, e) {
   return respond(409, { error: 'already stored' }, origin);
 }
 
+async function handleError(request, env, origin, now) {
+  const ct = request.headers.get('Content-Type') || '';
+  if (!/^text\/plain(;|$)/i.test(ct)) return respond(415, { error: 'expected text/plain' }, origin);
+  const len = Number(request.headers.get('Content-Length'));
+  if (!request.headers.has('Content-Length') || !Number.isFinite(len)) return respond(411, { error: 'Content-Length required' }, origin);
+  if (len > LIMITS.errorBytes) return respond(413, { error: 'too large' }, origin);
+  const text = await request.text();
+  if (text.length > LIMITS.errorBytes) return respond(413, { error: 'too large' }, origin);
+  let e;
+  try { e = JSON.parse(text); checkErrorEnvelope(e); } catch (x) {
+    return respond(400, { error: 'error: ' + (x instanceof SchemaError ? x.message : 'not JSON') }, origin);
+  }
+  const cfg = parseRelayConfig(env.STREAM_CONFIG).streams.errors;
+  if (streamOff(cfg)) return respond(403, { error: 'stream off' }, origin);
+  if (!burstOk('e', e.session, LIMITS.errorsPerMinute, now)) return respond(429, { error: 'slow down' }, origin);
+  const prefix = sessionPrefix('errors', now, e.build, e.session);
+  if (await dailyCount(env, prefix, '.json', LIMITS.errorsPerDay) >= LIMITS.errorsPerDay) return respond(429, { error: 'daily limit' }, origin);
+  return withBudget(env, 'errors', cfg.dailyBudget, now, origin, () => storeError(env, origin, now, e));
+}
+
+async function storeError(env, origin, now, e) {
+  const record = JSON.stringify({ ...e, received: new Date(Math.floor(now / 1000) * 1000).toISOString() }) + '\n';
+  // Same as snapshots: the next free millisecond, never an overwrite.
+  for (let i = 0; i < 5; i++) {
+    const r = await env.DATASET.put(errorKey(now, e, now + i), record, { ...WRITE_ONCE(), httpMetadata: { contentType: 'application/json' } });
+    if (r !== null) return respond(201, { ok: true }, origin);
+  }
+  return respond(409, { error: 'already stored' }, origin);
+}
+
 // What the page may do, per stream. A stream that is switched off, or whose budget for today is
 // spent, is reported as mode 'off' so pages stop sending; the budget itself is not disclosed.
 // spent() answers are remembered for 30 s per isolate (by stream and day) to spare the counter.
@@ -220,7 +253,7 @@ export async function handle(request, env, now = Date.now()) {
   const url = new URL(request.url);
   const origin = request.headers.get('Origin') || '';
   const ok = allowedOrigins(env).includes(origin);
-  const route = url.pathname === '/v1/replay' || url.pathname === '/v1/snapshot' || url.pathname === '/v1/config';
+  const route = url.pathname === '/v1/replay' || url.pathname === '/v1/snapshot' || url.pathname === '/v1/error' || url.pathname === '/v1/config';
   if (!route) return respond(404, { error: 'not found' }, ok ? origin : null);
   if (url.pathname === '/v1/config' && request.method !== 'GET' && request.method !== 'OPTIONS') return respond(405, { error: 'method not allowed' }, ok ? origin : null);
   if (url.pathname === '/v1/config' && request.method === 'GET') {
@@ -238,6 +271,7 @@ export async function handle(request, env, now = Date.now()) {
   try {
     if (url.pathname === '/v1/replay') return await handleReplay(request, env, origin, now);
     if (url.pathname === '/v1/snapshot') return await handleSnapshot(request, env, origin, now);
+    if (url.pathname === '/v1/error') return await handleError(request, env, origin, now);
     return respond(405, { error: 'method not allowed' }, origin);
   } catch {
     // No details: an exception message could echo request content into a log.

@@ -59,7 +59,7 @@
   };
 
   var KEY = 'gx-dataset-consent';
-  var FORMAT = 1;
+  var FORMAT = 2;
   var REPLAY_PATH = '/gxuser/Replays/00000000.rep';
   var MIN_FRAMES = 300;                 // 10 s of game time: shorter "matches" are not worth keeping
   var MAX_GZ = 2 * 1024 * 1024;         // relay limit (relay/src/schema.mjs LIMITS.replayGzBytes)

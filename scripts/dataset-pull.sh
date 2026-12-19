@@ -21,7 +21,8 @@
 # Remote layout (fixed by the relay):
 #   v1/replays/<yyyy>/<mm>/<dd>/<buildShort>/<session>/<matchId>.rep.gz  and  .json
 #   v1/snapshots/<yyyy>/<mm>/<dd>/<buildShort>/<session>/<unixms>.json
-# Only objects under v1/replays/<yyyy>/<mm>/ and v1/snapshots/<yyyy>/<mm>/ are ever touched.
+#   v1/errors/<yyyy>/<mm>/<dd>/<buildShort>/<session>/<unixms>.json
+# Only objects under v1/replays/, v1/snapshots/ and v1/errors/ <yyyy>/<mm>/ are ever touched.
 set -euo pipefail
 
 REMOTE="${GX_RCLONE_REMOTE:-gxr2}"
@@ -61,7 +62,7 @@ fi
 [[ "$MONTH" =~ ^[0-9]{4}-(0[1-9]|1[0-2])$ ]] || die 2 "bad month '$MONTH' (want YYYY-MM)"
 [[ "$MONTH" < "$NOW_MONTH" ]] || die 2 "month $MONTH is the current or a future month; refusing"
 YYYY="${MONTH%-*}"; MM="${MONTH#*-}"
-PREFIXES=("v1/replays/$YYYY/$MM/" "v1/snapshots/$YYYY/$MM/")
+PREFIXES=("v1/replays/$YYYY/$MM/" "v1/snapshots/$YYYY/$MM/" "v1/errors/$YYYY/$MM/")
 SRC="$REMOTE:$BUCKET"
 
 MANIFEST="$ARCHIVE/manifests/$MONTH.json"
@@ -105,7 +106,7 @@ if [ "$N_REMOTE" -gt 0 ]; then
   # safe alphabet (no '..', '/', '\\', whitespace or control chars), file = *.rep.gz or *.json.
   # Keys are written by our relay, but a key we would delete must never be trusted on shape alone.
   SEG='[A-Za-z0-9_-][A-Za-z0-9._-]*'
-  bad="$(LC_ALL=C grep -v -E "^v1/(replays|snapshots)/$YYYY/$MM/[0-3][0-9]/$SEG/$SEG/$SEG\.(rep\.gz|json)\$" "$KEYS" | head -3 || true)"
+  bad="$(LC_ALL=C grep -v -E "^v1/(replays|snapshots|errors)/$YYYY/$MM/[0-3][0-9]/$SEG/$SEG/$SEG\.(rep\.gz|json)\$" "$KEYS" | head -3 || true)"
   if [ -z "$bad" ] && LC_ALL=C grep -q -E '(^|/)\.\.?(/|$)' "$KEYS"; then bad="dot segment"; fi
   [ -z "$bad" ] || die 1 "refusing: listed keys outside the month prefixes, e.g. $bad"
 fi
@@ -148,7 +149,7 @@ def check_replay(p, rel):
     integ["checked"] += 1
     if n != want_n or h.hexdigest() != want_h:
         integ["mismatched"].append(rel)
-for kind in ("replays", "snapshots"):
+for kind in ("replays", "snapshots", "errors"):
     k = {"objects": 0, "bytes": 0, "by_extension": {}}
     root = os.path.join(archive, "v1", kind, y, m)
     for dp, _, fns in os.walk(root):

@@ -12,7 +12,7 @@ docs/PRIVACY.md and the consent text in `web/dataset.js`.
 
 | File | What |
 |---|---|
-| `src/worker.mjs` | the Worker: `POST /v1/replay`, `POST /v1/snapshot`, `GET /v1/config`, CORS preflight |
+| `src/worker.mjs` | the Worker: `POST /v1/replay`, `POST /v1/snapshot`, `POST /v1/error`, `GET /v1/config`, CORS preflight |
 | `src/config.mjs` | parses the `STREAM_CONFIG` var into per-stream switches (`GET /v1/config`) |
 | `src/budget.mjs` | `BudgetCounter` Durable Object: daily upload budget per stream |
 | `budget-stub.mjs` | in-memory stand-in for the `BUDGET` namespace (tests, local relay) |

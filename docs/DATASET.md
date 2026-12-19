@@ -437,7 +437,7 @@ bash scripts/dataset-pull.sh --month 2026-11           # a specific month
 
 ### What it does
 
-- Lists `v1/replays/<yyyy>/<mm>/` and `v1/snapshots/<yyyy>/<mm>/` for the month and nothing else.
+- Lists `v1/replays/<yyyy>/<mm>/`, `v1/snapshots/<yyyy>/<mm>/` and `v1/errors/<yyyy>/<mm>/` for the month and nothing else.
 - Copies exactly the listed objects into `$GX_ARCHIVE_ROOT/v1/...` (same layout as the bucket).
 - Verifies: object count, total bytes, per-object size, then `rclone check` (hashes where both
   sides support them). Any mismatch exits 4 and **deletes nothing**.
@@ -554,6 +554,7 @@ hold an invite room key).
 |---|---|---|---|
 | `POST /v1/replay` | `multipart/form-data` with exactly two parts: `sidecar` (JSON, ≤ 8 KiB) and `replay` (gzip of the anonymised `.rep`, ≤ 2 MiB) | 6 per minute and 60 per day per session | 201 stored, 409 already stored, 400/411/413/415/422 refused, 429 rate limit |
 | `POST /v1/snapshot` | `text/plain` holding a JSON envelope | ≤ 64 KiB, 3 per minute and 20 per day per session; the page sends at most 3 per page load | as above |
+| `POST /v1/error` | `text/plain` holding a JSON error envelope | ≤ 8 KiB, 10 per minute and 50 per day per tab | as above |
 
 Other paths are 404, other methods 405, other origins 403. `OPTIONS` answers CORS for the site
 origin only (`ALLOWED_ORIGINS` in `relay/wrangler.toml`). The relay never reads IP headers or
@@ -562,14 +563,14 @@ origin only (`ALLOWED_ORIGINS` in `relay/wrangler.toml`). The relay never reads 
 The page retries a failed upload (network error, 429 or 5xx) after 5 s, 30 s, 2 min and 10 min,
 from a memory-only queue of at most 4 items / 4 MB. A 409 counts as delivered.
 
-### Replay sidecar (formatVersion 1)
+### Replay sidecar (formatVersion 2)
 
 Every key below is required and no other key is accepted (the relay's schema is an allowlist).
 
 | Key | Type | Meaning |
 |---|---|---|
-| `formatVersion` | `1` | |
-| `session` | 32 lowercase hex | random 128-bit ID made when the player turned sharing on |
+| `formatVersion` | `2` | version 1 was never live and is refused |
+| `session` | 32 lowercase hex | the **tab ID**: random 128-bit, made at page load, kept in memory only (the wire name `session` and the R2 key layout are unchanged) |
 | `matchId` | 32 lowercase hex | first 128 bits of SHA-256(`session` `\n` `startTime` `\n` anonymised game options) |
 | `gameKey` | 32 lowercase hex | first 128 bits of SHA-256(anonymised game options): equal for every player of the same multiplayer match |
 | `build` | `{game, engine, dx8wasm, date}` | short revisions (7-40 hex, or `?`) and build date `YYYY-MM-DD` |
@@ -583,6 +584,13 @@ Every key below is required and no other key is accepted (the relay's schema is 
 | `commands` | int | number of commands in the replay |
 | `replayBytes`, `replaySha256` | int, 64 hex | size and SHA-256 of the anonymised replay before gzip |
 | `browser` | `{family, version}` | e.g. `Chrome`, `131` (major version only) |
+| `result` | optional | the match outcome, below. Left out when the match end could not be read, and removed by the relay when the `result` stream is switched off (the replay is then stored without it) |
+
+`result` is `{slots: [...]}` with 1 to 8 entries, one per human or AI slot (`slot` is unique and
+names an occupied slot of this sidecar). Each entry is exactly `{slot, outcome, unitsBuilt,
+unitsLost, unitsDestroyed, buildingsBuilt, buildingsLost, buildingsDestroyed, moneyEarned,
+moneySpent}`: `outcome` is `won`, `lost` or `none`, every count an integer from 0 to 10,000,000.
+Numbers and enums only; no names.
 
 The relay checks that `frames`, `localSlot`, the human slots and `map` agree with the replay header,
 and that `replayBytes` and `replaySha256` are the size and SHA-256 of the replay it received (it
@@ -590,9 +598,9 @@ unzips the whole file into one buffer of `replayBytes`, which the schema caps at
 bomb cannot expand past it). The
 stored `.json` is the sidecar plus `received` (server time, ISO 8601, to the second).
 
-### Snapshot envelope (formatVersion 1)
+### Snapshot envelope (formatVersion 2)
 
-`{formatVersion: 1, session, build, browser, t, snapshot}`, where `t` is the page's Unix time in ms
+`{formatVersion: 2, session, build, browser, t, snapshot}`, where `t` is the page's Unix time in ms
 and `snapshot` is the object passed to `window.gxDataset.snapshot(obj)` by the input watchdog. The
 page scrubs strings in it the same way as problem reports. The relay limits it to depth 8, 5000
 values, strings of 4000 chars and key names of 64 chars from `[A-Za-z0-9_.:@#$ -]`.
@@ -601,14 +609,29 @@ values, strings of 4000 chars and key names of 64 chars from `[A-Za-z0-9_.:@#$ -
 otherwise (sharing off, more than 3 this page load, too large, not an object). It never throws.
 `window.gxDataset` exists only in builds with the dataset compiled in.
 
+### Error envelope (formatVersion 2)
+
+`{formatVersion: 2, session, build, browser, t, matchId, frame, kind, msg, loc, stack, n}`, exactly
+these keys. `session` is the tab ID, `build` and `browser` are as in the sidecar, `t` is the page's
+Unix time in ms, `matchId` (32 hex) and `frame` (0 to 100,000,000) are `null` outside a match.
+`kind` is one of `uncaught error`, `unhandled rejection`, `engine abort`, `engine error line`,
+`webgl context lost`; `msg` is at most 400 characters, `loc` 200, `stack` 1200; `n` (1 to 1000)
+counts how often this error occurred in the tab. The page scrubs the strings the same way as
+snapshots. Posted to `POST /v1/error`, stored write-once under `v1/errors/` (next free
+millisecond on a clash, like snapshots).
+
 ### Key layout
 
 ```
 v1/replays/<yyyy>/<mm>/<dd>/<buildShort>/<session>/<matchId>.rep.gz
 v1/replays/<yyyy>/<mm>/<dd>/<buildShort>/<session>/<matchId>.json
 v1/snapshots/<yyyy>/<mm>/<dd>/<buildShort>/<session>/<unixms>.json
+v1/errors/<yyyy>/<mm>/<dd>/<buildShort>/<session>/<unixms>.json
 ```
 
+- Publishing split: `v1/replays/` (replay + sidecar, including `result`) is the publishable data.
+  `v1/errors/` and `v1/snapshots/` are private diagnostics (free text, scrubbed but not
+  anonymised by construction): keep them under their own prefixes and never publish them.
 - The date is the relay's UTC receive date. `buildShort` is `build.game`, or `unknown` when the
   page does not know its build. `unixms` is the relay's receive time (the next free millisecond on
   a collision).
