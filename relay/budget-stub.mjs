@@ -5,8 +5,9 @@ import { BudgetCounter } from './src/budget.mjs';
 
 class MemStorage {
   constructor() { this.m = new Map(); }
-  async get(k) { return this.m.get(k); }
-  async put(k, v) { this.m.set(k, v); }
+  // Each call yields to the event loop, like real storage, so concurrent requests really interleave.
+  async get(k) { await new Promise((r) => setImmediate(r)); return this.m.get(k); }
+  async put(k, v) { await new Promise((r) => setImmediate(r)); this.m.set(k, v); }
 }
 
 export class BudgetNamespaceStub {

@@ -22,7 +22,7 @@ import {
   LIMITS, SchemaError, checkSidecar, checkSnapshotEnvelope, replayKeys, snapshotKey, sessionPrefix,
 } from './schema.mjs';
 import { parseRelayConfig, streamOff, STREAMS } from './config.mjs';
-import { countStored, budgetSpent } from './budget.mjs';
+import { reserveBudget, releaseBudget, budgetSpent } from './budget.mjs';
 import { readReplayHeader, isAnonymised, HeaderError } from './replay-header.mjs';
 
 export { BudgetCounter } from './budget.mjs';   // wrangler requires the Durable Object class in the main module
@@ -80,6 +80,18 @@ async function gunzipExact(bytes, size) {
 
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 
+// Reserve a unit of the stream's daily budget, run the write, and give the unit back unless it
+// ended in 201 (a duplicate 409, any refusal or a throwing put). The reservation is atomic in the
+// counter, so concurrent uploads cannot overshoot the cap. A counter error fails closed (503).
+async function withBudget(env, stream, cap, now, origin, write) {
+  const r = await reserveBudget(env, stream, cap, now);
+  if (r === 'spent') return respond(429, { error: 'daily budget' }, origin);
+  if (r === 'unavailable') return respond(503, { error: 'budget unavailable' }, origin);
+  let res;
+  try { res = await write(); } finally { if (!res || res.status !== 201) await releaseBudget(env, stream, now); }
+  return res;
+}
+
 async function handleReplay(request, env, origin, now) {
   const ct = request.headers.get('Content-Type') || '';
   if (!/^multipart\/form-data;/i.test(ct)) return respond(415, { error: 'expected multipart/form-data' }, origin);
@@ -125,8 +137,10 @@ async function handleReplay(request, env, origin, now) {
   if (!burstOk('r', sc.session, LIMITS.replaysPerMinute, now)) return respond(429, { error: 'slow down' }, origin);
   const prefix = sessionPrefix('replays', now, sc.build, sc.session);
   if (await dailyCount(env, prefix, '.rep.gz', LIMITS.replaysPerDay) >= LIMITS.replaysPerDay) return respond(429, { error: 'daily limit' }, origin);
-  if (await budgetSpent(env, 'replays', cfg.dailyBudget, now)) return respond(429, { error: 'daily budget' }, origin);
+  return withBudget(env, 'replays', cfg.dailyBudget, now, origin, () => storeReplay(env, origin, now, sc, gz));
+}
 
+async function storeReplay(env, origin, now, sc, gz) {
   const keys = replayKeys(now, sc);
   const put1 = await env.DATASET.put(keys.rep, gz, { ...WRITE_ONCE(), httpMetadata: { contentType: 'application/gzip' } });
   if (put1 === null) {
@@ -144,7 +158,6 @@ async function handleReplay(request, env, origin, now) {
   const record = JSON.stringify({ ...sc, received: new Date(Math.floor(now / 1000) * 1000).toISOString() }) + '\n';
   const put2 = await env.DATASET.put(keys.json, record, { ...WRITE_ONCE(), httpMetadata: { contentType: 'application/json' } });
   if (put2 === null) return respond(409, { error: 'already stored' }, origin);
-  await countStored(env, 'replays', cfg.dailyBudget, now);   // only a stored upload counts
   return respond(201, { ok: true }, origin);
 }
 
@@ -165,12 +178,15 @@ async function handleSnapshot(request, env, origin, now) {
   if (!burstOk('s', e.session, LIMITS.snapshotsPerMinute, now)) return respond(429, { error: 'slow down' }, origin);
   const prefix = sessionPrefix('snapshots', now, e.build, e.session);
   if (await dailyCount(env, prefix, '.json', LIMITS.snapshotsPerDay) >= LIMITS.snapshotsPerDay) return respond(429, { error: 'daily limit' }, origin);
-  if (await budgetSpent(env, 'watchdog', cfg.dailyBudget, now)) return respond(429, { error: 'daily budget' }, origin);
+  return withBudget(env, 'watchdog', cfg.dailyBudget, now, origin, () => storeSnapshot(env, origin, now, e));
+}
+
+async function storeSnapshot(env, origin, now, e) {
   const record = JSON.stringify({ ...e, received: new Date(Math.floor(now / 1000) * 1000).toISOString() }) + '\n';
   // Two snapshots in the same millisecond: the next free millisecond, never an overwrite.
   for (let i = 0; i < 5; i++) {
     const r = await env.DATASET.put(snapshotKey(now, e, now + i), record, { ...WRITE_ONCE(), httpMetadata: { contentType: 'application/json' } });
-    if (r !== null) { await countStored(env, 'watchdog', cfg.dailyBudget, now); return respond(201, { ok: true }, origin); }
+    if (r !== null) return respond(201, { ok: true }, origin);
   }
   return respond(409, { error: 'already stored' }, origin);
 }

@@ -288,28 +288,49 @@ const fresh = () => { _resetLimiter(); const r2 = new R2Stub(); return { r2, env
     eq((await snap(3, nextDay)).status, 201, 'budget: next UTC day -> 201 again');
     eq((await getConfig(env, ORIGIN, nextDay).then((r) => r.json())).streams.watchdog.mode, 'on', 'config: next day -> on again');
   }
-  // R5: only stored uploads count; duplicates (409) do not drain the budget
+  // R6: reserve before the write, release when nothing was stored: duplicates leave the count at 1
   { const { r2, env } = cfgEnv('{"replays":{"dailyBudget":5}}');
     const anon = anonymise(synthReplay()); const gz = gzipSync(anon.bytes);
     const count = () => env.BUDGET.get(env.BUDGET.idFromName('replays/2026-12-13')).count();
     eq((await handle(await replayRequest({ gz, sidecar: sidecarFor(anon) }), env, NOW)).status, 201, 'replay stored');
     eq(count(), 1, 'a stored replay counts once');
     for (let i = 0; i < 3; i++) eq((await handle(await replayRequest({ gz, sidecar: sidecarFor(anon) }), env, NOW + 1 + i)).status, 409, 'duplicate -> 409');
-    eq(count(), 1, 'duplicates (409) do not change the count');
+    eq(count(), 1, '3 duplicates (409): reserved then released, count stays 1');
     const sres = cfgEnv('{"watchdog":{"dailyBudget":5}}'); const sc = () => sres.env.BUDGET.get(sres.env.BUDGET.idFromName('watchdog/2026-12-13')).count();
-    eq((await handle(snapshotRequest(snapEnv({ extra: 1 })), sres.env, NOW)).status, 400, 'invalid snapshot refused'); eq(sc(), 0, 'refused snapshot does not count');
+    eq((await handle(snapshotRequest(snapEnv({ extra: 1 })), sres.env, NOW)).status, 400, 'invalid snapshot refused'); eq(sc(), 0, 'refused snapshot never reserves');
+    // a put that throws releases the reservation
+    sres.r2.put = async () => { throw new Error('R2 down'); };
+    eq((await handle(snapshotRequest(snapEnv()), sres.env, NOW)).status, 500, 'throwing put -> 500'); eq(sc(), 0, '...and the reservation is released');
   }
-  // R5: a failing counter fails open: config 200 (not spent), uploads 201
-  { const { env } = cfgEnv('{"watchdog":{"dailyBudget":1}}');
-    const boom = { idFromName: (n) => n, get: () => ({ fetch: async () => { throw new Error('DO down'); } }) };
-    env.BUDGET = boom;
+  // R6: two concurrent uploads against cap 1: exactly one 201, one 429
+  { const { r2, env } = cfgEnv('{"watchdog":{"dailyBudget":1}}');
+    for (let round = 0; round < 5; round++) {
+      const day = Date.UTC(2026, 11, 14 + round, 12, 0, 0);
+      const rs = await Promise.all([1, 2, 3, 4].map((i) => handle(snapshotRequest(snapEnv({ session: String(i).repeat(32) })), env, day + i)));
+      eq(rs.map((r) => r.status).sort(), [201, 429, 429, 429], 'concurrent uploads against cap 1: exactly one stored');
+    }
+    eq(r2.keys().length, 5, '...one object per day');
+  }
+  // R6: /release never goes below zero; the counter serialises take/release
+  { const ns = new BudgetNamespaceStub(); const c = ns.get(ns.idFromName('x/2026-12-13'));
+    const j = async (u) => (await c.fetch(u)).json();
+    await j('https://budget/release'); await j('https://budget/release');
+    eq(c.count(), 0, '/release on an empty counter stays at 0');
+    eq((await j('https://budget/take?cap=1')).ok, true, 'take under cap'); eq((await j('https://budget/take?cap=1')).ok, false, 'take at cap refused');
+    await j('https://budget/release'); eq(c.count(), 0, 'release decrements');
+    eq((await j('https://budget/spent?cap=1')).ok, false, 'spent false below cap');
+  }
+  // R6: a failing counter: config fails open (200), uploads fail closed (503, nothing stored)
+  { const { r2, env } = cfgEnv('{"watchdog":{"dailyBudget":1}}');
+    env.BUDGET = { idFromName: (n) => n, get: () => ({ fetch: async () => { throw new Error('DO down'); } }) };
     const cres = await getConfig(env);
     eq(cres.status, 200, 'DO error -> config still 200');
-    ok(Object.values((await cres.json()).streams).every((s) => s.mode === 'on'), '...streams reported on (fail open)');
-    eq((await handle(snapshotRequest(snapEnv()), env, NOW)).status, 201, 'DO error -> snapshot upload 201');
-    eq((await handle(snapshotRequest(snapEnv({ session: 'b'.repeat(32) })), env, NOW + 1)).status, 201, '...and again (nothing is counted)');
+    ok(Object.values((await cres.json()).streams).every((s) => s.mode === 'on'), '...streams reported on (config fails open)');
+    const s = await handle(snapshotRequest(snapEnv()), env, NOW);
+    eq(s.status, 503, 'DO error -> snapshot upload 503'); eq(await s.json(), { error: 'budget unavailable' }, '...budget unavailable');
     const anon = anonymise(synthReplay());
-    eq((await handle(await replayRequest({ gz: gzipSync(anon.bytes), sidecar: sidecarFor(anon) }), env, NOW)).status, 201, 'DO error -> replay upload 201');
+    eq((await handle(await replayRequest({ gz: gzipSync(anon.bytes), sidecar: sidecarFor(anon) }), env, NOW)).status, 503, 'DO error -> replay upload 503');
+    eq(r2.keys(), [], '...nothing stored');
   }
   // I1: /v1/config only answers GET and OPTIONS; a POST must not reach the snapshot handler
   { const { r2, env } = cfgEnv();

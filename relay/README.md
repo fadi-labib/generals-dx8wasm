@@ -102,9 +102,11 @@ The budgets are counted in a Durable Object (`BudgetCounter`, binding `BUDGET`, 
 day). The plan is **Workers Paid ($5/month)**, the chosen deployment. `wrangler.toml` always binds it.
 Without the binding (local development) budget checks are skipped.
 
-Only a successfully stored upload counts toward a budget (a duplicate `409`, a refused upload or a
-failed write does not), so replaying one upload cannot drain it. The counter **fails open**: if it
-errors, uploads proceed uncounted and `/v1/config` reports the stream as not spent.
+An upload reserves one unit atomically before it is written (so concurrent uploads cannot overshoot
+the cap) and gives it back if nothing was stored (a duplicate `409`, a refusal after the reservation,
+a failed write): only stored uploads stay counted, so replaying one upload cannot drain the budget.
+If the counter itself is unreachable, uploads **fail closed** with `503 {"error":"budget unavailable"}`
+(the page retries 5xx); `GET /v1/config` **fails open** and reports the stream as not spent.
 
 ## Switch it on in the site
 
