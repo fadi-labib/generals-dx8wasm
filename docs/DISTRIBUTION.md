@@ -13,6 +13,19 @@ node scripts/build-static.mjs           # -> dist/GeneralsMD/   (bundled assets)
 BYO=1 node scripts/build-static.mjs     # -> dist/GeneralsMD/   (no data; players supply their own)
 ```
 
+### Cutting a release
+
+Replays only re-simulate on the exact engine build that recorded them, so every release's engine
+files are kept forever. After `gh release create <tag> ...`, run:
+
+```
+scripts/release-archive.sh <tag> dist
+```
+
+It attaches `engine-<game>.tar.gz` (engine files + `build.json`, never game data) to the release,
+verifies the asset is listed with the same size, and copies it plus a `.sha256` to
+`$GX_BUILD_ARCHIVE` (default `~/gx-dataset/builds/`). The release is not done until it passes.
+
 Test locally on a plain static server (no special headers needed — see COI note):
 
 ```
