@@ -500,7 +500,7 @@ browser (web/dataset.js) --POST--> relay (relay/, Cloudflare Worker) --write-onc
 | Piece | File | Notes |
 |---|---|---|
 | kill switch | `scripts/build-static.mjs`, `web/game-html.mjs` | without `DATASET_RELAY_URL` the page has no toggle, no `dataset*.js` and no `window.gxDataset` |
-| consent and upload | `web/dataset.js` | About-panel toggle, session ID, match-end detection, queue, snapshots; the draft consent text lives here only |
+| collection and upload | `web/dataset.js` | notice bar and About-panel stream checkboxes (the page text lives here), tab ID, match ID, match-end detection, queue, snapshots, error reports |
 | anonymiser | `web/dataset-replay.js` | parses the replay header and rewrites it (below); fails closed on anything it does not understand |
 | relay | `relay/src/worker.mjs`, `relay/src/schema.mjs` | checks origin, type, size, schema and anonymisation, then writes to R2 |
 | local relay | `relay/local-relay.mjs` | the same Worker code under Node with an in-memory R2, for tests and local development |
@@ -571,7 +571,7 @@ Every key below is required and no other key is accepted (the relay's schema is 
 |---|---|---|
 | `formatVersion` | `2` | version 1 was never live and is refused |
 | `session` | 32 lowercase hex | the **tab ID**: random 128-bit, made at page load, kept in memory only (the wire name `session` and the R2 key layout are unchanged) |
-| `matchId` | 32 lowercase hex | first 128 bits of SHA-256(`session` `\n` `startTime` `\n` anonymised game options) |
+| `matchId` | 32 lowercase hex | first 128 bits of SHA-256(`session` `\n` `startTime`), `startTime` being the replay header's start time in decimal; the page knows it from the moment the match's replay header appears, so errors raised during the match carry the same ID |
 | `gameKey` | 32 lowercase hex | first 128 bits of SHA-256(anonymised game options): equal for every player of the same multiplayer match |
 | `build` | `{game, engine, dx8wasm, date}` | short revisions (7-40 hex, or `?`) and build date `YYYY-MM-DD` |
 | `map` | string | map path from the game options, printable ASCII, ≤ 160 chars |
@@ -649,7 +649,7 @@ v1/errors/<yyyy>/<mm>/<dd>/<buildShort>/<session>/<unixms>.json
 | `relay/test/worker-test.mjs` | fast | keys, write-once (a second POST leaves the bytes unchanged), every rejection, rate limits, no IP headers, `wrangler.toml` |
 | `web-runtime/dataset-unit-test.mjs` | fast | the anonymiser on skirmish and multiplayer headers, beacon text, UTC time, fail-closed cases |
 | `web-runtime/dataset-fuzz-test.mjs` | fast | seeded fuzz: generated and mutated command streams, every option value, cuts and junk at the end of the file; refused or fully anonymised (checked by a third parser and the relay), never a crash or a surviving canary. `SEED`, `ITER`; `ANON_JS` runs it against another copy (sabotage check) |
-| `web-runtime/dataset-page-test.mjs` | fast | the real page and the real Worker in headless Chromium with a fake engine FS: default off, no requests while off, upload, retry, withdraw, re-opt-in, snapshots, pagehide keepalive |
+| `web-runtime/dataset-page-test.mjs` | fast | the real page and the real Worker in headless Chromium with a fake engine FS: default on with a per-load tab ID, notice and Turn off, per-stream checkboxes, opt-in ceiling, relay config / 403 / daily budget / unreachable, errors (scrub, fold, maxPerTab), upload, retry, snapshots, pagehide keepalive |
 | `web-runtime/dataset-killswitch-test.mjs` | fast | a build without `DATASET_RELAY_URL` has no toggle, no dataset files and makes no requests |
 | `web-runtime/dataset-e2e-test.mjs` | CI_HEAVY (GPU) | real skirmishes in Chrome: nothing sent while off, one replay after opting in, the stored replay is anonymised and plays back with 0 CRC mismatches; the build without the relay sends nothing |
 

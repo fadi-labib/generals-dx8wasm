@@ -29,6 +29,11 @@ t('optin is active only when the player ticked it', () => {
   assert.equal(S.resolve(c, remote(), { off: ['replays'], on: [] }, d0).replays.active, false);
   assert.equal(S.resolve(c, remote(), none, d0).replays.active, false);
 });
+t('a stream in both choices.off and choices.on: off wins (optin and on)', () => {
+  const both = { off: ['replays', 'errors'], on: ['replays', 'errors'] };
+  const r = S.resolve(ceil({ replays: mk('optin') }), remote(), both, d0);
+  assert.equal(r.replays.active, false); assert.equal(r.errors.active, false);
+});
 t('choices.on does not activate an on stream the player switched off, nor an off stream', () => {
   const r = S.resolve(ceil({ errors: mk('off') }), remote(), { off: [], on: ['errors'] }, d0);
   assert.equal(r.errors.active, false);

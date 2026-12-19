@@ -18,8 +18,8 @@
 //                      (build-static.mjs TURN_URLS= etc.; see parseIceEnv below).
 //   controlChannel   - true: load the LLM-general control client (control.js, window.gxControl)
 //                      before the engine. Dev server only; the static export never drives a bot.
-//   datasetRelayUrl  - opt-in gameplay dataset (web/dataset.js): the relay to upload to. Empty (the
-//                      default) compiles the feature out completely: no consent toggle, no script,
+//   datasetRelayUrl  - anonymous field data (web/dataset.js): the relay to upload to. Empty (the
+//                      default) compiles the feature out completely: no notice, no data row, no script,
 //                      no window.gxDataset. Set only by build-static.mjs DATASET_RELAY_URL=.
 //   datasetCeiling   - {streams:{errors|watchdog|replays|result:{mode,sample}}}: the build-time ceiling
 //                      per stream (build-static.mjs DATASET_STREAMS=). Missing = all four on, sample 1.

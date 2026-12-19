@@ -34,7 +34,9 @@ export async function startLocalRelay({ port = 0, origins = [], dir = null, host
     log.push(entry);
     let resp;
     const forced = hookFn ? hookFn(entry) : null;   // tests: e.g. answer 503 once to exercise the retry queue
-    if (forced) resp = new Response(JSON.stringify({ error: 'forced by test' }), { status: forced, headers: { 'Access-Control-Allow-Origin': entry.origin || '*' } });
+    // A hook answers a bare status, or { status, error } to choose the body's error text.
+    if (forced) resp = new Response(JSON.stringify({ error: (forced && forced.error) || 'forced by test' }),
+      { status: forced.status || forced, headers: { 'Access-Control-Allow-Origin': entry.origin || '*' } });
     else {
       const request = new Request(`http://${host}${req.url}`, {
         method: req.method, headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : body,

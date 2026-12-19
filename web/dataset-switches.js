@@ -61,7 +61,10 @@
         if (rs && CHECKS[k](rs[k])) v = STRICTER[k](v, rs[k]);
         res[k] = v;
       });
-      var wanted = mode === 'on' ? !has(choices && choices.off, name) : mode === 'optin' ? has(choices && choices.on, name) : false;
+      // `off` always wins: a stream the player switched off stays off even if a stale `on` entry
+      // (an opt-in tick from before) still lists it.
+      var off = has(choices && choices.off, name);
+      var wanted = !off && (mode === 'on' || (mode === 'optin' && has(choices && choices.on, name)));
       var d = draw && draw[name];
       res.active = wanted && typeof d === 'number' && d >= 0 && d < sample;
       out[name] = res;

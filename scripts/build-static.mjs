@@ -12,8 +12,8 @@
 //   BROKER=wss://host/mqtt [BROKER_ONLY=1]      -> MP signaling through a broker you run
 //   TURN_URLS=turn:h:3478,turns:h:5349 TURN_USERNAME=u TURN_CREDENTIAL=c [STUN_URLS=stun:h:3478]
 //                                               -> MP relay through a TURN server you run (replaces the shared public one)
-//   DATASET_RELAY_URL=https://relay.example/   -> compile in the OPT-IN gameplay dataset (consent toggle in the
-//                                               About panel, replay upload to that relay; relay/README.md).
+//   DATASET_RELAY_URL=https://relay.example/   -> compile in the anonymous field data (on by default, notice +
+//                                               per-stream opt-out in the About panel; uploads to that relay; relay/README.md).
 //                                               Unset (the default): the feature is not in the site at all.
 //   DIST_DIR=/tmp/somewhere                     -> write the site there instead of dist/ (tests)
 //   npx serve dist  (or any static server)      -> open /GeneralsMD/
@@ -119,8 +119,8 @@ if (ice.stunUrls.length) console.log(`STUN: ${ice.stunUrls.join(', ')} (replaces
 if (brokerUrl && !brokerOnly)
   console.warn('  note: BROKER without BROKER_ONLY keeps the public MQTT brokers as fallback (third parties see room keys).');
 
-// Opt-in gameplay dataset (docs/PRIVACY.md, docs/DATASET.md "Field collection", relay/README.md).
-// THE KILL SWITCH: without DATASET_RELAY_URL nothing of it reaches the site -- no toggle in the
+// Anonymous field data (docs/PRIVACY.md, docs/DATASET.md "Field collection", relay/README.md).
+// THE KILL SWITCH: without DATASET_RELAY_URL nothing of it reaches the site -- no notice, no data row in the
 // About panel, no dataset*.js files, no upload code. dataset-killswitch-test.mjs checks both ways.
 const datasetRelayUrl = (process.env.DATASET_RELAY_URL || '').trim().replace(/\/+$/, '');
 if (datasetRelayUrl) {
@@ -133,7 +133,7 @@ if (datasetRelayUrl) {
   }
   console.log(`gameplay dataset: COMPILED IN, uploads go to ${datasetRelayUrl}`);
 } else {
-  console.log('gameplay dataset: not compiled in (set DATASET_RELAY_URL to enable the opt-in toggle)');
+  console.log('gameplay dataset: not compiled in (set DATASET_RELAY_URL to compile it in)');
 }
 
 // Per-stream build ceiling: DATASET_STREAMS="errors=on,watchdog=on,replays=optin,result=on:0.5"
