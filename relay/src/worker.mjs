@@ -5,6 +5,7 @@
 //
 //   POST /v1/replay    multipart/form-data: "replay" = gzipped anonymised .rep, "sidecar" = JSON
 //   POST /v1/snapshot  text/plain: a JSON envelope around one watchdog snapshot
+//   GET  /v1/config    the per-stream switches the page obeys (STREAM_CONFIG var, budgets)
 //   OPTIONS            CORS preflight, for the allowed site origin(s) only
 //
 // What it never does: read or store the client's IP address (no CF-Connecting-IP, X-Forwarded-For,
@@ -20,7 +21,11 @@
 import {
   LIMITS, SchemaError, checkSidecar, checkSnapshotEnvelope, replayKeys, snapshotKey, sessionPrefix,
 } from './schema.mjs';
+import { parseRelayConfig, streamOff, STREAMS } from './config.mjs';
+import { takeBudget, budgetSpent } from './budget.mjs';
 import { readReplayHeader, isAnonymised, HeaderError } from './replay-header.mjs';
+
+export { BudgetCounter } from './budget.mjs';   // wrangler requires the Durable Object class in the main module
 
 const WRITE_ONCE = () => ({ onlyIf: new Headers({ 'If-None-Match': '*' }) });
 
@@ -93,6 +98,8 @@ async function handleReplay(request, env, origin, now) {
   try { sc = JSON.parse(sidecarText); checkSidecar(sc); } catch (e) {
     return respond(400, { error: 'sidecar: ' + (e instanceof SchemaError ? e.message : 'not JSON') }, origin);
   }
+  const cfg = parseRelayConfig(env.STREAM_CONFIG).streams.replays;
+  if (streamOff(cfg)) return respond(403, { error: 'stream off' }, origin);
   const gz = new Uint8Array(await file.arrayBuffer());
   if (gz.length < 20 || gz[0] !== 0x1f || gz[1] !== 0x8b || gz[2] !== 8) return respond(400, { error: 'replay is not gzip' }, origin);
   let raw, head;
@@ -118,6 +125,7 @@ async function handleReplay(request, env, origin, now) {
   if (!burstOk('r', sc.session, LIMITS.replaysPerMinute, now)) return respond(429, { error: 'slow down' }, origin);
   const prefix = sessionPrefix('replays', now, sc.build, sc.session);
   if (await dailyCount(env, prefix, '.rep.gz', LIMITS.replaysPerDay) >= LIMITS.replaysPerDay) return respond(429, { error: 'daily limit' }, origin);
+  if (!(await takeBudget(env, 'replays', cfg.dailyBudget, now))) return respond(429, { error: 'daily budget' }, origin);
 
   const keys = replayKeys(now, sc);
   const put1 = await env.DATASET.put(keys.rep, gz, { ...WRITE_ONCE(), httpMetadata: { contentType: 'application/gzip' } });
@@ -151,9 +159,12 @@ async function handleSnapshot(request, env, origin, now) {
   try { e = JSON.parse(text); checkSnapshotEnvelope(e); } catch (x) {
     return respond(400, { error: 'snapshot: ' + (x instanceof SchemaError ? x.message : 'not JSON') }, origin);
   }
+  const cfg = parseRelayConfig(env.STREAM_CONFIG).streams.watchdog;
+  if (streamOff(cfg)) return respond(403, { error: 'stream off' }, origin);
   if (!burstOk('s', e.session, LIMITS.snapshotsPerMinute, now)) return respond(429, { error: 'slow down' }, origin);
   const prefix = sessionPrefix('snapshots', now, e.build, e.session);
   if (await dailyCount(env, prefix, '.json', LIMITS.snapshotsPerDay) >= LIMITS.snapshotsPerDay) return respond(429, { error: 'daily limit' }, origin);
+  if (!(await takeBudget(env, 'watchdog', cfg.dailyBudget, now))) return respond(429, { error: 'daily budget' }, origin);
   const record = JSON.stringify({ ...e, received: new Date(Math.floor(now / 1000) * 1000).toISOString() }) + '\n';
   // Two snapshots in the same millisecond: the next free millisecond, never an overwrite.
   for (let i = 0; i < 5; i++) {
@@ -163,16 +174,35 @@ async function handleSnapshot(request, env, origin, now) {
   return respond(409, { error: 'already stored' }, origin);
 }
 
+// What the page may do, per stream. A stream that is switched off, or whose budget for today is
+// spent, is reported as mode 'off' so pages stop sending; the budget itself is not disclosed.
+async function handleConfig(env, origin, now) {
+  const { streams } = parseRelayConfig(env.STREAM_CONFIG);
+  const out = {};
+  for (const name of STREAMS) {
+    const { enabled, dailyBudget, mode, ...rest } = streams[name];
+    const off = streamOff(streams[name]) || (dailyBudget !== undefined && await budgetSpent(env, name, dailyBudget, now));
+    out[name] = { ...rest, mode: off ? 'off' : mode };
+  }
+  const r = respond(200, { formatVersion: 2, streams: out }, origin);
+  r.headers.set('Cache-Control', 'public, max-age=300');
+  return r;
+}
+
 export async function handle(request, env, now = Date.now()) {
   const url = new URL(request.url);
   const origin = request.headers.get('Origin') || '';
   const ok = allowedOrigins(env).includes(origin);
-  const route = url.pathname === '/v1/replay' || url.pathname === '/v1/snapshot';
+  const route = url.pathname === '/v1/replay' || url.pathname === '/v1/snapshot' || url.pathname === '/v1/config';
   if (!route) return respond(404, { error: 'not found' }, ok ? origin : null);
+  if (url.pathname === '/v1/config' && request.method === 'GET') {
+    // Public and read-only: any origin may fetch it, but only the site's gets CORS headers.
+    try { return await handleConfig(env, ok ? origin : null, now); } catch { return respond(500, { error: 'internal error' }, ok ? origin : null); }
+  }
   if (request.method === 'OPTIONS') {
     if (!ok) return new Response(null, { status: 403 });
     return new Response(null, { status: 204, headers: {
-      'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400', Vary: 'Origin' } });
   }
   if (request.method !== 'POST') return respond(405, { error: 'method not allowed' }, ok ? origin : null);

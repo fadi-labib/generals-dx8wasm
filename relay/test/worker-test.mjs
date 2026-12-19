@@ -14,6 +14,8 @@ import { fileURLToPath } from 'node:url';
 import { handle, _resetLimiter } from '../src/worker.mjs';
 import { LIMITS, checkSidecar, SchemaError } from '../src/schema.mjs';
 import { R2Stub } from '../r2-stub.mjs';
+import { BudgetNamespaceStub } from '../budget-stub.mjs';
+import { parseRelayConfig } from '../src/config.mjs';
 import { synthReplay, MP_OPTIONS } from '../../web-runtime/dataset/synth-replay.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -234,9 +236,113 @@ const fresh = () => { _resetLimiter(); const r2 = new R2Stub(); return { r2, env
   eq(res.status, 429, 'daily snapshot cap per session (counted in R2) -> 429');
 }
 
+// ---------------------------------------------------------------- /v1/config, stream switches, daily budgets
+{
+  const cfgEnv = (streamConfig) => { const f = fresh(); f.env.BUDGET = new BudgetNamespaceStub(); if (streamConfig !== undefined) f.env.STREAM_CONFIG = streamConfig; return f; };
+  const getConfig = (env, origin = ORIGIN, now = NOW) => handle(new Request('https://relay.example/v1/config', { method: 'GET', headers: origin ? { Origin: origin } : {} }), env, now);
+  const STREAMS4 = ['errors', 'watchdog', 'replays', 'result'];
+
+  // (a) defaults: all four streams on, sample 1, no budgets in the body
+  { const { env } = cfgEnv();
+    const res = await getConfig(env);
+    eq(res.status, 200, 'GET /v1/config -> 200');
+    eq(res.headers.get('Cache-Control'), 'public, max-age=300', 'config is cacheable for 5 minutes');
+    eq(res.headers.get('Access-Control-Allow-Origin'), ORIGIN, 'config carries CORS for the site');
+    const body = await res.json();
+    eq(body.formatVersion, 2, 'config formatVersion 2');
+    eq(Object.keys(body.streams), STREAMS4, 'config lists exactly errors, watchdog, replays, result');
+    ok(STREAMS4.every((n) => body.streams[n].mode === 'on' && body.streams[n].sample === 1), 'every stream on, sample 1 by default');
+    ok(!JSON.stringify(body).includes('dailyBudget') && !JSON.stringify(body).includes('enabled'), 'no dailyBudget/enabled keys in the body');
+    eq(body.streams.errors.maxPerTab, 20, 'errors.maxPerTab default is served');
+    eq(body.streams.replays.minFrames, 300, 'replays.minFrames default is served');
+    eq(body.streams.replays.modes, ['skirmish', 'multiplayer'], 'replays.modes default is served');
+  }
+  // (b) replays disabled: 403, R2 untouched, config says off
+  { const { r2, env } = cfgEnv('{"replays":{"enabled":false}}');
+    const anon = anonymise(synthReplay());
+    const res = await handle(await replayRequest({ gz: gzipSync(anon.bytes), sidecar: sidecarFor(anon) }), env, NOW);
+    eq(res.status, 403, 'replay POST on a disabled stream -> 403');
+    eq(await res.json(), { error: 'stream off' }, '...with {error:"stream off"}');
+    eq(r2.keys(), [], '...and nothing is stored');
+    eq((await (await getConfig(env)).json()).streams.replays.mode, 'off', 'config reports the disabled stream as off');
+    const sres = await handle(snapshotRequest(snapEnv()), env, NOW);
+    eq(sres.status, 201, 'other streams keep working');
+  }
+  { const { r2, env } = cfgEnv('{"watchdog":{"mode":"off"}}');
+    const res = await handle(snapshotRequest(snapEnv()), env, NOW);
+    eq(res.status, 403, 'snapshot POST with watchdog mode off -> 403'); eq(r2.keys(), [], '...nothing stored');
+  }
+  // (c) daily budget: third snapshot of the day -> 429, next UTC day -> 201
+  { const { r2, env } = cfgEnv('{"watchdog":{"dailyBudget":2}}');
+    const snap = (i, at) => handle(snapshotRequest(snapEnv({ session: String(i).repeat(32) })), env, at);
+    eq((await snap(1, NOW)).status, 201, 'budget: first snapshot stored');
+    eq((await getConfig(env, ORIGIN, NOW + 1).then((r) => r.json())).streams.watchdog.mode, 'on', 'config: budget not yet spent -> on');
+    eq((await snap(2, NOW + 1)).status, 201, 'budget: second snapshot stored');
+    const third = await snap(3, NOW + 2);
+    eq(third.status, 429, 'budget: third snapshot of the day -> 429');
+    eq(await third.json(), { error: 'daily budget' }, '...with {error:"daily budget"}');
+    eq(r2.keys().length, 2, '...and nothing more is stored');
+    eq((await getConfig(env, ORIGIN, NOW + 3).then((r) => r.json())).streams.watchdog.mode, 'off', 'config: spent budget -> mode off');
+    eq((await getConfig(env, ORIGIN, NOW + 3).then((r) => r.json())).streams.replays.mode, 'on', '...other streams unaffected');
+    const nextDay = Date.UTC(2026, 11, 14, 0, 0, 1);
+    eq((await snap(3, nextDay)).status, 201, 'budget: next UTC day -> 201 again');
+    eq((await getConfig(env, ORIGIN, nextDay).then((r) => r.json())).streams.watchdog.mode, 'on', 'config: next day -> on again');
+  }
+  // replay budget
+  { const { r2, env } = cfgEnv('{"replays":{"dailyBudget":0}}');
+    const anon = anonymise(synthReplay());
+    const res = await handle(await replayRequest({ gz: gzipSync(anon.bytes), sidecar: sidecarFor(anon) }), env, NOW);
+    eq(res.status, 429, 'replay with a spent budget -> 429'); eq(r2.keys(), [], '...nothing stored');
+    eq((await res.json()).error, 'daily budget', '...error is "daily budget"');
+  }
+  // a refused (invalid) upload does not consume budget: schema validation comes first
+  { const { env } = cfgEnv('{"watchdog":{"dailyBudget":1}}');
+    eq((await handle(snapshotRequest(snapEnv({ extra: 1 })), env, NOW)).status, 400, 'invalid snapshot -> 400');
+    eq((await handle(snapshotRequest(snapEnv()), env, NOW)).status, 201, '...and it did not use the budget');
+  }
+  // (d) garbage STREAM_CONFIG -> defaults, never 500
+  for (const g of ['{', '', 'null', '[]', '"x"', '{"replays":5}', '{"replays":{"mode":"bogus","sample":"x","dailyBudget":-3}}']) {
+    const { env } = cfgEnv(g);
+    const res = await getConfig(env);
+    eq(res.status, 200, `STREAM_CONFIG ${JSON.stringify(g)} -> config 200`);
+    ok(Object.values((await res.json()).streams).every((s) => s.mode === 'on' && s.sample === 1), `STREAM_CONFIG ${JSON.stringify(g)} -> defaults`);
+    eq((await handle(snapshotRequest(snapEnv()), env, NOW)).status, 201, `STREAM_CONFIG ${JSON.stringify(g)}: uploads still work`);
+  }
+  // (e) sample clamped to 0..1; unknown keys dropped
+  { const { env } = cfgEnv('{"errors":{"sample":7,"evil":1},"watchdog":{"sample":-2},"replays":{"sample":0.25,"minFrames":600},"bogus":{"mode":"off"}}');
+    const body = await (await getConfig(env)).json();
+    eq(body.streams.errors.sample, 1, 'sample 7 is served as 1');
+    eq(body.streams.watchdog.sample, 0, 'sample -2 is served as 0');
+    eq(body.streams.replays.sample, 0.25, 'sample 0.25 passes through');
+    eq(body.streams.replays.minFrames, 600, 'a known extra can be overridden');
+    ok(!('evil' in body.streams.errors) && !('bogus' in body.streams), 'unknown keys are dropped');
+    eq(parseRelayConfig(undefined).streams.errors.dailyBudget, 50000, 'parseRelayConfig(undefined) -> defaults');
+    eq(parseRelayConfig(undefined).streams.watchdog.dailyBudget, 5000, 'watchdog default budget');
+    eq(parseRelayConfig(undefined).streams.replays.dailyBudget, 20000, 'replays default budget');
+  }
+  // (f) non-allowed origin: still readable, but no CORS header
+  { const { env } = cfgEnv();
+    for (const o of ['https://evil.example', null]) {
+      const res = await getConfig(env, o);
+      eq(res.status, 200, 'config GET from a foreign/no origin works');
+      eq(res.headers.get('Access-Control-Allow-Origin'), null, 'config GET from a foreign/no origin has no Access-Control-Allow-Origin');
+    }
+  }
+  // without a BUDGET binding (local dev) budgets are skipped
+  { const { env } = fresh(); env.STREAM_CONFIG = '{"watchdog":{"dailyBudget":0}}';
+    eq((await handle(snapshotRequest(snapEnv()), env, NOW)).status, 201, 'no BUDGET binding -> budget not enforced');
+  }
+  // the binding and migration are in wrangler.toml, and the DO class is exported by the main module
+  { const toml = readFileSync(join(here, '..', 'wrangler.toml'), 'utf8');
+    ok(/\[\[durable_objects\.bindings\]\]\s*\nname = "BUDGET"\s*\nclass_name = "BudgetCounter"/.test(toml), 'wrangler.toml binds BUDGET -> BudgetCounter');
+    ok(/new_sqlite_classes = \["BudgetCounter"\]/.test(toml), 'wrangler.toml migrates BudgetCounter');
+    const w = await import('../src/worker.mjs'); ok(typeof w.BudgetCounter === 'function', 'worker.mjs exports BudgetCounter');
+  }
+}
+
 // ---------------------------------------------------------------- no IP handling, anywhere
 {
-  for (const f of ['src/worker.mjs', 'src/schema.mjs', 'src/replay-header.mjs']) {
+  for (const f of ['src/worker.mjs', 'src/schema.mjs', 'src/replay-header.mjs', 'src/config.mjs', 'src/budget.mjs']) {
     const code = readFileSync(join(here, '..', f), 'utf8').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
     ok(!/cf-connecting-ip|x-forwarded-for|x-real-ip|true-client-ip|request\.cf\b|\.cf\./i.test(code), `${f}: never reads an IP header or request.cf`);
     ok(!/console\.(log|info|warn|error)/.test(code), `${f}: logs nothing about requests`);

@@ -12,7 +12,10 @@ docs/PRIVACY.md and the consent text in `web/dataset.js`.
 
 | File | What |
 |---|---|
-| `src/worker.mjs` | the Worker: `POST /v1/replay`, `POST /v1/snapshot`, CORS preflight |
+| `src/worker.mjs` | the Worker: `POST /v1/replay`, `POST /v1/snapshot`, `GET /v1/config`, CORS preflight |
+| `src/config.mjs` | parses the `STREAM_CONFIG` var into per-stream switches (`GET /v1/config`) |
+| `src/budget.mjs` | `BudgetCounter` Durable Object: daily upload budget per stream |
+| `budget-stub.mjs` | in-memory stand-in for the `BUDGET` namespace (tests, local relay) |
 | `src/schema.mjs` | limits, sidecar and snapshot schemas, R2 key layout (shared with the tests and the local relay) |
 | `src/replay-header.mjs` | independent replay-header reader: refuses a replay that still holds player names |
 | `wrangler.toml` | Worker name, R2 binding `DATASET` -> bucket `gx-gameplay-dataset`, allowed origin |
@@ -75,6 +78,29 @@ It leaves two small test objects under the all-zero session
 (R2 > gx-gameplay-dataset), or let the next monthly pull archive them. If the second line says
 `201` instead of `409`, R2 did not honour the conditional put: do not run the monthly pull until
 that is fixed.
+
+## Stream switches and daily budgets
+
+Four streams: `errors`, `watchdog` (snapshots), `replays`, `result` (rides in the replay sidecar; its
+switch only strips `result` from the stored sidecar). `GET /v1/config` tells pages what to do
+(`mode` `off | optin | on`, `sample` 0..1, plus per-stream extras); it is cached for 5 minutes. A
+stream that is off, or whose budget for the UTC day is spent, is reported as `off`. An upload to an
+off stream gets `403 {"error":"stream off"}`; one over the day's budget gets
+`429 {"error":"daily budget"}` (the page stops that stream for the tab).
+
+Turn a stream off (or lower it) without a new site build, from `relay/`. The value is JSON; unknown
+keys are ignored, a missing or broken value means "everything on":
+
+```bash
+npx wrangler deploy --var STREAM_CONFIG:'{"replays":{"mode":"off"},"watchdog":{"sample":0.5,"dailyBudget":2000}}'
+```
+
+Or edit the `STREAM_CONFIG` variable in the dashboard (Workers > gx-dataset-relay > Settings >
+Variables). Defaults: `errors` 50000/day, `watchdog` 5000/day, `replays` 20000/day.
+
+The budgets are counted in a Durable Object (`BudgetCounter`, binding `BUDGET`, one per stream and
+day), which needs the **Workers Paid plan ($5/month)**. `wrangler.toml` always binds it. Without the
+binding (the local relay with no budget stub) budget checks are skipped.
 
 ## Switch it on in the site
 

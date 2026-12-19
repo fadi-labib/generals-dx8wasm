@@ -10,7 +10,9 @@
 //   - a stored snapshot passes checkSnapshotEnvelope;
 //   - nothing is stored for a request that was not answered 201.
 // Families: S sidecar fields, R replay bytes (header edits, gzip damage), H the HTTP envelope
-// (method, path, origin, headers, multipart shape), N snapshot envelopes.
+// (method, path, origin, headers, multipart shape), N snapshot envelopes, C STREAM_CONFIG variants
+// (garbage, switches, budgets) with /v1/config GETs: never 500, an off or spent stream never stores,
+// and the config body never leaks dailyBudget/enabled.
 // Usage: node relay/test/relay-fuzz-test.mjs   env: SEED (1), ITER (1500 per family)
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -23,6 +25,7 @@ import { handle, _resetLimiter } from '../src/worker.mjs';
 import { checkSidecar, checkSnapshotEnvelope } from '../src/schema.mjs';
 import { readReplayHeader, isAnonymised } from '../src/replay-header.mjs';
 import { R2Stub } from '../r2-stub.mjs';
+import { BudgetNamespaceStub } from '../budget-stub.mjs';
 import { synthReplay, SKIRMISH_OPTIONS, MP_OPTIONS } from '../../web-runtime/dataset/synth-replay.mjs';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -42,7 +45,7 @@ const ORIGIN = 'https://generals.fadilabib.com';
 const CANARIES = ['QXZCANARY', 'Alice Liddell', 'ALICE-HOME-PC', '192.168.77.7'];
 const canaryIn = (buf) => CANARIES.find((c) => [Buffer.from(c, 'latin1'), Buffer.from(c, 'utf16le')].some((n) => buf.includes(n)));
 const KEY = /^v1\/(replays|snapshots)\/\d{4}\/\d{2}\/\d{2}\/[A-Za-z0-9_-][A-Za-z0-9._-]*\/[0-9a-f]{32}\/[A-Za-z0-9_-][A-Za-z0-9._-]*\.(rep\.gz|json)$/;
-const ANSWERS = new Set([201, 204, 400, 403, 404, 405, 409, 411, 413, 415, 422, 429]);
+const ANSWERS = new Set([200, 201, 204, 400, 403, 404, 405, 409, 411, 413, 415, 422, 429]);
 const BUILD = { game: '68bd801', engine: 'f44cb21', dx8wasm: '1a2b3c4', date: '2026-12-13' };
 let NOW = Date.UTC(2026, 11, 13, 10, 0, 0);
 
@@ -74,14 +77,17 @@ const randValue = (d = 0) => pick([
 const headerMap = (opts) => { const m = /(?:^|;)M=[0-9a-f]{2}([^;]*);/.exec(opts); return m ? m[1] : null; };
 
 const stats = { requests: 0, stored: 0, byStatus: {} };
-async function send(req, label, { expectStored = null } = {}) {
+async function send(req, label, { expectStored = null, streamConfig, budget = true, json = null } = {}) {
   _resetLimiter();
   const r2 = new R2Stub();
   const env = { DATASET: r2, ALLOWED_ORIGINS: ORIGIN };
+  if (budget) env.BUDGET = new BudgetNamespaceStub();
+  if (streamConfig !== undefined) env.STREAM_CONFIG = streamConfig;
   NOW += 3600 * 1000 * (1 + ri(30));
   const res = await handle(req, env, NOW);
   stats.requests++; stats.byStatus[res.status] = (stats.byStatus[res.status] || 0) + 1;
   assert.ok(ANSWERS.has(res.status), `${label}: status ${res.status} (500 = the Worker threw)`);
+  if (json) json.body = await res.clone().text();
   const keys = r2.keys();
   if (res.status !== 201) assert.equal(keys.length, 0, `${label}: stored ${keys.length} object(s) on a ${res.status}`);
   if (expectStored !== null && res.status === 201) assert.ok(expectStored, `${label}: stored something that should have been refused`);
@@ -171,6 +177,50 @@ for (let i = 0; i < ITER; i++) {
   if (op === 3) { const at = ri(text.length); text = text.slice(0, at) + pick(['"', '{', 'NaN', '1e999']) + text.slice(at); }
   const headers = { 'Content-Type': pick(['text/plain;charset=UTF-8', 'text/plain', 'application/json']), 'Content-Length': String(Buffer.byteLength(text)), Origin: ORIGIN };
   await send(new Request('https://relay.example/v1/snapshot', { method: 'POST', headers, body: text }), `N#${i}`);
+}
+
+// --- C: STREAM_CONFIG variants and /v1/config GETs ---
+const CFG_STREAMS = ['errors', 'watchdog', 'replays', 'result'];
+const randCfg = () => {
+  if (rnd() < 0.25) return pick(['{', '', 'null', '[]', '{"replays":', 'x'.repeat(ri(50)), undefined]);
+  const o = {};
+  for (const n of CFG_STREAMS.concat(rnd() < 0.2 ? ['bogus', '__proto__'] : [])) if (rnd() < 0.6) {
+    const s = {}; for (const k of ['enabled', 'mode', 'sample', 'dailyBudget', 'maxPerTab', 'minFrames', 'modes', 'evil']) if (rnd() < 0.4) s[k] = randValue();
+    if (rnd() < 0.3) s.mode = pick(['off', 'optin', 'on']);
+    if (rnd() < 0.2) s.enabled = false;
+    if (rnd() < 0.2) s.dailyBudget = pick([0, 1, 2]);
+    o[n] = rnd() < 0.1 ? randValue() : s;
+  }
+  return JSON.stringify(o);
+};
+const streamIsOff = (cfgText, name) => {
+  let j; try { j = JSON.parse(cfgText); } catch { return false; }
+  const s = j && typeof j === 'object' ? j[name] : null;
+  return !!s && typeof s === 'object' && (s.enabled === false || s.mode === 'off');
+};
+for (let i = 0; i < ITER; i++) {
+  const cfg = randCfg(); const op = ri(3);
+  if (op === 0) {            // config GET from any origin: always 200, no budget/enabled keys, only known streams
+    const holder = {};
+    const req = new Request('https://relay.example/v1/config', { method: 'GET', headers: pick([{ Origin: ORIGIN }, { Origin: 'https://evil.example' }, {}]) });
+    assert.equal(await send(req, `C-get#${i}`, { streamConfig: cfg, json: holder, budget: rnd() < 0.8 }), 200, `C-get#${i}: config GET must answer 200 (cfg ${cfg})`);
+    const body = JSON.parse(holder.body);
+    assert.deepEqual(Object.keys(body.streams), CFG_STREAMS, `C-get#${i}: stream list`);
+    assert.ok(!/dailyBudget|"enabled"/.test(holder.body), `C-get#${i}: body leaks a budget/enabled key`);
+    for (const n of CFG_STREAMS) {
+      assert.ok(['off', 'optin', 'on'].includes(body.streams[n].mode) && body.streams[n].sample >= 0 && body.streams[n].sample <= 1, `C-get#${i}: ${n} ${JSON.stringify(body.streams[n])}`);
+      if (streamIsOff(cfg, n)) assert.equal(body.streams[n].mode, 'off', `C-get#${i}: ${n} switched off but served ${body.streams[n].mode}`);
+    }
+  } else if (op === 1) {     // a snapshot under that config: an off stream answers 403 and never stores
+    const e = { formatVersion: 1, session: hex(32), build: { ...BUILD }, browser: { family: 'Firefox', version: '140' }, t: NOW, snapshot: { verdict: 'x', clicks: { page: 1 } } };
+    const text = JSON.stringify(e);
+    const st = await send(new Request('https://relay.example/v1/snapshot', { method: 'POST', headers: { 'Content-Type': 'text/plain', 'Content-Length': String(text.length), Origin: ORIGIN }, body: text }), `C-snap#${i}`, { streamConfig: cfg });
+    if (streamIsOff(cfg, 'watchdog')) assert.equal(st, 403, `C-snap#${i}: off watchdog stream must answer 403 (cfg ${cfg})`);
+  } else {                   // a replay under that config
+    const v = valid();
+    const st = await send(await multipart([['sidecar', JSON.stringify(v.sc)], ['replay', v.gz]]), `C-rep#${i}`, { streamConfig: cfg });
+    if (streamIsOff(cfg, 'replays')) assert.equal(st, 403, `C-rep#${i}: off replays stream must answer 403 (cfg ${cfg})`);
+  }
 }
 
 console.log(`status counts: ${Object.entries(stats.byStatus).map(([k, v]) => `${k}:${v}`).join(' ')}`);
