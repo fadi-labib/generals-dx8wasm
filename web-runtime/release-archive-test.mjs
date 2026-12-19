@@ -28,7 +28,7 @@ esac
 exit 9
 `, { mode: 0o755 });
 
-function mkDist(name, { wasm = true, extra = [], setup } = {}) {
+function mkDist(name, { wasm = true, extra = [], setup, stamp } = {}) {
   const d = path.join(tmp, name);
   const g = path.join(d, 'GeneralsMD');
   fs.mkdirSync(g, { recursive: true });
@@ -39,7 +39,7 @@ function mkDist(name, { wasm = true, extra = [], setup } = {}) {
   fs.writeFileSync(path.join(g, 'glue.mjs'), 'm');
   fs.writeFileSync(path.join(g, 'telemetry.js'), 'not engine glue');
   fs.writeFileSync(path.join(g, 'index.html'),
-    '<html><script>window.__gxBuild={"game":"abc1234","engine":"e5e5e5e","sdk":"5d5d5d5","date":"2026-12-15"};</script></html>');
+    '<html><script>window.__gxBuild=' + JSON.stringify(stamp || { game: 'abc1234', engine: 'e5e5e5e', sdk: '5d5d5d5', date: '2026-12-15' }) + ';</script></html>');
   for (const e of extra) { fs.mkdirSync(path.dirname(path.join(g, e)), { recursive: true }); fs.writeFileSync(path.join(g, e), 'x'); }
   if (setup) setup(d, g);
   return d;
@@ -114,6 +114,24 @@ try {
   ok(r.status === 0, 're-run setup ok');
   r = run(mkDist('d10'), { ARCH: A });
   ok(r.status === 0, 'same archive re-run -> exit 0 ' + r.stderr);
+
+  // incomplete or malformed build stamp
+  for (const [label, st] of [['sdk', { game: 'abc1234', engine: 'e5e5e5e' }], ['engine', { game: 'abc1234', sdk: '5d5d5d5' }],
+                              ['game', { engine: 'e5e5e5e', sdk: '5d5d5d5' }], ['sdk', { game: 'abc1234', engine: 'e5e5e5e', sdk: '?' }]]) {
+    const x = bail('stamp without valid ' + label, mkDist('s' + label + (archN++), { stamp: st }));
+    ok(new RegExp('__gxBuild\\.' + label).test(x.stderr), 'stamp error names ' + label);
+  }
+
+  // archive path symlinks and sidecar handling
+  const B = path.join(tmp, 'symarch'); fs.mkdirSync(B);
+  fs.symlinkSync(path.join(tmp, 'nowhere'), path.join(B, nm));
+  bail('broken symlink at archive path', mkDist('d12'), { ARCH: B });
+  ok(!fs.existsSync(path.join(tmp, 'nowhere')), 'nothing written through the symlink');
+  fs.rmSync(path.join(A, nm + '.sha256'));
+  r = run(mkDist('d10'), { ARCH: A });
+  ok(r.status === 0 && fs.existsSync(path.join(A, nm + '.sha256')), 'missing sidecar rewritten on accepted re-run');
+  fs.writeFileSync(path.join(A, nm + '.sha256'), '0'.repeat(64) + '  ' + nm + '\n');
+  bail('wrong sidecar', mkDist('d10'), { ARCH: A });
 
   // failed upload leaves no local copy
   r = run(mkDist('d11'), { GH_FAIL_UPLOAD: '1' });

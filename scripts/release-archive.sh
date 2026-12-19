@@ -40,7 +40,12 @@ node -e '
   const m = fs.readFileSync(process.argv[1], "utf8").match(/window\.__gxBuild=(\{[^<]*?\});/);
   if (!m) { console.error("release-archive: no window.__gxBuild in index.html"); process.exit(1); }
   const b = JSON.parse(m[1]);
-  if (!b.game) { console.error("release-archive: __gxBuild has no game"); process.exit(1); }
+  for (const k of ["game", "engine", "sdk"]) {
+    if (typeof b[k] !== "string" || !/^[0-9a-f]{7,40}$/.test(b[k])) {
+      console.error("release-archive: __gxBuild." + k + " is missing or not a 7-40 char hex hash: " + JSON.stringify(b[k]));
+      process.exit(1);
+    }
+  }
   fs.writeFileSync(process.argv[2], JSON.stringify({ game: b.game, engine: b.engine, dx8wasm: b.sdk, date: b.date }, null, 2) + "\n");
 ' "$gmd/index.html" "$stage/build.json" || fail "could not extract build stamp"
 name_of() { node -e 'const b=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log([b.game,b.engine,b.dx8wasm].join("-"))' "$1"; }
@@ -65,9 +70,16 @@ size=$(wc -c < "$out" | tr -d ' ')
 # A build is never overwritten: an archived file with different content stops the release.
 arch=${GX_BUILD_ARCHIVE:-$HOME/gx-dataset/builds}
 sha=$(sha256sum "$out" | cut -d' ' -f1)
+[ ! -L "$arch/$name" ] || fail "$arch/$name is a symlink: refusing to write through it"
+[ ! -L "$arch/$name.sha256" ] || fail "$arch/$name.sha256 is a symlink: refusing to write through it"
+have=0
 if [ -e "$arch/$name" ]; then
+  have=1
   old=$(sha256sum "$arch/$name" | cut -d' ' -f1)
   [ "$old" = "$sha" ] || fail "$arch/$name already exists with different content (sha256 $old, new $sha); refusing to overwrite an archived build"
+  if [ -e "$arch/$name.sha256" ]; then
+    [ "$(cut -d' ' -f1 < "$arch/$name.sha256")" = "$sha" ] || fail "$arch/$name.sha256 does not match $name"
+  fi
 fi
 
 gh release upload "$tag" "$out" --clobber || fail "gh release upload failed"
@@ -80,6 +92,6 @@ listed=$(gh release view "$tag" --json assets | node -e '
 [ "$listed" = "$size" ] || fail "release $tag lists $name as $listed bytes, uploaded $size"
 
 mkdir -p "$arch"
-cp "$out" "$arch/"
-(cd "$arch" && sha256sum "$name" > "$name.sha256")
+if [ "$have" = 0 ]; then cp "$out" "$arch/"; fi
+if [ ! -e "$arch/$name.sha256" ]; then (cd "$arch" && sha256sum "$name" > "$name.sha256"); fi
 echo "archived $name ($size bytes) on release $tag and in $arch"
