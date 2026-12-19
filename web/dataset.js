@@ -88,6 +88,14 @@
   // the small streams add at most 4 x 8 KB + 3 x 64 KB on top.
   var QUEUE_ITEMS = { replays: 2, watchdog: 3, errors: 4 }, QUEUE_BYTES = 4 * 1024 * 1024;
   var ERR_PRECLIP = 4096;               // raw error text is cut to this before any scrub work
+  // The pre-clip can cut a secret in two, and scrub() does not recognise the half that is left (a
+  // literal secret no longer matches, a shape pattern like XXXX-XXXX no longer fits). So when the
+  // cut happened, the last BOUNDARY_MARGIN characters of the scrubbed text are dropped as well: the
+  // unrecognised fragment is always at the very end, and is shorter than the secret it came from.
+  // 1024 is well above what scrub() matches in practice: room keys, host codes and fingerprints
+  // (<= 95 chars), display names, invite links and their query values (a few hundred at most).
+  // The final clips (400/200/1200/2000) are far below 4096 - 1024, so normal output is unchanged.
+  var BOUNDARY_MARGIN = 1024;
   var RETRY_MS = [5000, 30000, 120000, 600000];
   var POLL_MS = 5000;
 
@@ -463,7 +471,7 @@
   function clean(v, depth) {
     if (v === null || typeof v === 'boolean') return v;
     if (typeof v === 'number') return isFinite(v) ? v : null;
-    if (typeof v === 'string') { var s = scrub(preClip(v)); return s.length > 2000 ? s.slice(0, 2000) : s; }
+    if (typeof v === 'string') { var s = scrubBounded(v); return s.length > 2000 ? s.slice(0, 2000) : s; }
     if (depth >= 8 || typeof v !== 'object') return undefined;
     if (Array.isArray(v)) return v.slice(0, 200).map(function (x) { var c = clean(x, depth + 1); return c === undefined ? null : c; });
     var o = {}, n = 0;
@@ -500,8 +508,15 @@
     return null;
   }
   function preClip(s) { s = String(s == null ? '' : s); return s.length > ERR_PRECLIP ? s.slice(0, ERR_PRECLIP) : s; }
+  // Pre-clip, scrub, and if the pre-clip cut anything, drop the boundary region (see BOUNDARY_MARGIN).
+  function scrubBounded(s) {
+    s = String(s == null ? '' : s);
+    if (s.length <= ERR_PRECLIP) return scrub(s);
+    var t = scrub(s.slice(0, ERR_PRECLIP));
+    return t.slice(0, Math.max(0, t.length - BOUNDARY_MARGIN));
+  }
   function clipText(s, n) {
-    s = scrub(preClip(s));
+    s = scrubBounded(s);
     return s.length > n ? s.slice(0, n - 1) + '\u2026' : s;
   }
   var pendingErr = null;               // the newest error, held FOLD_MS so repeats fold into its n
@@ -531,7 +546,7 @@
       if (errorsThisPage >= resolved.errors.maxPerTab) { stats.errorsDropped++; return false; }
       var env = { formatVersion: FORMAT, session: TAB, build: build(), browser: browser(), t: now,
         matchId: matchId, frame: matchId ? lastFrame() : null, kind: rec.kind,
-        msg: clipText(raw, ERR_CLIP.msg), loc: clipText(rec.loc, ERR_CLIP.loc), stack: clipText(rec.stack, ERR_CLIP.stack), n: 1 };
+        msg: clipText(rec.msg, ERR_CLIP.msg), loc: clipText(rec.loc, ERR_CLIP.loc), stack: clipText(rec.stack, ERR_CLIP.stack), n: 1 };
       errorsThisPage++; stats.errors++;
       pendingErr = { env: env, kind: rec.kind, raw: raw, last: now, timer: setTimeout(function () { flushPendingError(false); }, FOLD_MS) };
       return true;

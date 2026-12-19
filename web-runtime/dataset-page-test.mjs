@@ -535,6 +535,28 @@ console.log('part 9b: send-time result gating, slow relay, in-flight abort');
   await ctx.close();
 }
 
+{
+  // A secret straddling the 4096-char pre-clip: the part before the cut must not leak.
+  const ctx = await newCtx();
+  const p = await open(ctx);
+  const KEY = 'ABCD-EFGH';                                  // the room key in the page URL
+  const frag6 = (t) => { const out = []; for (let i = 0; i + 6 <= KEY.length; i++) if (t.includes(KEY.slice(i, i + 6))) out.push(KEY.slice(i, i + 6)); return out; };
+  const text = 'x'.repeat(4090) + KEY + ' tail';            // 'ABCD-E' before position 4096, 'FGH' after
+  check(frag6(text.slice(0, 4096)).length > 0, 'sabotage: the fragment oracle finds the key\'s first 6 chars before the cut');
+  const t1 = Date.now();
+  await p.evaluate((x) => { window.gxDataset.error({ kind: 'uncaught error', msg: x, loc: '', stack: x }); window.gxDataset.snapshot({ verdict: 'boundary', s: x }); }, text);
+  await waitFor(() => posts(relay, t1, '/v1/error').some((e) => e.status === 201) && posts(relay, t1, '/v1/snapshot').some((e) => e.status === 201), 6000, 'boundary uploads');
+  const tab = (await state(p)).tab;
+  const ek = relay.r2.keys().find((k) => k.startsWith('v1/errors/') && k.includes(`/${tab}/`));
+  const errs = await Promise.all(relay.r2.keys().filter((k) => k.startsWith('v1/errors/') && k.includes(`/${tab}/`)).map((k) => r2Json(relay, k)));
+  const e = errs.find((j) => j.msg.startsWith('xxxx'));
+  const sk = relay.r2.keys().find((k) => k.startsWith('v1/snapshots/') && k.includes(`/${tab}/`));
+  const snapS = sk ? (await r2Json(relay, sk)).snapshot.s : null;
+  check(!!ek && !!e && typeof snapS === 'string' && frag6(e.msg).length === 0 && frag6(e.stack).length === 0 && frag6(snapS).length === 0,
+    'a room key straddling the pre-clip: no 6+ char piece of it in the sent msg, stack or snapshot string', JSON.stringify([e && frag6(e.msg + e.stack), snapS && frag6(snapS)]));
+  await ctx.close();
+}
+
 console.log('part 10: oracle self-checks (sabotage)');
 {
   // The interception oracle must see a request if one is made.
