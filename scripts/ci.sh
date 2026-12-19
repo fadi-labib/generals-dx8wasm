@@ -130,6 +130,12 @@ node web-runtime/mp-test.mjs
 # actually emitted -- docs/RESULTS-2026-08-06-angle-backend.md.
 node web-runtime/gl-backend-test.mjs
 
+# One-command live-tab platform capture (web/platform-capture.js; OPEN-ITEMS section 0d). No
+# engine and no game data, so it belongs in the fast list next to gl-backend-test: it pins the
+# traps that made past DevTools snippets lie (fps as 1000/frame.client, boot spans included,
+# tel.dropped or span-absence passing vacuously) and the GT-03 wiring for its own script tag.
+node web-runtime/platform-capture-test.mjs
+
 # Keyboard capture (web/game-keys.js). Browser but no engine: Ctrl+digit control groups must be
 # preventDefaulted (Chrome's default is switch-to-tab-N, which throws the player out mid-match),
 # text inputs must keep normal editing, propagation must never be stopped (SDL rides the same

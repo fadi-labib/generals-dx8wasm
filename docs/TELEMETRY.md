@@ -92,6 +92,17 @@ D3D8-unhandled counters, which depend on which tokens a given scene actually exe
 depends on the ring having overflowed, or `replay.crc_compared`, which only appears once
 playback comparison actually runs.
 
+## The live-tab one-command capture (`gxPlatformCapture`)
+
+For a human at a real machine (the Windows/Android runs in `OPEN-ITEMS.md` section 0d, recipe
+in `MANUAL-TESTS.md` T9), `web/platform-capture.js` defines `gxPlatformCapture()`: run
+`await gxPlatformCapture()` in DevTools during a skirmish and it summarizes a sampled window
+of `window.gxTelemetryBuffer` plus `window.__gxGL`, the About-panel build stamp and the
+browser/OS fields into one pasteable block. It encodes the rules in this file: fps from the
+`client.frames` gauge (never `1000/frame.client`), boot spans skipped, and `tel.dropped > 0`
+(or no spans) reported as INVALID rather than quoted. `web-runtime/platform-capture-test.mjs`
+pins it against fixtures with known answers; the NDJSON route below remains the harness path.
+
 ## How to read a capture
 
 `scripts/cap-shot.mjs` collects the page's console log over the capture window and splits

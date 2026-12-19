@@ -124,19 +124,19 @@ google-chrome --use-angle=gl      http://127.0.0.1:8102/    # the slow path
 google-chrome --use-angle=vulkan  http://127.0.0.1:8102/    # the fast path
 ```
 
-In the page console, during a match:
+In the page console, during a match, run the shipped capture helper:
 
 ```js
-(() => {
-  const r=(window.gxTelemetryBuffer||[]).map(l=>{try{return JSON.parse(l)}catch{return null}}).filter(Boolean);
-  const g=n=>{const a=r.filter(x=>x.n===n).map(x=>x.ms??x.v).filter(v=>typeof v==='number');
-    return a.length?+(a.reduce((x,y)=>x+y,0)/a.length).toFixed(2):null;};
-  const c=g('frame.client');
-  return { backend:(window.__gxGL||{}).backend, frame_client_ms:c, fps:c&&+(1000/c).toFixed(0),
-           buf_upload_ms:g('gl.buf_upload_ms'), buf_uploads:g('gl.buf_uploads'),
-           draws:g('gl.draws'), state_ms:g('gl.state_ms'), logic_ms:g('frame.logic') };
-})()
+await gxPlatformCapture()
 ```
+
+It prints the ANGLE backend (`window.__gxGL`), build stamp, browser, steady `frame.client`
+(boot spans excluded), fps, buffer-upload gauges and `tel.dropped` — see
+[`MANUAL-TESTS.md`](MANUAL-TESTS.md) T9. **Correction (2026-12-13):** the snippet that stood
+here derived fps as `1000/frame.client`. That formula is wrong for this port (IM-15: it
+overstated the rate roughly 3x once `frame.client` became a minority of the wall-clock frame);
+fps must come from the `client.frames` gauge or a span count over a timed window, which is
+what the helper does. The tables above predate the correction and are left as recorded.
 
 And watch the card, which is the more honest instrument — a GPU at idle clocks during gameplay means
 it is not being asked to work:

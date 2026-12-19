@@ -68,6 +68,9 @@ Open an issue: <https://github.com/fadi-labib/generals-dx8wasm/issues/new/choose
   3 seconds, filter by `gxinput` and paste those lines (the background is in
   [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md) §0p);
 - for graphics problems: the line starting `[gl] backend=` from the Console.
+- for frame-rate or platform numbers (e.g. a Windows or Android capture): in the Console during
+  a match run `await gxPlatformCapture()` and paste the block it prints (`docs/MANUAL-TESTS.md`
+  T9). It carries the build stamp, GPU, ANGLE backend and frame cost in one go.
 
 Security problems: see [`SECURITY.md`](SECURITY.md), not a public issue. What the site stores and
 sends: [`docs/PRIVACY.md`](docs/PRIVACY.md).
