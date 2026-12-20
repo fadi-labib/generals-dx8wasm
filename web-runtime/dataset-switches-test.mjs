@@ -117,8 +117,8 @@ t('unknown (future) stream names survive load -> save, bounded to 32', () => {
   const many = Array.from({ length: 50 }, (_, i) => 's' + i);
   withLS(store({ 'gx-data-choices': JSON.stringify({ v: 1, off: many, on: [] }) }), () => assert.equal(S.loadChoices().off.length, 32));
 });
-t('all: every stream off whatever off lists (so also streams a later page adds); survives load -> save', () => {
-  const r = S.resolve(ceil(), remote(), { off: [], on: ['replays'], all: true }, d0);
+t('all: every stream not ticked is off whatever off lists (so also streams a later page adds); survives load -> save', () => {
+  const r = S.resolve(ceil(), remote(), { off: [], on: [], all: true }, d0);
   for (const k of ['errors', 'watchdog', 'replays', 'result']) assert.equal(r[k].active, false, k);
   const ls = store();
   withLS(ls, () => {
@@ -130,22 +130,42 @@ t('all: every stream off whatever off lists (so also streams a later page adds);
   });
   withLS(store({ 'gx-data-choices': '{"v":1,"off":[],"on":[],"all":true}' }), () => assert.equal(S.loadChoices().all, false, 'all must be exactly 1'));
 });
-t('allOff / setChoice: all-off, then ticking one box', () => {
+t('allOff, then ticking replays: all stays, only replays active (on is an allow-list)', () => {
   const c = S.allOff({ off: ['perf'], on: ['replays'], all: false, notice: false });
   assert.deepEqual(c, { off: ['perf', 'errors', 'watchdog', 'replays', 'result'], on: [], all: true, notice: true });
   S.setChoice(c, 'replays', true, 'on');
-  assert.equal(c.all, false, 'ticking a box clears all');
+  assert.deepEqual(c, { off: ['perf', 'errors', 'watchdog', 'result'], on: ['replays'], all: true, notice: true });
   const r = S.resolve(ceil(), remote(), c, d0);
   assert.equal(r.replays.active, true);
-  for (const k of ['errors', 'watchdog', 'result']) assert.equal(r[k].active, false, k + ' stays off explicitly');
-  assert.ok(c.off.includes('perf'), 'the unknown opt-out stays');
-  // with all cleared by a tick on a stream not in off: the others still get written off
-  const d = { off: [], on: [], all: true, notice: true };
-  S.setChoice(d, 'result', true, 'optin');
-  assert.deepEqual(d, { off: ['errors', 'watchdog', 'replays'], on: ['result'], all: false, notice: true });
-  // unticking while all holds keeps all
-  const e = S.setChoice({ off: [], on: [], all: true, notice: true }, 'errors', false, 'on');
-  assert.equal(e.all, true); assert.deepEqual(e.off, ['errors']);
+  for (const k of ['errors', 'watchdog', 'result']) assert.equal(r[k].active, false, k);
+  // even a mode-on stream missing from off stays inactive while all is set, unless ticked
+  const r2 = S.resolve(ceil(), remote(), { off: [], on: ['errors'], all: true }, d0);
+  assert.deepEqual(['errors', 'watchdog', 'replays', 'result'].map((k) => r2[k].active), [true, false, false, false]);
+  // off beats on; unticking moves a stream from on to off and keeps all
+  assert.equal(S.resolve(ceil(), remote(), { off: ['errors'], on: ['errors'], all: true }, d0).errors.active, false);
+  S.setChoice(c, 'replays', false, 'on');
+  assert.deepEqual(c, { off: ['perf', 'errors', 'watchdog', 'result', 'replays'], on: [], all: true, notice: true });
+  // a ticked stream still obeys the ceiling and the relay
+  assert.equal(S.resolve(ceil(), remote({ replays: mk('off') }), { off: [], on: ['replays'], all: true }, d0).replays.active, false);
+});
+t('an unknown future stream with mode on stays inactive after Turn all off', () => {
+  // Emulate a later page that knows a fifth stream `perf`: its ceiling has perf on.
+  S.STREAMS.push('perf');
+  try {
+    const c = S.allOff({ off: [], on: [], all: false, notice: false });
+    const before = { off: ['errors', 'watchdog', 'replays', 'result'], on: [], all: true, notice: true };   // a phase-1 page's all-off
+    for (const ch of [c, before]) {
+      const r = S.resolve(ceil({ perf: mk('on') }), remote({ perf: mk('on') }), ch, { ...d0, perf: 0 });
+      assert.equal(r.perf.active, false, 'perf off for ' + JSON.stringify(ch));
+    }
+    S.setChoice(before, 'perf', true, 'on');
+    assert.equal(S.resolve(ceil({ perf: mk('on') }), null, before, { ...d0, perf: 0 }).perf.active, true, 'until the player ticks it');
+  } finally { S.STREAMS.pop(); }
+});
+t('choices survive load -> save unchanged (all, on, off, unknown names)', () => {
+  const raw = { v: 1, off: ['errors', 'perf'], on: ['replays', 'visits'], all: 1, notice: 1 };
+  const ls = store({ 'gx-data-choices': JSON.stringify(raw) });
+  withLS(ls, () => { S.saveChoices(S.loadChoices()); assert.deepEqual(JSON.parse(ls.m.get('gx-data-choices')), raw); });
 });
 t('loadChoices deletes the old gx-dataset-consent key and writes nothing', () => {
   const ls = store({ 'gx-dataset-consent': '{"on":true}' });

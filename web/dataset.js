@@ -13,8 +13,9 @@
 // the build ceiling (window.__gxDatasetCfg.ceiling), the relay's GET /v1/config (fetched at load
 // and every 10 minutes; until it first answers, or if it never does, the ceiling alone decides),
 // the player's choices (localStorage gx-data-choices, written only when the player changes
-// something or dismisses the notice; re-read when another tab changes them; "all":1 while "Turn all
-// off" holds, which covers streams a later page adds) and a per-tab random draw for sampling, each able only to lower the one before it. A 403
+// something or dismisses the notice; re-read when another tab changes them; "all":1 once "Turn all
+// off" was chosen: from then on only streams the player ticked collect, including any a later page
+// adds) and a per-tab random draw for sampling, each able only to lower the one before it. A 403
 // or a 429 "daily budget" from the relay stops that stream for the rest of the tab.
 //
 // ANONYMOUS. Uploads carry a TAB ID: 128 random bits made when this script starts, kept in memory
@@ -211,7 +212,7 @@
       shown++;
       var line = el('div'); line.style.cssText = 'display:flex;gap:6px;align-items:center;margin:3px 0';
       var box = el('input', null, 'gxdata-' + n); box.type = 'checkbox';
-      box.checked = !choices.all && choices.off.indexOf(n) < 0 && (r.mode === 'on' || choices.on.indexOf(n) >= 0);
+      box.checked = choices.off.indexOf(n) < 0 && ((r.mode === 'on' && !choices.all) || choices.on.indexOf(n) >= 0);
       box.addEventListener('change', function () { choose(n, box.checked); });
       var lab = el('label', TEXT.labels[n]); lab.htmlFor = box.id; lab.style.cursor = 'pointer';
       line.appendChild(box); line.appendChild(lab);

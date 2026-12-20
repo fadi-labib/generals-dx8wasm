@@ -130,8 +130,9 @@ game-playing AI. Error reports and watchdog snapshots help find bugs. This data 
   addresses, anything you type, file or folder paths, the page address.
 - **Your choices.** They are stored in this browser only (localStorage `gx-data-choices`: which
   streams you turned off or on, whether you chose **Turn all off**, and whether you dismissed the
-  notice), and only after you change something or dismiss the notice. **Turn all off** also covers
-  kinds of data a later version of the site may add: they stay off until you tick a box again. Nothing else identifying is stored on your device. Switching a
+  notice), and only after you change something or dismiss the notice. After **Turn all off**, only
+  the kinds you tick again are sent, one box at a time; this also covers kinds of data a later
+  version of the site may add, which stay off for you unless you tick their box. Nothing else identifying is stored on your device. Switching a
   stream off stops its sending at once and drops anything of it still waiting. The site operator can
   also lower a stream remotely (switch it off, ask for opt-in, or sample only part of the tabs);
   this can only reduce collection, never add a stream. Daily budgets on the relay can stop a stream

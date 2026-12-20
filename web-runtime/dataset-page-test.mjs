@@ -315,7 +315,8 @@ console.log('part 5: per-stream choice in the About panel');
 for (const k of ALL) await page.click(`#gxdata-${k}`);
 await page.click('#gxdata-replays');
 const c2 = await choices(page);
-check(c2 && JSON.stringify(c2.off) === '["replays"]' && c2.on.length === 0 && !('all' in c2), 'ticking clears all and removes a stream from off; unticking adds it back', JSON.stringify(c2));
+check(c2 && JSON.stringify(c2.off) === '["replays"]' && JSON.stringify(c2.on) === '["errors","watchdog","result"]' && c2.all === 1,
+  'after Turn off, ticking moves a stream from off to on (all stays set); unticking moves it back', JSON.stringify(c2));
 const s5 = await state(page);
 check(!s5.streams.replays.active && s5.streams.errors.active && s5.streams.watchdog.active, 'only replays is inactive', JSON.stringify(s5.streams));
 const t10 = Date.now();
@@ -328,8 +329,8 @@ await page.click('#gxdataalloff');
 { const s = await state(page), c = await choices(page); check(ALL.every((k) => !s.streams[k].active && c.off.includes(k)) && c.all === 1, 'Turn all off in the About panel switches every stream off and writes all: 1', JSON.stringify(c)); }
 await page.click('#gxdata-errors');
 { const s = await state(page), c = await choices(page);
-  check(s.streams.errors.active && ['watchdog', 'replays', 'result'].every((k) => !s.streams[k].active && c.off.includes(k)) && !('all' in c),
-    'ticking one box after Turn all off: all cleared, only that stream on, the others written off', JSON.stringify(c)); }
+  check(s.streams.errors.active && ['watchdog', 'replays', 'result'].every((k) => !s.streams[k].active) && c.all === 1 && JSON.stringify(c.on) === '["errors"]',
+    'ticking one box after Turn all off: all stays, only that stream on (listed in on)', JSON.stringify(c)); }
 // a phase-2 page's opt-out of a stream this page does not know survives this page's saves
 await page.evaluate(() => { const c = JSON.parse(localStorage.getItem('gx-data-choices')); c.off.push('perf'); localStorage.setItem('gx-data-choices', JSON.stringify(c)); });
 await page.reload(); await installFS(page); await openAbout(page);

@@ -493,9 +493,10 @@ Not collected yet (phase 2): `perf`, `setup`, `visits` (docs/OPEN-ITEMS.md).
 
 The player's choices are the only thing stored (localStorage `gx-data-choices`, written only after a
 change or a dismissed notice): `{"v":1,"off":[...],"on":[...],"all":1,"notice":1}`. `off` lists
-streams switched off, `on` opt-in streams ticked; `all` is present while **Turn all off** holds and
-switches off every stream, including ones a later page adds. Ticking any box clears `all` and writes
-every other stream the page knows into `off`, so only the ticked one comes back. Names the page does
+streams switched off, `on` opt-in streams ticked; `all` is set by **Turn all off** and is not cleared by
+ticking a box: while it is set, `on` is an allow-list for every stream (mode `on` included), so only
+streams the player ticked since collect, and a stream a later page adds stays off for that player.
+A tick moves a stream from `off` to `on`, an untick the reverse; `off` beats `on`. Names the page does
 not know are kept (at most 32, each `/^[a-z][a-z0-9_-]{0,31}$/`), so an older page never erases a
 newer page's opt-out (`web/dataset-switches.js`). The page re-reads the relay's `GET /v1/config`
 every 10 minutes and follows choice changes made in other tabs (the `storage` event).

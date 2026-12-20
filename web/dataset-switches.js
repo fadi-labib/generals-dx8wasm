@@ -65,10 +65,11 @@
         res[k] = v;
       });
       // `off` always wins: a stream the player switched off stays off even if a stale `on` entry
-      // (an opt-in tick from before) still lists it. `all` ("Turn all off") is off for every stream,
-      // including ones this page does not know yet.
-      var off = !!(choices && choices.all) || has(choices && choices.off, name);
-      var wanted = !off && (mode === 'on' || (mode === 'optin' && has(choices && choices.on, name)));
+      // (an opt-in tick from before) still lists it. While `all` ("Turn all off") is set, `on` is an
+      // explicit allow-list for EVERY stream, mode 'on' included: a stream is active only if the
+      // player ticked it since, so a stream a later page adds stays off for this player.
+      var off = has(choices && choices.off, name), ticked = has(choices && choices.on, name);
+      var wanted = !off && mode !== 'off' && (choices && choices.all ? ticked : (mode === 'on' || (mode === 'optin' && ticked)));
       var d = draw && draw[name];
       res.active = wanted && typeof d === 'number' && d >= 0 && d < sample;
       out[name] = res;
@@ -107,19 +108,16 @@
   }
 
   // The player's two actions, on a choices object (mutated and returned). setChoice: one box ticked
-  // (on) or unticked; `mode` is that stream's resolved mode. Ticking a box while "Turn all off" holds
-  // first writes every other stream this page knows as off, then clears `all`, so only the ticked
-  // stream comes back on. allOff: every known stream off and `all` set (which also covers streams a
-  // later page adds); names in `off` this page does not know are kept.
+  // (on) or unticked; `mode` is that stream's resolved mode. A tick removes the stream from `off`
+  // and, for an opt-in stream or while `all` is set, adds it to `on`; an untick does the reverse.
+  // `all` is never cleared here: once the player chose "Turn all off", only streams ticked since
+  // collect. allOff: every known stream off, `on` emptied and `all` set (which also covers streams
+  // a later page adds); names in `off` this page does not know are kept.
   function setChoice(c, stream, on, mode) {
-    if (on && c.all) {
-      c.all = false;
-      STREAMS.forEach(function (n) { if (n !== stream && c.off.indexOf(n) < 0) c.off.push(n); });
-    }
     c.off = c.off.filter(function (n) { return n !== stream; });
     c.on = c.on.filter(function (n) { return n !== stream; });
     if (!on) c.off.push(stream);
-    else if (mode === 'optin') c.on.push(stream);
+    else if (mode === 'optin' || c.all) c.on.push(stream);
     c.notice = true;
     return c;
   }
