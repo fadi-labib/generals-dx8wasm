@@ -156,7 +156,14 @@
     if (file && /^(chrome|moz|safari)-extension:/.test(file)) return true;
     return false;
   }
+  // Hand an error to the anonymous field data (web/dataset.js; only in a DATASET_RELAY_URL build),
+  // before this ring's own folding: dataset.js folds repeats itself and counts them in `n`. It
+  // scrubs and clips what it sends; a failure there must never break the report.
+  function toDataset(kind, msg, loc, stack) {
+    try { if (window.gxDataset && typeof window.gxDataset.error === 'function') window.gxDataset.error({ kind: kind, msg: msg, loc: loc, stack: stack }); } catch (e) {}
+  }
   function recordError(kind, msg, loc, stack) {
+    toDataset(kind, String(msg || '(no message)'), loc || '', stack || '');
     var m = clip(String(msg || '(no message)'), 400);
     var last = errors[errors.length - 1];
     if (last && last.msg === m && now() - last.t < 1000) { last.n++; return; }
@@ -185,6 +192,7 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hookCanvas); else hookCanvas();
 
   function contextLost(how) {
+    toDataset('webgl context lost', how || 'engine reported context loss', '', '');
     push(glloss, { t: now(), how: how || 'engine reported context loss' }, RING.glloss);
     maybeToast('glloss', 'WebGL context loss');
   }

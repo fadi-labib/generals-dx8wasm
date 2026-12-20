@@ -146,6 +146,9 @@ node web-runtime/dataset-check-test.mjs
 # Dataset R5 local-archive pull (scripts/dataset-pull.sh) against a local rclone remote: month
 # selection, verify-before-delete, dry-run, idempotence. Skips itself when rclone is missing.
 node web-runtime/dataset-pull-test.mjs
+# Release engine archive (scripts/release-archive.sh): fake gh on PATH, temp dist; replays need the exact
+# build, so the engine files must reach the release + local archive and never any game data.
+node web-runtime/release-archive-test.mjs   # also scripts/check-archive.sh (deploy precondition)
 # Opt-in gameplay dataset (R2-R4; docs/DATASET.md "Field collection", docs/PRIVACY.md). Engine-free:
 #   worker-test      the relay Worker with an in-memory R2: exact key layout, write-once (a second
 #                    POST of a match is 409 and changes no byte), every rejection, no IP handling;
@@ -165,8 +168,11 @@ node web-runtime/dataset-pull-test.mjs
 # in the CI_HEAVY list.
 node relay/test/worker-test.mjs
 node relay/test/relay-fuzz-test.mjs
+# check-deployed (the owner's post-deploy check) run against local-relay: it must be able to pass.
+node relay/test/check-deployed-test.mjs
 node web-runtime/dataset-unit-test.mjs
 node web-runtime/dataset-fuzz-test.mjs
+node web-runtime/dataset-switches-test.mjs
 node web-runtime/dataset-page-test.mjs
 node web-runtime/dataset-killswitch-test.mjs
 
@@ -514,11 +520,13 @@ GX_BUILD_DIR=build/wasm-engine-release node web-runtime/click-consumer-test.mjs
 # (515 -> 3077 MB of the fixed 3584 MB over 12 rounds), a real per-match leak. The engine merged
 # with upstream 7de069bf8 holds the heap flat (~380 MB) and passes.
 node web-runtime/skirmish-soak-test.mjs
-# Opt-in gameplay dataset end to end on the real engine (docs/DATASET.md "Field collection"): a
-# DATASET_RELAY_URL build against the relay Worker run locally; consent off -> a played skirmish
-# sends nothing; consent on -> exactly one anonymised replay + sidecar and 3 of 4 snapshots stored;
-# the STORED replay plays back with 0 CRC mismatches (replay-determinism-test.mjs playback); a build
-# without the variable boots with no toggle and no foreign request. Needs the .wnd layouts above.
+# Anonymous field data (on by default) end to end on the real engine (docs/DATASET.md "Field
+# collection"): a DATASET_RELAY_URL build against the relay Worker run locally; collection on with no
+# click; "Match replays" unticked -> a played skirmish sends no replay; ticked -> exactly one
+# anonymised replay + sidecar (with the engine's match result) and 3 of 4 snapshots stored; the
+# STORED replay plays back with 0 CRC mismatches (replay-determinism-test.mjs playback); a decided
+# skirmish whose local outcome the engine reports as won; a build without the variable boots with
+# no notice and no foreign request. Needs the .wnd layouts above.
 node web-runtime/dataset-e2e-test.mjs
 # Sanitizers (docs/SANITIZERS.md), opt-in on top of CI_HEAVY because the ASan build alone takes a
 # long while: ASan + UBSan + Emscripten runtime checks on one AI-vs-AI match, and the stack check

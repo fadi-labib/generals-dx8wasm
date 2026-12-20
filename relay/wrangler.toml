@@ -15,6 +15,20 @@ bucket_name = "gx-gameplay-dataset"
 # Comma-separated list of page origins allowed to upload. Exactly the site, nothing else.
 ALLOWED_ORIGINS = "https://generals.fadilabib.com"
 
+# Per-stream switches (all on by default). Lower a stream without a new page build, e.g.
+#   STREAM_CONFIG = '{"replays":{"mode":"off"},"watchdog":{"sample":0.5,"dailyBudget":2000}}'
+# or `npx wrangler deploy --var STREAM_CONFIG:'{...}'`. Streams: errors, watchdog, replays, result.
+# STREAM_CONFIG = ""
+
+# Daily upload budgets, one counter per stream and UTC day (relay/src/budget.mjs).
+[[durable_objects.bindings]]
+name = "BUDGET"
+class_name = "BudgetCounter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["BudgetCounter"]
+
 # Workers Logs record request metadata, including the client's IP address. The relay must not keep
 # addresses, so leave this off (and do not attach Logpush or `wrangler tail` to it in production).
 [observability]

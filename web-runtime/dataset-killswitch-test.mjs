@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The gameplay-dataset KILL SWITCH: a site built WITHOUT DATASET_RELAY_URL contains none of the
-// feature -- no toggle, no dataset scripts, no window.gxDataset -- and a page of it sends nothing
+// feature -- no notice or data row, no dataset scripts, no window.gxDataset -- and a page of it sends nothing
 // when a match ends. Three levels:
 //   1. the page template (web/game-html.mjs), always;
 //   2. the real static build (scripts/build-static.mjs into temp dirs, with and without the
@@ -8,7 +8,7 @@
 //      skipped with a notice on a checkout without one (the hosted CI runner);
 //   3. the page in headless Chromium: a finished match + every dataset entry point, with a relay
 //      listening that must see 0 requests and browser interception that must see 0 foreign ones.
-// Sabotage: the same harness against a dataset build with consent on DOES see the upload, so the
+// Sabotage: the same harness against a dataset build (on by default) DOES see the upload, so the
 // zero is not an artefact of the harness. dataset-e2e-test.mjs repeats level 3 with the real engine.
 // Usage: node web-runtime/dataset-killswitch-test.mjs
 import { createServer } from 'node:http';
@@ -33,7 +33,9 @@ console.log('1. page template');
 const off = gameHtml(base);
 const offByo = gameHtml({ ...base, byoAssets: true });
 for (const [name, h] of [['bundled', off], ['BYO', offByo]]) {
-  check(!/dataset|gxDataset|__gxDatasetCfg|gxdatasetrow/i.test(h), `${name} page without a relay URL mentions nothing of the dataset`);
+  check(!/dataset|gxDataset|__gxDatasetCfg|gxdatasetrow|ceiling/i.test(h), `${name} page without a relay URL mentions nothing of the dataset`);
+  const withCeiling = gameHtml({ ...base, datasetCeiling: { streams: { errors: { mode: 'off', sample: 1 } } } });
+  check(!/ceiling|dataset-switches/i.test(withCeiling), 'a ceiling without a relay URL is ignored: no ceiling, no dataset-switches.js');
 }
 const on = gameHtml({ ...base, datasetRelayUrl: 'https://relay.example' });
 check(/<div class=gxrow id=gxdatasetrow><\/div>/.test(on) && /<script src="dataset\.js"><\/script>/.test(on), 'sabotage: with a relay URL the same check DOES find the toggle row and script');
@@ -55,16 +57,28 @@ if (!existsSync(join(repo, BUILD_DIR, 'GeneralsMD', 'GeneralsXZH.js'))) {
   check(a.status === 0 && b.status === 0, 'both builds succeed', (a.stderr + b.stderr).slice(-400));
   const filesOff = readdirSync(join(tmp, 'off', 'GeneralsMD')), filesOn = readdirSync(join(tmp, 'on', 'GeneralsMD'));
   check(!filesOff.some((f) => /dataset/.test(f)), 'build without DATASET_RELAY_URL ships no dataset*.js', filesOff.join(' '));
-  check(filesOn.includes('dataset.js') && filesOn.includes('dataset-replay.js'), 'sabotage: the build WITH it ships both scripts');
+  check(filesOn.includes('dataset.js') && filesOn.includes('dataset-replay.js') && filesOn.includes('dataset-switches.js'), 'sabotage: the build WITH it ships all three scripts');
+  check(!filesOff.includes('dataset-switches.js') && !/ceiling/.test(readFileSync(join(tmp, 'off', 'GeneralsMD', 'index.html'), 'utf8')), 'build without DATASET_RELAY_URL has no dataset-switches.js and no ceiling');
+  const onHtml = readFileSync(join(tmp, 'on', 'GeneralsMD', 'index.html'), 'utf8');
+  check(/"ceiling":\{"streams"/.test(onHtml), 'sabotage: the build WITH it carries the ceiling');
+  const badStreams = run('badstreams', { DATASET_RELAY_URL: 'https://relay.example', DATASET_STREAMS: 'errors=maybe' });
+  const badName = run('badname', { DATASET_RELAY_URL: 'https://relay.example', DATASET_STREAMS: 'bogus=on' });
+  check(badStreams.status === 1 && badName.status === 1, 'an unknown DATASET_STREAMS value or name fails the build');
+  const tuned = run('tuned', { DATASET_RELAY_URL: 'https://relay.example', DATASET_STREAMS: 'replays=optin,result=on:0.5' });
+  const tunedHtml = tuned.status === 0 ? readFileSync(join(tmp, 'tuned', 'GeneralsMD', 'index.html'), 'utf8') : '';
+  check(/"replays":\{"mode":"optin","sample":1\}/.test(tunedHtml) && /"result":\{"mode":"on","sample":0\.5\}/.test(tunedHtml), 'DATASET_STREAMS sets mode and sample in the baked ceiling', tuned.stderr.slice(-300));
   const textOff = filesOff.filter((f) => /\.(js|html|webmanifest)$/.test(f) && f !== 'GeneralsXZH.js').map((f) => readFileSync(join(tmp, 'off', 'GeneralsMD', f), 'utf8')).join('\n');
-  // The one allowed mention: problem-report.js's guarded hand-over of a dead-input snapshot, inert
-  // when the page has no dataset object (docs/TELEMETRY.md "Dead-input snapshot"). Exactly that
-  // statement is removed before the check; any other reference still fails it.
-  const HANDOVER = "if (window.gxDataset && typeof window.gxDataset.snapshot === 'function') window.gxDataset.snapshot(snap);";
-  check(textOff.split(HANDOVER).length === 2, 'the build carries exactly one guarded snapshot hand-over (problem-report.js)');
-  const textOffBare = textOff.split(HANDOVER).join('');
-  check(!/gxDataset|__gxDatasetCfg|gxdatasetrow|\/v1\/replay|\/v1\/snapshot/.test(textOffBare), 'no page script of that build references the dataset or a relay endpoint (beyond that hand-over)');
-  check(/gxDataset/.test((textOff + '\nwindow.gxDataset.snapshot(snap);').split(HANDOVER).join('')), 'sabotage: a second, unguarded reference survives the strip and would be caught');
+  // The two allowed mentions: problem-report.js's guarded hand-overs of a dead-input snapshot
+  // (docs/TELEMETRY.md "Dead-input snapshot") and of a recorded error, both inert when the page has
+  // no dataset object. Exactly those statements are removed before the check; any other reference
+  // still fails it.
+  const HANDOVERS = ["if (window.gxDataset && typeof window.gxDataset.snapshot === 'function') window.gxDataset.snapshot(snap);",
+    "if (window.gxDataset && typeof window.gxDataset.error === 'function') window.gxDataset.error({ kind: kind, msg: msg, loc: loc, stack: stack });"];
+  const strip = (t) => HANDOVERS.reduce((a, h) => a.split(h).join(''), t);
+  check(HANDOVERS.every((h) => textOff.split(h).length === 2), 'the build carries exactly one guarded snapshot hand-over and one guarded error hand-over (problem-report.js)');
+  const textOffBare = strip(textOff);
+  check(!/gxDataset|__gxDatasetCfg|gxdatasetrow|gxdatanotice|\/v1\/(replay|snapshot|error|config)/.test(textOffBare), 'no page script of that build references the dataset or a relay endpoint (beyond those hand-overs)');
+  check(/gxDataset/.test(strip(textOff + '\nwindow.gxDataset.error(e);')), 'sabotage: a second, unguarded reference survives the strip and would be caught');
   check(/not compiled in/.test(a.stdout) && /COMPILED IN/.test(b.stdout), 'the build log says which it is');
   const bad = run('bad', { DATASET_RELAY_URL: 'http://relay.example' });
   check(bad.status !== 0, 'a plain-http relay URL fails the build');
@@ -84,12 +98,11 @@ const ORIGIN = `http://127.0.0.1:${server.address().port}`;
 const relay2 = await startLocalRelay({ origins: [ORIGIN] });
 
 const browser = await chromium.launch({ headless: true });
-async function scenario(pageHtml, { consentOn = false } = {}) {
+async function scenario(pageHtml) {
   html = pageHtml;
   const ctx = await browser.newContext();
   const reqs = [];
   ctx.on('request', (r) => reqs.push(r.url()));
-  if (consentOn) await ctx.addInitScript(() => localStorage.setItem('gx-dataset-consent', JSON.stringify({ on: true, session: 'b'.repeat(32), prev: [] })));
   const page = await ctx.newPage();
   const t0 = Date.now();
   await page.goto(ORIGIN + '/');
@@ -108,7 +121,7 @@ async function scenario(pageHtml, { consentOn = false } = {}) {
     if (typeof window.gxFlushUserData === 'function') window.gxFlushUserData();
     let snap = 'absent';
     if (window.gxDataset) snap = window.gxDataset.snapshot({ verdict: 'x' });
-    return { hasApi: typeof window.gxDataset !== 'undefined', toggle: !!document.getElementById('gxdataset'), snap,
+    return { hasApi: typeof window.gxDataset !== 'undefined' && typeof window.gxMatchResult === 'function', noApi: typeof window.gxDataset === 'undefined' && typeof window.gxMatchResult === 'undefined', toggle: !!document.getElementById('gxdatasetrow') || !!document.getElementById('gxdatanotice'), snap,
       scripts: [...document.scripts].map((s) => s.src).filter((s) => /dataset/.test(s)).length };
   }, [synthReplay({ startTime: 1765600000 }).toString('base64'), synthReplay({ startTime: 1765600100, options: MP_OPTIONS }).toString('base64')]);
   await sleep(2500);
@@ -118,11 +131,11 @@ async function scenario(pageHtml, { consentOn = false } = {}) {
   return { ...r, foreign, relayed };
 }
 const r0 = await scenario(gameHtml({ ...base, coiServiceWorker: false }));
-check(!r0.hasApi && !r0.toggle && r0.scripts === 0, 'no window.gxDataset, no toggle, no dataset script in the page', JSON.stringify(r0));
+check(r0.noApi && !r0.toggle && r0.scripts === 0, 'no window.gxDataset, no window.gxMatchResult, no toggle, no dataset script in the page', JSON.stringify(r0));
 check(r0.foreign.length === 0, 'a finished match sends nothing: 0 requests to any other origin (interception)', JSON.stringify(r0.foreign));
 check(r0.relayed.length === 0, '...and the listening relay saw 0 requests', JSON.stringify(r0.relayed));
-const r1 = await scenario(gameHtml({ ...base, coiServiceWorker: false, datasetRelayUrl: relay2.url }), { consentOn: true });
-check(r1.hasApi && r1.toggle && r1.snap === true, 'sabotage: the same harness on a dataset build with consent on finds the API and toggle', JSON.stringify({ ...r1, foreign: r1.foreign.length }));
+const r1 = await scenario(gameHtml({ ...base, coiServiceWorker: false, datasetRelayUrl: relay2.url }));
+check(r1.hasApi && r1.toggle && r1.snap === true, 'sabotage: the same harness on a dataset build (collection on by default) finds the API, notice and About row', JSON.stringify({ ...r1, foreign: r1.foreign.length }));
 check(r1.foreign.length >= 2 && r1.relayed.some((e) => e.path === '/v1/replay' && e.status === 201), 'sabotage: ...and DOES see the upload (both witnesses), so the zero above is real',
   JSON.stringify(r1.relayed));
 

@@ -43,6 +43,7 @@ function seed() {
           replaySha256: crypto.createHash('sha256').update(lie ? Buffer.from('other') : raw).digest('hex') }));
       }
       put(`v1/snapshots/${y}/${m}/${dd}/abc1234/${sess}/1764000000000.json`, `{"snap":"${mon}${sess}"}`);
+      if (dd === '03') put(`v1/errors/${y}/${m}/${dd}/abc1234/${sess}/1764000000001.json`, `{"err":"${mon}${sess}"}`);
     }
   }
   put(`v1/replays/${TARGET.split('-')[0]}/11/05/def5678/sessC/m9.rep.gz`, 'x'.repeat(50)); // 2nd build
@@ -55,7 +56,7 @@ function files(root) {
     const p = path.join(d, e.name); e.isDirectory() ? walk(p) : out.push(path.relative(root, p)); } };
   walk(root); return out.sort();
 }
-const inMonth = (k, mon) => { const [y, m] = mon.split('-'); return k.startsWith(`v1/replays/${y}/${m}/`) || k.startsWith(`v1/snapshots/${y}/${m}/`); };
+const inMonth = (k, mon) => { const [y, m] = mon.split('-'); return k.startsWith(`v1/replays/${y}/${m}/`) || k.startsWith(`v1/snapshots/${y}/${m}/`) || k.startsWith(`v1/errors/${y}/${m}/`); };
 const remoteKeys = () => files(bucket);
 
 function run(args, extraEnv = {}) {
@@ -137,10 +138,12 @@ try {
   const mf = path.join(A, 'manifests', `${TARGET}.json`);
   const m = JSON.parse(fs.readFileSync(mf, 'utf8'));
   const sz = (ks) => ks.reduce((s, k) => s + fs.statSync(path.join(A, k)).size, 0);
-  const rep = targetKeys.filter((k) => k.startsWith('v1/replays/')), snap = targetKeys.filter((k) => k.startsWith('v1/snapshots/'));
+  const rep = targetKeys.filter((k) => k.startsWith('v1/replays/')), snap = targetKeys.filter((k) => k.startsWith('v1/snapshots/')), errs = targetKeys.filter((k) => k.startsWith('v1/errors/'));
   ok(m.status === 'complete' && m.month === TARGET, 'manifest: status complete, month');
   ok(m.kinds.replays.objects === rep.length && m.kinds.replays.bytes === sz(rep), 'manifest: replay count and bytes');
   ok(m.kinds.snapshots.objects === snap.length && m.kinds.snapshots.bytes === sz(snap), 'manifest: snapshot count and bytes');
+  ok(errs.length === 2 && m.kinds.errors.objects === 2 && m.kinds.errors.bytes === sz(errs), 'manifest: 2 error objects counted under errors');
+  ok(errs.every((k) => fs.existsSync(path.join(A, k)) && !fs.existsSync(path.join(bucket, k))), 'error objects pulled and deleted from remote');
   ok(m.total.objects === targetKeys.length, 'manifest: total objects');
   ok(m.kinds.replays.by_extension['.rep.gz'].objects === 9 && m.kinds.replays.by_extension['.json'].objects === 8, 'manifest: .rep.gz=9 .json=8');
   ok(m.sessions === 3 && m.builds.join() === 'abc1234,def5678', `manifest: 3 sessions, builds abc1234,def5678 (got ${m.sessions}, ${m.builds})`);

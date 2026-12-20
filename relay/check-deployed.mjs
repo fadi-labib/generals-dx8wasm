@@ -21,11 +21,11 @@ const ctx = {}; vm.createContext(ctx);
 vm.runInContext(readFileSync(join(repo, 'web', 'dataset-replay.js'), 'utf8'), ctx);
 const a = ctx.GXDatasetReplay.anonymise(new Uint8Array(synthReplay()));
 const bytes = Buffer.from(a.bytes), i = a.info;
-const sidecar = { formatVersion: 1, session: '0'.repeat(32), matchId: randomBytes(16).toString('hex'), gameKey: '0'.repeat(32),
+const sidecar = { formatVersion: 2, session: '0'.repeat(32), matchId: randomBytes(16).toString('hex'), gameKey: '0'.repeat(32),
   build: { game: '0000000', engine: '0000000', dx8wasm: '0000000', date: new Date().toISOString().slice(0, 10) },
   map: i.map, slots: JSON.parse(JSON.stringify(i.slots)), humans: i.humans, localSlot: i.localSlot, frames: i.frames, desync: i.desync,
   quitEarly: i.quitEarly, gameMode: i.gameMode, difficulty: i.difficulty, commands: i.commands, replayBytes: bytes.length,
-  replaySha256: createHash('sha256').update(bytes).digest('hex'), browser: { family: 'Test', version: '1' } };
+  replaySha256: createHash('sha256').update(bytes).digest('hex'), browser: { family: 'Other', version: '1' } };
 const post = (o) => { const fd = new FormData(); fd.append('sidecar', JSON.stringify(sidecar)); fd.append('replay', new Blob([gzipSync(bytes)]), 'r.rep.gz');
   return fetch(relay.replace(/\/+$/, '') + '/v1/replay', { method: 'POST', headers: { Origin: o }, body: fd }).then((r) => r.status); };
 const s1 = await post(origin), s2 = await post(origin), s3 = await post('https://example.com');

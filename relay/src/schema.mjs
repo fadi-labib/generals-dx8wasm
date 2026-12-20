@@ -7,7 +7,9 @@
 // Validation is an allowlist: an unknown key anywhere is a rejection, so free-form data (names,
 // text, paths) cannot ride along in a field nobody looks at.
 
-export const FORMAT_VERSION = 1;
+// v2: `session` is the per-page-load tab ID, the sidecar may carry the match `result`, and
+// /v1/error exists. v1 bodies were never live, so they are refused rather than translated.
+export const FORMAT_VERSION = 2;
 export const LIMITS = {
   replayGzBytes: 2 * 1024 * 1024,          // the gzipped replay
   replayRawBytes: 16 * 1024 * 1024,        // the replay unzipped (a 5-minute match is ~125 KB); the
@@ -15,10 +17,13 @@ export const LIMITS = {
   sidecarBytes: 8 * 1024,
   replayRequestBytes: 2 * 1024 * 1024 + 32 * 1024,   // multipart overhead included
   snapshotBytes: 64 * 1024,                // the whole snapshot request body
+  errorBytes: 8 * 1024,                    // the whole error request body
   replaysPerMinute: 6,                     // per session, per Worker isolate
   snapshotsPerMinute: 3,
+  errorsPerMinute: 10,
   replaysPerDay: 60,                       // per session, counted in R2
   snapshotsPerDay: 20,
+  errorsPerDay: 50,
 };
 
 export class SchemaError extends Error {}
@@ -61,7 +66,7 @@ const AI_LEVELS = ['easy', 'medium', 'hard', 'maverick'];
 
 export function checkSidecar(s) {
   keysExactly(s, ['formatVersion', 'session', 'matchId', 'gameKey', 'build', 'map', 'slots', 'humans', 'localSlot',
-    'frames', 'desync', 'quitEarly', 'gameMode', 'difficulty', 'commands', 'replayBytes', 'replaySha256', 'browser'], [], 'sidecar');
+    'frames', 'desync', 'quitEarly', 'gameMode', 'difficulty', 'commands', 'replayBytes', 'replaySha256', 'browser'], ['result'], 'sidecar');
   if (s.formatVersion !== FORMAT_VERSION) bad(`formatVersion must be ${FORMAT_VERSION}`);
   checkSession(s.session);
   if (typeof s.matchId !== 'string' || !HEX32.test(s.matchId)) bad('matchId is not 32 lowercase hex digits');
@@ -90,6 +95,26 @@ export function checkSidecar(s) {
   if (!isInt(s.commands, 0, 1e8)) bad('commands');
   if (!isInt(s.replayBytes, 64, LIMITS.replayRawBytes)) bad('replayBytes');
   if (typeof s.replaySha256 !== 'string' || !HEX64.test(s.replaySha256)) bad('replaySha256');
+  if ('result' in s) checkResult(s.result, s.slots);
+}
+
+// The match outcome: numbers and enums only, per occupied slot, so it cannot carry a name. Each
+// entry must name a human or AI slot of this very sidecar.
+const OUTCOMES = ['won', 'lost', 'none'];
+const RESULT_COUNTS = ['unitsBuilt', 'unitsLost', 'unitsDestroyed', 'buildingsBuilt', 'buildingsLost', 'buildingsDestroyed', 'moneyEarned', 'moneySpent'];
+function checkResult(r, slots) {
+  keysExactly(r, ['slots'], [], 'result');
+  if (!Array.isArray(r.slots) || r.slots.length < 1 || r.slots.length > 8) bad('result.slots must list 1..8 slots');
+  const seen = new Set();
+  r.slots.forEach((e, i) => {
+    const w = `result.slots[${i}]`;
+    keysExactly(e, ['slot', 'outcome', ...RESULT_COUNTS], [], w);
+    if (!isInt(e.slot, 0, 7) || seen.has(e.slot)) bad(`${w}.slot`);
+    seen.add(e.slot);
+    if (slots[e.slot].type !== 'human' && slots[e.slot].type !== 'ai') bad(`${w}.slot is not an occupied slot`);
+    if (!OUTCOMES.includes(e.outcome)) bad(`${w}.outcome`);
+    for (const k of RESULT_COUNTS) if (!isInt(e[k], 0, 1e7)) bad(`${w}.${k}`);
+  });
 }
 
 // A snapshot is produced by page code (the input watchdog) as a small JSON object. Its content is
@@ -122,10 +147,28 @@ export function checkSnapshotEnvelope(e) {
   })(e.snapshot, 0);
 }
 
+// An error report from the page: one uncaught error, rejection or engine failure. Free text is
+// allowed here (it is an error message) but bounded; the data is private, see docs/DATASET.md.
+export const ERROR_KINDS = ['uncaught error', 'unhandled rejection', 'engine abort', 'engine error line', 'webgl context lost'];
+export function checkErrorEnvelope(e) {
+  keysExactly(e, ['formatVersion', 'session', 'build', 'browser', 't', 'matchId', 'frame', 'kind', 'msg', 'loc', 'stack', 'n'], [], 'error');
+  if (e.formatVersion !== FORMAT_VERSION) bad(`formatVersion must be ${FORMAT_VERSION}`);
+  checkSession(e.session);
+  checkBuild(e.build);
+  checkBrowser(e.browser);
+  if (!isInt(e.t, 1.5e12, 1e13)) bad('t is not a unix time in ms');
+  if (e.matchId !== null && (typeof e.matchId !== 'string' || !HEX32.test(e.matchId))) bad('matchId is not 32 lowercase hex digits or null');
+  if (e.frame !== null && !isInt(e.frame, 0, 1e8)) bad('frame');
+  if (!ERROR_KINDS.includes(e.kind)) bad('kind');
+  for (const [k, max] of [['msg', 400], ['loc', 200], ['stack', 1200]]) if (typeof e[k] !== 'string' || e[k].length > max) bad(k);
+  if (!isInt(e.n, 1, 1000)) bad('n');
+}
+
 // ---- R2 key layout (scripts/dataset-pull.sh depends on it exactly) ----------------------------
 // v1/replays/<yyyy>/<mm>/<dd>/<buildShort>/<session>/<matchId>.rep.gz  (+ <matchId>.json)
 // v1/snapshots/<yyyy>/<mm>/<dd>/<buildShort>/<session>/<unixms>.json
-// Every segment is in [A-Za-z0-9._-] and never starts with '.'.
+// v1/errors/<yyyy>/<mm>/<dd>/<buildShort>/<session>/<unixms>.json
+// `session` is the tab ID. Every segment is in [A-Za-z0-9._-] and never starts with '.'.
 export const buildShort = (build) => (REV.test(build.game) && build.game !== '?' ? build.game : 'unknown');
 
 function day(nowMs) {
@@ -144,3 +187,4 @@ export const replayKeys = (nowMs, sc) => {
   return { rep: assertSafe(`${base}.rep.gz`), json: assertSafe(`${base}.json`) };
 };
 export const snapshotKey = (nowMs, env, ms) => assertSafe(`${sessionPrefix('snapshots', nowMs, env.build, env.session)}${ms}.json`);
+export const errorKey = (nowMs, env, ms) => assertSafe(`${sessionPrefix('errors', nowMs, env.build, env.session)}${ms}.json`);

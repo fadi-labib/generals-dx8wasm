@@ -498,7 +498,11 @@ async function runPlayback() {
   // touch Module.preRun until the REAL Module object exists, identified by its `arguments`
   // array (only that overwrite sets it) -- polled every 10ms from document-creation time, so
   // it lands long before GeneralsXZH.js itself is even fetched, let alone reads Module.preRun.
+  // Also a spy on window.gxMatchResult (web/dataset.js defines it in a relay build; this page has
+  // none): RecorderClass::stopRecording calls it only while RECORDING, so a playback must never
+  // reach it. Each call logs one [gxmatchresult] line; the count is printed with the verdict.
   const injectSource = `(() => {
+    window.gxMatchResult = function (j) { console.log('[gxmatchresult] called (' + String(j).length + ' chars)'); };
     var B64 = ${JSON.stringify(replayB64)};
     var tries = 0;
     (function waitForModule() {
@@ -617,6 +621,8 @@ async function runPlayback() {
   // that anything was written. Checked BEFORE the canvas assertion below: if the injector
   // never ran, that is the more specific and more useful diagnostic to fail on first.
   const gxreplayLines = playbackLogs.filter((l) => l.startsWith('[gxreplay] '));
+  console.error(`replay-determinism-test.mjs: [playback] gxMatchResult calls: ` +
+    `${playbackLogs.filter((l) => l.startsWith('[gxmatchresult] ')).length}`);
   console.error(`replay-determinism-test.mjs: [playback] injector lines: ` +
     `${gxreplayLines.length ? JSON.stringify(gxreplayLines) : '(none seen)'}`);
   const injected = gxreplayLines.find((l) => l.includes('injected') && l.includes('bytes'));
