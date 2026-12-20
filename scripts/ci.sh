@@ -148,7 +148,7 @@ node web-runtime/dataset-check-test.mjs
 node web-runtime/dataset-pull-test.mjs
 # Release engine archive (scripts/release-archive.sh): fake gh on PATH, temp dist; replays need the exact
 # build, so the engine files must reach the release + local archive and never any game data.
-node web-runtime/release-archive-test.mjs
+node web-runtime/release-archive-test.mjs   # also scripts/check-archive.sh (deploy precondition)
 # Opt-in gameplay dataset (R2-R4; docs/DATASET.md "Field collection", docs/PRIVACY.md). Engine-free:
 #   worker-test      the relay Worker with an in-memory R2: exact key layout, write-once (a second
 #                    POST of a match is 409 and changes no byte), every rejection, no IP handling;

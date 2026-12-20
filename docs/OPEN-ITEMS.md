@@ -470,10 +470,12 @@ site).** Phase 1 is done: default-on, anonymous, one switch per stream. Streams 
 `replays`, `result`; relay switches, daily budgets and `/v1/config`; replay sidecar v2 with the
 match outcome and score stats; a notice and About-panel checkboxes; `gx-data-choices` is the only
 thing in localStorage; a per-tab random ID instead of a stored session ID; `scripts/release-archive.sh`
-for the publishable split. docs/PRIVACY.md and docs/DATASET.md describe it. **The live site is still
+(archives each release's engine build, which replays need to re-simulate) and
+`scripts/check-archive.sh` (a collecting build is deployed only once its engine build is archived). docs/PRIVACY.md and docs/DATASET.md describe it. **The live site is still
 dark:** it collects nothing until the owner deploys the relay (Cloudflare Workers Paid, R2 bucket
 `gx-gameplay-dataset`, `npx wrangler deploy` from `relay/`, `node relay/check-deployed.mjs` green) and
-rebuilds and deploys the site with `DATASET_RELAY_URL`. **Phase 2 is open:** streams `perf`, `setup`
+rebuilds and deploys the site with `DATASET_RELAY_URL` (after `scripts/release-archive.sh` and a green
+`scripts/check-archive.sh dist`). **Phase 2 is open:** streams `perf`, `setup`
 and `visits` (not collected, not described as collected in PRIVACY.md).
 
 History of the first, opt-in version follows.

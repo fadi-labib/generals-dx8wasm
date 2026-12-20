@@ -26,6 +26,19 @@ It attaches `engine-<game>-<engine>-<dx8wasm>.tar.gz` (engine files + `build.jso
 verifies the asset is listed with the same size, and copies it plus a `.sha256` to
 `$GX_BUILD_ARCHIVE` (default `~/gx-dataset/builds/`). The release is not done until it passes.
 
+**A build that collects gameplay data (`DATASET_RELAY_URL` set) is never deployed without its
+archive.** `build-static.mjs` prints the archive such a build needs and the exact
+`release-archive.sh` command. Before deploying `dist` to Vercel, this must pass:
+
+```
+scripts/check-archive.sh dist
+```
+
+It exits 0 only if `$GX_BUILD_ARCHIVE` holds `engine-<game>-<engine>-<dx8wasm>.tar.gz` for the build
+stamp in `dist/GeneralsMD/index.html`, its `.sha256` matches, and the `GeneralsXZH.wasm` inside it is
+byte-identical to `dist/GeneralsMD/GeneralsXZH.wasm`. Otherwise it exits 1 and says what is wrong:
+do not deploy.
+
 Test locally on a plain static server (no special headers needed — see COI note):
 
 ```

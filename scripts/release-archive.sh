@@ -92,6 +92,12 @@ listed=$(gh release view "$tag" --json assets | node -e '
 [ "$listed" = "$size" ] || fail "release $tag lists $name as $listed bytes, uploaded $size"
 
 mkdir -p "$arch"
-if [ "$have" = 0 ]; then cp "$out" "$arch/"; fi
-if [ ! -e "$arch/$name.sha256" ]; then (cd "$arch" && sha256sum "$name" > "$name.sha256"); fi
+# A newly written archive always gets a fresh .sha256 (an orphan one from an earlier failed run
+# must not survive next to it); an existing, verified archive only gets one if it lacks it.
+if [ "$have" = 0 ]; then
+  cp "$out" "$arch/"
+  (cd "$arch" && sha256sum "$name" > "$name.sha256")
+elif [ ! -e "$arch/$name.sha256" ]; then
+  (cd "$arch" && sha256sum "$name" > "$name.sha256")
+fi
 echo "archived $name ($size bytes) on release $tag and in $arch"

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const script = path.resolve(here, '../scripts/release-archive.sh');
+const checker = path.resolve(here, '../scripts/check-archive.sh');
 let pass = 0, failed = 0;
 const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { failed++; console.log('  FAIL ' + m); } };
 
@@ -71,6 +72,33 @@ try {
     'tarball has exactly the engine files + build.json: ' + ls.join(','));
   const bj = JSON.parse(spawnSync('tar', ['-xzOf', tgz, 'build.json'], { encoding: 'utf8' }).stdout || spawnSync('tar', ['-xzOf', tgz, './build.json'], { encoding: 'utf8' }).stdout);
   ok(JSON.stringify(bj) === JSON.stringify({ game: 'abc1234', engine: 'e5e5e5e', dx8wasm: '5d5d5d5', date: '2026-12-15' }), 'build.json maps sdk -> dx8wasm');
+
+  // check-archive.sh: the deploy precondition for a collecting build
+  const check = (dist, arch) => spawnSync('bash', [checker, dist], { encoding: 'utf8', env: { ...process.env, GX_BUILD_ARCHIVE: arch } });
+  const d1 = path.join(tmp, 'd1');
+  let c = check(d1, r.arch);
+  ok(c.status === 0 && /archived: engine-abc1234-e5e5e5e-5d5d5d5\.tar\.gz/.test(c.stdout), 'check-archive passes after release-archive ' + c.stderr);
+  const emptyArch = path.join(tmp, 'empty-arch'); fs.mkdirSync(emptyArch);
+  c = check(d1, emptyArch);
+  ok(c.status === 1 && /is missing: archive this build first \(scripts\/release-archive\.sh <tag>/.test(c.stderr), 'check-archive fails on a missing archive, saying what to run: ' + c.stderr.trim());
+  const dOther = mkDist('d1other', { setup: (d, g) => fs.writeFileSync(path.join(g, 'GeneralsXZH.wasm'), 'other-wasm-bytes') });
+  c = check(dOther, r.arch);
+  ok(c.status === 1 && /different GeneralsXZH\.wasm/.test(c.stderr), 'check-archive fails when the dist wasm differs from the archived one: ' + c.stderr.trim());
+  const badSha = path.join(tmp, 'badsha-arch'); fs.mkdirSync(badSha);
+  fs.copyFileSync(tgz, path.join(badSha, path.basename(tgz)));
+  fs.writeFileSync(path.join(badSha, path.basename(tgz) + '.sha256'), '0'.repeat(64) + '  x\n');
+  c = check(d1, badSha);
+  ok(c.status === 1 && /does not match its \.sha256/.test(c.stderr), 'check-archive fails when the .sha256 does not match');
+  fs.rmSync(path.join(badSha, path.basename(tgz) + '.sha256'));
+  c = check(d1, badSha);
+  ok(c.status === 1 && /\.sha256 is missing/.test(c.stderr), 'check-archive fails without a .sha256');
+  ok(check(path.join(tmp, 'nope'), r.arch).status === 1 && spawnSync('bash', [checker], { encoding: 'utf8' }).status === 2, 'check-archive: no dist -> 1, no args -> 2');
+
+  // an orphan .sha256 (from an earlier failed run) is rewritten when the archive is newly written
+  const O = path.join(tmp, 'orphan'); fs.mkdirSync(O);
+  fs.writeFileSync(path.join(O, 'engine-abc1234-e5e5e5e-5d5d5d5.tar.gz.sha256'), 'f'.repeat(64) + '  engine-abc1234-e5e5e5e-5d5d5d5.tar.gz\n');
+  r = run(mkDist('dorph'), { ARCH: O });
+  ok(r.status === 0 && check(path.join(tmp, 'dorph'), O).status === 0, 'orphan .sha256 replaced by the real one when the archive is newly written ' + r.stderr);
 
   // missing wasm
   r = run(mkDist('d2', { wasm: false }));

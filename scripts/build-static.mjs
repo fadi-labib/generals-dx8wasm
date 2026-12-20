@@ -20,7 +20,7 @@
 //
 // BYO=1 is the preferred deployment: licensing-safe and it removes the multi-GB download.
 import { writeFileSync, mkdirSync, copyFileSync, existsSync, symlinkSync, rmSync, statSync } from 'node:fs';
-import { join, dirname, resolve } from 'node:path';
+import { join, dirname, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execSync } from 'node:child_process';
 import { gameHtml, parseIceEnv, socialMeta, SITE_URL } from '../web/game-html.mjs';
@@ -297,4 +297,16 @@ if (byo) {
 }
 
 console.log(`static site written to ${out}`);
+// A build that collects replays is useless for research without its exact engine build kept
+// forever: say which archive it needs and how to make it, and that check-archive.sh gates deploy.
+if (datasetRelayUrl) {
+  const rel = relative(repo, distRoot);
+  const distArg = rel && !rel.startsWith('..') ? rel : distRoot;   // the commands run from the repository root
+  const archiveName = `engine-${buildStamp.game}-${buildStamp.engine}-${buildStamp.sdk}.tar.gz`;
+  console.log(`\n  gameplay dataset build: its replays need archive ${archiveName}`);
+  if ([buildStamp.game, buildStamp.engine, buildStamp.sdk].some((h) => !/^[0-9a-f]{7,40}$/.test(h)))
+    console.warn('  !  the build stamp is incomplete (a "?" above): release-archive.sh will refuse this build');
+  console.log(`  before deploying it (from the repository root):  scripts/release-archive.sh <tag> ${distArg}`);
+  console.log(`  then check (must pass before the deploy):         scripts/check-archive.sh ${distArg}\n`);
+}
 console.log('test:  (cd dist && python3 -m http.server 8200)  then open http://127.0.0.1:8200/GeneralsMD/');
