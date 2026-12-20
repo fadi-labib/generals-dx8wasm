@@ -30,11 +30,12 @@ trackers: the About panel links open other sites only if you click them.
 
 The engine and page produce performance and input diagnostics (frame timings, click counters,
 watchdog messages). `web/telemetry.js` keeps them in an in-memory buffer (`window.gxTelemetryBuffer`,
-bounded) and prints them to the browser console with the prefixes `[gxotel]` and `[gxinput]`. This
-buffer is not sent anywhere. It is gone when you close the tab, and it is why a bug report asks you
-to copy console lines by hand (or use **Report a problem**, below). The only things that leave the
-page from this area are the four anonymous streams in the next sections, and only the small pieces
-described there.
+bounded) and prints them to the browser console with the prefixes `[gxotel]` and `[gxinput]`. The
+buffer as a whole is never sent. It is gone when you close the tab, and it is why a bug report asks
+you to copy console lines by hand (or use **Report a problem**, below). Two things take pieces of
+it: an **input watchdog snapshot** (one of the anonymous streams below, if you left it on) carries
+up to 200 input, interface and pause lines from the 5 seconds around the watchdog's verdict, and an
+**error report** carries the last logic frame number. Nothing else leaves the page from this area.
 
 ## Problem reports
 
@@ -89,24 +90,38 @@ game-playing AI. Error reports and watchdog snapshots help find bugs. This data 
   stream and **Turn all off**:
   - **Error reports (what broke, browser, build)**: when the page hits an error (an uncaught script
     error, an unhandled rejection, an engine abort or error line, a lost graphics context), a short
-    report: error kind and message, a short stack, the build stamp, browser name and major version,
-    and, if it happened during a match, the match ID and logic frame. Text is scrubbed the same way
-    as problem reports. At most 20 per page load.
+    report: error kind and message, where in the code it happened (script and line), a short stack,
+    how many times it repeated within a second, the time, the tab ID, the build stamp, browser name
+    and major version, and, if it happened during a match, the match ID and logic frame. Text is
+    scrubbed the same way as problem reports. At most 20 per page load.
   - **Input watchdog snapshots**: if the input watchdog finds that clicks are being lost, a short
     technical snapshot of engine and input state (at most 3 per page load, at most 64 KB, scrubbed
-    the same way).
+    the same way): the watchdog's verdict, the last 8 clicks the game traced (where each landed
+    and which part of the game handled it), keyboard focus, fullscreen and pointer-lock state, window, screen and canvas
+    sizes, the engine state gauges, the build stamp, browser name, major version and OS family, the
+    tab ID and the time, and **up to 200 recent telemetry lines** from the in-memory buffer above
+    (input, interface, pause and frame-counter lines from the 5 seconds before and after the
+    verdict).
   - **Match replays (player names removed)**: at the end of a match (skirmish or multiplayer, at least
     10 seconds of game time), the match replay, the game's own record of every order given, so the
     match can be re-simulated; every player name in it is replaced by `P1`...`P8`, network addresses
     by placeholders, beacon text by underscores, and the recorded start time is rewritten as UTC. With
-    it goes a small description: map name (a map from your own map folder is sent as "custom"), slot
-    factions, colours, start positions and teams, AI levels, number of frames, game mode, build
-    stamp, and browser name and major version.
+    it goes a small description, and nothing else: the tab ID (sent under the name `session`); a
+    match ID (a fingerprint of the tab ID and the match's start time, so the replay and that match's
+    error reports can be matched up); a game key (a fingerprint of the match settings, so copies of
+    the same multiplayer match can be grouped); the build stamp; browser name and major version; the
+    map name (a map from your own map folder is sent as "custom"); for each of the 8 slots, whether
+    it was a human, an AI, open or closed, and for players and AIs the faction, colour, start
+    position, team and AI level; how many humans played; which slot was yours; the match length in
+    frames; whether the game detected a desync; whether the match was quit early; the game mode and
+    difficulty numbers; how many orders were recorded; the replay's size and SHA-256 fingerprint;
+    and, if the results switch is on, the match result (next item).
   - **Match results and score stats**: with the replay's description, the outcome of each slot (won,
     lost or none) and its score counters (units and buildings built, lost and destroyed, money earned
-    and spent). Numbers only, no names. `outcome` is the outcome once the match was decided; a
-    player who was defeated and then quit while three or more sides were still fighting is recorded
-    as `none`. If you switch results off but leave replays on, the replay is sent without them.
+    and spent). Numbers only, no names. If you were defeated and then left while three or more sides
+    were still playing, your result is recorded as "no result" (`none`), because the game had not
+    decided the match yet. If you switch results off but leave replays on, the replay is sent
+    without them.
 - **Anonymous.** Each upload carries only a random 128-bit **tab ID**, made when the page loads and
   kept in memory until the tab closes. It is not stored on your computer and is not linked to a
   name, account, multiplayer identity or IP address; a new tab or a reload gets a new one. There is
@@ -114,8 +129,9 @@ game-playing AI. Error reports and watchdog snapshots help find bugs. This data 
 - **Never sent:** your name, chat, lobby or room names, room keys, host codes, invite links, IP
   addresses, anything you type, file or folder paths, the page address.
 - **Your choices.** They are stored in this browser only (localStorage `gx-data-choices`: which
-  streams you turned off or on, and whether you dismissed the notice), and only after you change
-  something or dismiss the notice. Nothing else identifying is stored on your device. Switching a
+  streams you turned off or on, whether you chose **Turn all off**, and whether you dismissed the
+  notice), and only after you change something or dismiss the notice. **Turn all off** also covers
+  kinds of data a later version of the site may add: they stay off until you tick a box again. Nothing else identifying is stored on your device. Switching a
   stream off stops its sending at once and drops anything of it still waiting. The site operator can
   also lower a stream remotely (switch it off, ask for opt-in, or sample only part of the tabs);
   this can only reduce collection, never add a stream. Daily budgets on the relay can stop a stream
@@ -152,7 +168,7 @@ All of this stays in your browser profile, under the site's origin.
 | localStorage | `gx-mp-name` | the multiplayer display name you typed |
 | localStorage | `gx-gl-hint-dismissed` | set if you dismissed the slow-graphics-backend notice |
 | localStorage | `gx-problem-toast-off` | set if you chose "Don't show again" on the "Something went wrong" notice |
-| localStorage | `gx-data-choices` | only in builds with the anonymous gameplay data, and only after you changed a switch or dismissed the notice: the streams you turned off or on, and whether the notice was dismissed. Nothing that identifies you. The tab ID is not stored |
+| localStorage | `gx-data-choices` | only in builds with the anonymous gameplay data, and only after you changed a switch or dismissed the notice: the streams you turned off or on, whether you chose "Turn all off", and whether the notice was dismissed. Nothing that identifies you. The tab ID is not stored |
 | sessionStorage (per tab) | `gx-mp-cert` | random id selecting this tab's certificate in `gx-mp` |
 | sessionStorage (per tab) | `gx-mp-identity` | the room, role and virtual address of your current multiplayer session, for reconnecting after a reload; removed when you disconnect |
 | Service worker | `coi-serviceworker.js` | adds the cross-origin-isolation headers the engine needs; it does not keep a cache of your data |

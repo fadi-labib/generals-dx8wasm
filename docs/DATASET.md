@@ -491,6 +491,15 @@ nothing else identifying. What the player is told, and the privacy terms, are in
 PRIVACY.md use the same four stream labels (`web-runtime/dataset-page-test.mjs` greps both).
 Not collected yet (phase 2): `perf`, `setup`, `visits` (docs/OPEN-ITEMS.md).
 
+The player's choices are the only thing stored (localStorage `gx-data-choices`, written only after a
+change or a dismissed notice): `{"v":1,"off":[...],"on":[...],"all":1,"notice":1}`. `off` lists
+streams switched off, `on` opt-in streams ticked; `all` is present while **Turn all off** holds and
+switches off every stream, including ones a later page adds. Ticking any box clears `all` and writes
+every other stream the page knows into `off`, so only the ticked one comes back. Names the page does
+not know are kept (at most 32, each `/^[a-z][a-z0-9_-]{0,31}$/`), so an older page never erases a
+newer page's opt-out (`web/dataset-switches.js`). The page re-reads the relay's `GET /v1/config`
+every 10 minutes and follows choice changes made in other tabs (the `storage` event).
+
 ```
 browser (web/dataset.js) --POST--> relay (relay/, Cloudflare Worker) --write-once--> R2 bucket gx-gameplay-dataset
                                                                                      | monthly, scripts/dataset-pull.sh
@@ -655,7 +664,8 @@ v1/errors/<yyyy>/<mm>/<dd>/<buildShort>/<session>/<unixms>.json
 
 | Test | Path | What it proves |
 |---|---|---|
-| `relay/test/worker-test.mjs` | fast | keys, write-once (a second POST leaves the bytes unchanged), every rejection, rate limits, no IP headers, `wrangler.toml` |
+| `relay/test/worker-test.mjs` | fast | keys, write-once (a second POST leaves the bytes unchanged), every rejection, rate limits, a spent stream refused before any R2 list, no IP headers, `wrangler.toml` |
+| `relay/test/check-deployed-test.mjs` | fast | runs the owner's post-deploy check (`relay/check-deployed.mjs`) against `relay/local-relay.mjs`: it must exit 0 (201, 409, 403) |
 | `web-runtime/dataset-unit-test.mjs` | fast | the anonymiser on skirmish and multiplayer headers, beacon text, UTC time, fail-closed cases |
 | `web-runtime/dataset-fuzz-test.mjs` | fast | seeded fuzz: generated and mutated command streams, every option value, cuts and junk at the end of the file; refused or fully anonymised (checked by a third parser and the relay), never a crash or a surviving canary. `SEED`, `ITER`; `ANON_JS` runs it against another copy (sabotage check) |
 | `web-runtime/dataset-page-test.mjs` | fast | `docs/PRIVACY.md` carries the four stream labels; the real page and the real Worker in headless Chromium with a fake engine FS: default on with a per-load tab ID, notice and Turn off, per-stream checkboxes, opt-in ceiling, relay config / 403 / daily budget / unreachable, errors (scrub, fold, maxPerTab), upload, retry, snapshots, pagehide keepalive |
