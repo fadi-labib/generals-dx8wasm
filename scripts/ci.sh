@@ -168,6 +168,8 @@ node web-runtime/release-archive-test.mjs
 # in the CI_HEAVY list.
 node relay/test/worker-test.mjs
 node relay/test/relay-fuzz-test.mjs
+# check-deployed (the owner's post-deploy check) run against local-relay: it must be able to pass.
+node relay/test/check-deployed-test.mjs
 node web-runtime/dataset-unit-test.mjs
 node web-runtime/dataset-fuzz-test.mjs
 node web-runtime/dataset-switches-test.mjs

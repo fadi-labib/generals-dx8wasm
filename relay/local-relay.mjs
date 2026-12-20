@@ -8,7 +8,7 @@
 //   (switches: startLocalRelay({ streamConfig: '{"replays":{"mode":"off"}}' }) as a module)
 //   PORT=8787 ORIGINS=http://127.0.0.1:8200 DIR=/tmp/gx-relay node relay/local-relay.mjs
 //
-// As a module: startLocalRelay({ port, origins, dir }) -> { url, r2, log, close() }. `log` gets one
+// As a module: startLocalRelay({ port, origins, dir }) -> { url, r2, log, setHook(f), setStreamConfig(text), close() }. `log` gets one
 // entry per request ({ method, path, status, origin }), the test's witness of "no request arrived".
 // Like the Worker, it never records the client's address.
 import { createServer } from 'node:http';
@@ -60,7 +60,7 @@ export async function startLocalRelay({ port = 0, origins = [], dir = null, host
   });
   await new Promise((r) => server.listen(port, host, r));
   const url = `http://${host}:${server.address().port}`;
-  return { url, r2, log, server, setHook: (f) => { hookFn = f; }, close: () => new Promise((r) => server.close(r)) };
+  return { url, r2, log, server, setHook: (f) => { hookFn = f; }, setStreamConfig: (t) => { env.STREAM_CONFIG = t; }, close: () => new Promise((r) => server.close(r)) };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

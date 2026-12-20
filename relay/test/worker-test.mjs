@@ -480,6 +480,28 @@ const errEnv = (over = {}) => ({ formatVersion: 2, session: SESSION, build: BUIL
     eq(res.status, 429, 'replay with a spent budget -> 429'); eq(r2.keys(), [], '...nothing stored');
     eq((await res.json()).error, 'daily budget', '...error is "daily budget"');
   }
+  // I5 (cost): a POST to a spent stream is refused before the per-tab R2 list, on every route
+  for (const [stream, req] of [
+    ['watchdog', async () => snapshotRequest(snapEnv())],
+    ['errors', async () => errorRequest(errEnv())],
+    ['replays', async () => { const a = anonymise(synthReplay()); return replayRequest({ gz: gzipSync(a.bytes), sidecar: sidecarFor(a) }); }],
+  ]) {
+    const { r2, env } = cfgEnv(JSON.stringify({ [stream]: { dailyBudget: 0 } }));
+    let lists = 0; const list = r2.list.bind(r2); r2.list = (o) => { lists++; return list(o); };
+    for (let i = 0; i < 3; i++) {
+      const res = await handle(await req(), env, NOW + i);
+      eq(res.status, 429, `${stream}: spent budget -> 429 (#${i + 1})`); eq((await res.json()).error, 'daily budget', '...daily budget');
+    }
+    eq(lists, 0, `${stream}: a spent stream costs no R2 list operation`); eq(r2.keys(), [], '...nothing stored');
+  }
+  // ...and once a reservation is refused, the next uploads skip the list too (memoised as spent)
+  { const { r2, env } = cfgEnv('{"watchdog":{"dailyBudget":1}}');
+    let lists = 0; const list = r2.list.bind(r2); r2.list = (o) => { lists++; return list(o); };
+    const snap = (i, at) => handle(snapshotRequest(snapEnv({ session: String(i).repeat(32) })), env, at);
+    eq((await snap(1, NOW)).status, 201, 'memo: first stored'); eq(lists, 1, '...one list for it');
+    eq((await snap(2, NOW + 1)).status, 429, 'memo: second refused by the counter'); eq(lists, 2, '...after its list');
+    eq((await snap(3, NOW + 2)).status, 429, 'memo: third refused'); eq(lists, 2, '...without another list');
+  }
   // a refused (invalid) upload does not consume budget: schema validation comes first
   { const { env } = cfgEnv('{"watchdog":{"dailyBudget":1}}');
     eq((await handle(snapshotRequest(snapEnv({ extra: 1 })), env, NOW)).status, 400, 'invalid snapshot -> 400');
@@ -501,7 +523,7 @@ const errEnv = (over = {}) => ({ formatVersion: 2, session: SESSION, build: BUIL
     eq(body.streams.replays.sample, 0.25, 'sample 0.25 passes through');
     eq(body.streams.replays.minFrames, 600, 'a known extra can be overridden');
     ok(!('evil' in body.streams.errors) && !('bogus' in body.streams), 'unknown keys are dropped');
-    eq(parseRelayConfig(undefined).streams.errors.dailyBudget, 50000, 'parseRelayConfig(undefined) -> defaults');
+    eq(parseRelayConfig(undefined).streams.errors.dailyBudget, 10000, 'parseRelayConfig(undefined) -> defaults (errors 10000, Ruling R13)');
     eq(parseRelayConfig(undefined).streams.watchdog.dailyBudget, 5000, 'watchdog default budget');
     eq(parseRelayConfig(undefined).streams.replays.dailyBudget, 20000, 'replays default budget');
   }

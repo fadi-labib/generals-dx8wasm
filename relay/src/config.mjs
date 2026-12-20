@@ -11,7 +11,7 @@ export const MODES = ['off', 'optin', 'on'];
 // every page. `result` rides inside the replay upload: its switch only strips `result` from the
 // stored sidecar, so it has no budget of its own.
 const DEFAULTS = {
-  errors: { dailyBudget: 50000, maxPerTab: 20 },
+  errors: { dailyBudget: 10000, maxPerTab: 20 },
   watchdog: { dailyBudget: 5000 },
   replays: { dailyBudget: 20000, minFrames: 300, modes: ['skirmish', 'multiplayer'] },
   result: {},

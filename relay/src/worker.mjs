@@ -81,12 +81,32 @@ async function gunzipExact(bytes, size) {
 
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 
+// Spent-budget answers, remembered for 30 s per isolate (by stream and day) to spare the counter.
+// Every POST asks this BEFORE its per-tab R2 list, so once a stream's budget is spent, further
+// uploads are refused with no R2 operation at all (a list is a Class A operation, the costly kind).
+const spentMemo = new WeakMap();
+async function spentCached(env, name, cap, now) {
+  if (!env.BUDGET) return false;
+  let m = spentMemo.get(env.BUDGET); if (!m) spentMemo.set(env.BUDGET, m = new Map());
+  const k = name + '/' + new Date(now).toISOString().slice(0, 10), e = m.get(k);
+  if (e && now - e.at < 30000 && now >= e.at) return e.v;
+  const v = await budgetSpent(env, name, cap, now); m.set(k, { at: now, v }); return v;
+}
+// A refused reservation proves the budget is spent: remember it, so the next uploads skip the list.
+function markSpent(env, name, now) {
+  if (!env.BUDGET) return;
+  let m = spentMemo.get(env.BUDGET); if (!m) spentMemo.set(env.BUDGET, m = new Map());
+  m.set(name + '/' + new Date(now).toISOString().slice(0, 10), { at: now, v: true });
+}
+const SPENT = (origin) => respond(429, { error: 'daily budget' }, origin);
+
+
 // Reserve a unit of the stream's daily budget, run the write, and give the unit back unless it
 // ended in 201 (a duplicate 409, any refusal or a throwing put). The reservation is atomic in the
 // counter, so concurrent uploads cannot overshoot the cap. A counter error fails closed (503).
 async function withBudget(env, stream, cap, now, origin, write) {
   const r = await reserveBudget(env, stream, cap, now);
-  if (r === 'spent') return respond(429, { error: 'daily budget' }, origin);
+  if (r === 'spent') { markSpent(env, stream, now); return respond(429, { error: 'daily budget' }, origin); }
   if (r === 'unavailable') return respond(503, { error: 'budget unavailable' }, origin);
   let res;
   try { res = await write(); } finally { if (!res || res.status !== 201) await releaseBudget(env, stream, now); }
@@ -138,6 +158,7 @@ async function handleReplay(request, env, origin, now) {
   if (head.frameCount !== sc.frames || head.localIndex !== sc.localSlot || head.humans.length !== sc.humans)
     return respond(400, { error: 'sidecar does not match the replay header' }, origin);
   if (!burstOk('r', sc.session, LIMITS.replaysPerMinute, now)) return respond(429, { error: 'slow down' }, origin);
+  if (await spentCached(env, 'replays', cfg.dailyBudget, now)) return SPENT(origin);
   const prefix = sessionPrefix('replays', now, sc.build, sc.session);
   if (await dailyCount(env, prefix, '.rep.gz', LIMITS.replaysPerDay) >= LIMITS.replaysPerDay) return respond(429, { error: 'daily limit' }, origin);
   return withBudget(env, 'replays', cfg.dailyBudget, now, origin, () => storeReplay(env, origin, now, sc, gz));
@@ -179,6 +200,7 @@ async function handleSnapshot(request, env, origin, now) {
   const cfg = parseRelayConfig(env.STREAM_CONFIG).streams.watchdog;
   if (streamOff(cfg)) return respond(403, { error: 'stream off' }, origin);
   if (!burstOk('s', e.session, LIMITS.snapshotsPerMinute, now)) return respond(429, { error: 'slow down' }, origin);
+  if (await spentCached(env, 'watchdog', cfg.dailyBudget, now)) return SPENT(origin);
   const prefix = sessionPrefix('snapshots', now, e.build, e.session);
   if (await dailyCount(env, prefix, '.json', LIMITS.snapshotsPerDay) >= LIMITS.snapshotsPerDay) return respond(429, { error: 'daily limit' }, origin);
   return withBudget(env, 'watchdog', cfg.dailyBudget, now, origin, () => storeSnapshot(env, origin, now, e));
@@ -209,6 +231,7 @@ async function handleError(request, env, origin, now) {
   const cfg = parseRelayConfig(env.STREAM_CONFIG).streams.errors;
   if (streamOff(cfg)) return respond(403, { error: 'stream off' }, origin);
   if (!burstOk('e', e.session, LIMITS.errorsPerMinute, now)) return respond(429, { error: 'slow down' }, origin);
+  if (await spentCached(env, 'errors', cfg.dailyBudget, now)) return SPENT(origin);
   const prefix = sessionPrefix('errors', now, e.build, e.session);
   if (await dailyCount(env, prefix, '.json', LIMITS.errorsPerDay) >= LIMITS.errorsPerDay) return respond(429, { error: 'daily limit' }, origin);
   return withBudget(env, 'errors', cfg.dailyBudget, now, origin, () => storeError(env, origin, now, e));
@@ -226,15 +249,6 @@ async function storeError(env, origin, now, e) {
 
 // What the page may do, per stream. A stream that is switched off, or whose budget for today is
 // spent, is reported as mode 'off' so pages stop sending; the budget itself is not disclosed.
-// spent() answers are remembered for 30 s per isolate (by stream and day) to spare the counter.
-const spentMemo = new WeakMap();
-async function spentCached(env, name, cap, now) {
-  if (!env.BUDGET) return false;
-  let m = spentMemo.get(env.BUDGET); if (!m) spentMemo.set(env.BUDGET, m = new Map());
-  const k = name + '/' + new Date(now).toISOString().slice(0, 10), e = m.get(k);
-  if (e && now - e.at < 30000 && now >= e.at) return e.v;
-  const v = await budgetSpent(env, name, cap, now); m.set(k, { at: now, v }); return v;
-}
 async function handleConfig(env, origin, now) {
   const { streams } = parseRelayConfig(env.STREAM_CONFIG);
   const out = {};
