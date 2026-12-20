@@ -520,11 +520,13 @@ GX_BUILD_DIR=build/wasm-engine-release node web-runtime/click-consumer-test.mjs
 # (515 -> 3077 MB of the fixed 3584 MB over 12 rounds), a real per-match leak. The engine merged
 # with upstream 7de069bf8 holds the heap flat (~380 MB) and passes.
 node web-runtime/skirmish-soak-test.mjs
-# Opt-in gameplay dataset end to end on the real engine (docs/DATASET.md "Field collection"): a
-# DATASET_RELAY_URL build against the relay Worker run locally; consent off -> a played skirmish
-# sends nothing; consent on -> exactly one anonymised replay + sidecar and 3 of 4 snapshots stored;
-# the STORED replay plays back with 0 CRC mismatches (replay-determinism-test.mjs playback); a build
-# without the variable boots with no toggle and no foreign request. Needs the .wnd layouts above.
+# Anonymous field data (on by default) end to end on the real engine (docs/DATASET.md "Field
+# collection"): a DATASET_RELAY_URL build against the relay Worker run locally; collection on with no
+# click; "Match replays" unticked -> a played skirmish sends no replay; ticked -> exactly one
+# anonymised replay + sidecar (with the engine's match result) and 3 of 4 snapshots stored; the
+# STORED replay plays back with 0 CRC mismatches (replay-determinism-test.mjs playback); a decided
+# skirmish whose local outcome the engine reports as won; a build without the variable boots with
+# no notice and no foreign request. Needs the .wnd layouts above.
 node web-runtime/dataset-e2e-test.mjs
 # Sanitizers (docs/SANITIZERS.md), opt-in on top of CI_HEAVY because the ASan build alone takes a
 # long while: ASan + UBSan + Emscripten runtime checks on one AI-vs-AI match, and the stack check

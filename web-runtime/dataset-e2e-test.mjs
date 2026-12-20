@@ -15,20 +15,30 @@
 //           stored replay = the page's anonymiser applied to the engine's own file (read out of
 //           MEMFS), with the secret name gone and P1 in its place; the sidecar's session is the tab
 //           ID; its `result` covers exactly the human and AI slots, the local slot's outcome is
-//           won/lost/none, counts are non-negative, and it equals what the engine reported.
+//           won/lost/none (this match is quit undecided, so `none`; C covers won and lost), counts
+//           are non-negative, and it equals what the engine reported.
 //        4. the STORED replay is played back by replay-determinism-test.mjs (playback mode, its
 //           cache built from the stored bytes and this wasm's hash): 0 CRC mismatches over >= 2
 //           real comparisons, and its spy on window.gxMatchResult is never called.
+//   C. Decided outcomes from the engine's own victory conditions, same build (the slot list comes
+//      from the player's saved Skirmish.ini SlotList, the preference the setup screen restores):
+//        won:  the human and the AI on the same team, so a single alliance is left and both are
+//              victorious; the sidecar's local outcome is `won`.
+//        lost: a normal 1v1; the player sells their own Command Center (H, then the command bar's
+//              Sell button). With no building left (skirmish victory is VICTORY_NOBUILDINGS) the
+//              engine defeats the player and ends the match itself; the local outcome is `lost`,
+//              the AI's `won`.
 //   B. A static site built WITHOUT DATASET_RELAY_URL: boots to the menu, has no notice and no
 //      window.gxDataset or window.gxMatchResult, and makes no request to any other origin (and the relay sees nothing).
 //
 // Sabotage is built in: the leak oracle must find the secret in the ENGINE's original replay, and
 // the zero-request oracle runs alongside the phase that does upload (so it demonstrably sees them).
 // Needs: CAPGPU=1, build/wasm-engine-release, the asset bundle (build/wasm-engine/GeneralsMD/assets.*)
-// and the extracted .wnd layouts (scripts/ci.sh extracts them).
+// and the extracted .wnd layouts incl. Window/ControlBar.wnd (scripts/ci.sh extracts them).
 // Usage: CAPGPU=1 node web-runtime/dataset-e2e-test.mjs
 //   env: SITE_PORT (8241) RELAY_PORT (8242) PLAYBACK_PORT (8243) MATCH1_SECONDS (25) MATCH2_SECONDS (75)
-//        OUT (/tmp/gx-dataset-e2e) GX_BUILD_DIR (build/wasm-engine-release)
+//        MATCH3_SECONDS (30) MATCH4_SECONDS (40) OUT (/tmp/gx-dataset-e2e) GX_BUILD_DIR (build/wasm-engine-release)
+//        PHASES (A,C,B: which phases run)
 import { spawnSync, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync, realpathSync } from 'node:fs';
@@ -49,6 +59,9 @@ const SITE_PORT = num('SITE_PORT', 8241), RELAY_PORT = num('RELAY_PORT', 8242), 
 const MATCH1 = num('MATCH1_SECONDS', 25), MATCH2 = num('MATCH2_SECONDS', 75);
 const BUILD = process.env.GX_BUILD_DIR || 'build/wasm-engine-release';
 const OUT = process.env.OUT || '/tmp/gx-dataset-e2e';
+// Which phases run (development knob): A (dataset build, two matches + playback), C (decided outcome),
+// B (no-dataset build). All by default.
+const PHASES = new Set((process.env.PHASES || 'A,C,B').split(','));
 const BOOT_MS = 240000, LOAD_MS = 180000, EXIT_MS = 120000, MENU_MS = 20000;
 const SECRET = 'Zorblax Quux';
 const ORIGIN = `http://127.0.0.1:${SITE_PORT}`;
@@ -57,7 +70,7 @@ mkdirSync(OUT, { recursive: true });
 if (!process.env.CAPGPU && !process.env.GX_ALLOW_SWIFTSHADER) { console.error('dataset-e2e-test.mjs: needs CAPGPU=1 (real GPU)'); process.exit(2); }
 const WND = join(repo, 'build', 'asset-work', 'wnd-all', 'Window', 'Menus');
 for (const f of ['MainMenu.wnd', 'SkirmishGameOptionsMenu.wnd', 'QuitMenu.wnd', 'QuitMessageBox.wnd', 'ScoreScreen.wnd'])
-  if (!existsSync(join(WND, f))) { console.error(`missing ${join(WND, f)} -- extract the layouts first (ci.sh does)`); process.exit(2); }
+  if (!existsSync(join(WND, f)) || !existsSync(join(WND, '..', 'ControlBar.wnd'))) { console.error(`missing ${join(WND, f)} -- extract the layouts first (ci.sh does)`); process.exit(2); }
 const wasmPath = join(repo, BUILD, 'GeneralsMD', 'GeneralsXZH.wasm');
 if (!existsSync(wasmPath)) { console.error(`no engine build at ${BUILD}`); process.exit(2); }
 
@@ -71,7 +84,8 @@ class Fatal extends Error {}
 
 // ---- layouts (the soak test's click targets, incl. the runtime-placed YES) ----
 const L = { main: parseWnd(join(WND, 'MainMenu.wnd')), skirmish: parseWnd(join(WND, 'SkirmishGameOptionsMenu.wnd')),
-  quit: parseWnd(join(WND, 'QuitMenu.wnd')), qbox: parseWnd(join(WND, 'QuitMessageBox.wnd')), score: parseWnd(join(WND, 'ScoreScreen.wnd')) };
+  quit: parseWnd(join(WND, 'QuitMenu.wnd')), qbox: parseWnd(join(WND, 'QuitMessageBox.wnd')), score: parseWnd(join(WND, 'ScoreScreen.wnd')),
+  bar: parseWnd(join(WND, '..', 'ControlBar.wnd')) };
 { const okb = L.qbox.get('ButtonOk'), yes = L.qbox.get('ButtonYes'); L.qbox.set('ButtonYesPlaced', { ...yes, x: okb.x, y: okb.y }); }
 
 // ---- relay + the two static builds ----
@@ -106,12 +120,12 @@ const browser = await chromium.launch({ headless: true, executablePath: existsSy
   args: ['--use-gl=angle', `--use-angle=${process.env.GX_ANGLE || 'gl'}`, '--ignore-gpu-blocklist', '--enable-gpu', '--no-sandbox', '--disable-dev-shm-usage'] });
 
 // One booted page with the soak test's telemetry + menu machinery.
-async function bootPage(label, { seedName = null } = {}) {
+async function bootPage(label, { seedName = null, extraIni = '' } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
   const reqs = [];
   ctx.on('request', (r) => reqs.push({ url: r.url(), method: r.method(), at: Date.now() }));
   await ctx.addInitScript(() => { try { localStorage.setItem('gx-gl-hint-dismissed', '1'); } catch (e) {} });
-  await ctx.addInitScript((name) => {
+  await ctx.addInitScript(({ name, extraIni }) => {
     let mod;
     Object.defineProperty(window, 'Module', { configurable: true, enumerable: true, get() { return mod; }, set(v) {
       mod = v;
@@ -128,13 +142,13 @@ async function bootPage(label, { seedName = null } = {}) {
         v.addRunDependency('gx-e2e-seed');
         (function poll() {
           if (window.gxUserDataState === 'pending') { setTimeout(poll, 50); return; }
-          try { v.FS.writeFile('/gxuser/Skirmish.ini', 'UserName = ' + qp(name) + '\n'); console.log('[gxe2e] seeded the player name'); }
+          try { v.FS.writeFile('/gxuser/Skirmish.ini', 'UserName = ' + qp(name) + '\n' + extraIni); console.log('[gxe2e] seeded the player name' + (extraIni ? ' and ' + extraIni.split(' ')[0] : '')); }
           catch (e) { console.log('[gxe2e] seed FAILED ' + e.message); }
           v.removeRunDependency('gx-e2e-seed');
         })();
       });
     } });
-  }, seedName);
+  }, { name: seedName, extraIni });
   const page = await ctx.newPage();
   const gauges = new Map(), gaugeSeq = new Map(), frameLog = [], pushes = [], aborts = [], lines = [];
   page.on('console', (m) => {
@@ -181,7 +195,10 @@ async function bootPage(label, { seedName = null } = {}) {
   await geometry();
   log(`[${label}] at the main menu (backing ${bw}x${bh})`);
 
-  async function playMatch(seconds) {
+  // `act` (optional) runs once the match world is up; then the match is played for `seconds`. If
+  // the engine ends the match by itself (a decided outcome: victory or defeat), its score screen
+  // comes up without ESC; otherwise ESC -> EXIT -> YES ends it.
+  async function playMatch(seconds, act = null) {
     await geometry(); await motion(); await sleep(800);
     const pm = pushes.length;
     await click(at('main', 'ButtonSinglePlayer')); await sleep(1500);
@@ -194,8 +211,18 @@ async function bootPage(label, { seedName = null } = {}) {
     const start = frameLog[rewindSince(fm)];
     log(`[${label}] match started (logic.frame ${start}); playing ${seconds} s`);
     await sleep(4000); await geometry();
+    const pm2 = pushes.length;
+    if (act) await act({ click, at, send, page });
     const until2 = Date.now() + seconds * 1000;
-    while (Date.now() < until2) { guard(); await sleep(1000); }
+    while (Date.now() < until2) {
+      guard(); await sleep(1000);
+      if (pushes.slice(pm2).some((p) => /ScoreScreen\.wnd/.test(p))) {
+        const frames = frameLog[frameLog.length - 1] - start;
+        await page.screenshot({ path: join(OUT, `${label}-match.png`) }).catch(() => {});
+        log(`[${label}] the engine ended the match by itself after ~${frames} logic frames (score screen up)`);
+        return frames;
+      }
+    }
     const frames = frameLog[frameLog.length - 1] - start;
     await page.screenshot({ path: join(OUT, `${label}-match.png`) }).catch(() => {});
     await esc();
@@ -221,10 +248,84 @@ async function bootPage(label, { seedName = null } = {}) {
 }
 const foreign = (reqs, since = 0) => reqs.filter((r) => r.at >= since && !r.url.startsWith(ORIGIN + '/') && !/^(data|blob):/.test(r.url));
 
+// C. The engine's own victory conditions decide the match: a skirmish whose slot list (the player's
+// saved Skirmish.ini SlotList, the same preference the setup screen restores) puts the human and the
+// AI on the same team. VictoryConditions::update() then finds a single alliance left and marks it
+// victorious, a real `won` from the real engine, which RecorderClass::stopRecording reports.
+const SLOTS_ALLIED = 'US=1;M=03maps/alpine assault;MC=DEA9E8E4;MS=275491;SD=1;C=100;SR=0;SC=10000;O=N;' +
+  'S=HDecided,0,0,TT,-1,-1,-1,0,1:CE,-1,-1,-1,0:X:X:X:X:X:X:;';
+async function decidedOutcome() {
+  siteRoot = SITE_ON;
+  const C = await bootPage('C', { seedName: 'Decided', extraIni: 'SlotList = ' + SLOTS_ALLIED + '\n' });
+  if (await C.page.isVisible('#gxdatanotice')) await C.page.click('#gxdatanotice #gxdataclose');
+  await C.page.evaluate(() => { const o = window.gxMatchResult; window.__gxMR = []; window.gxMatchResult = function (j) { window.__gxMR.push(String(j)); return o.apply(this, arguments); }; });
+  const tC = Date.now(), before = new Set(relay.r2.keys());
+  const fC = await C.playMatch(Number(process.env.MATCH3_SECONDS || 30));
+  const dl = Date.now() + 30000;
+  const posted = () => relay.log.filter((e) => e.at >= tC && e.path === '/v1/replay');
+  while (Date.now() < dl && !posted().some((e) => e.status === 201)) await sleep(500);
+  const calls = await C.page.evaluate(() => window.__gxMR.slice());
+  log(`  engine result (allied skirmish): ${calls[calls.length - 1]}`);
+  let er = null; try { er = JSON.parse(calls[calls.length - 1]); } catch (e) {}
+  check(calls.length === 1 && !!er && er.slots.length === 2 && er.slots.every((e) => e.outcome === 'won'),
+    `decided match (~${fC} frames): the engine reported won for both allied slots`, JSON.stringify(calls));
+  const newJson = relay.r2.keys().filter((k) => !before.has(k) && k.startsWith('v1/replays/') && k.endsWith('.json'));
+  check(posted().length === 1 && posted()[0].status === 201 && newJson.length === 1, 'decided match: its replay + sidecar stored', JSON.stringify(posted()));
+  if (newJson.length === 1) {
+    const sc = JSON.parse(await (await relay.r2.get(newJson[0])).text());
+    const me = sc.result && sc.result.slots.find((e) => e.slot === sc.localSlot);
+    check(!!me && me.outcome === 'won', `decided match: the sidecar's local slot outcome is won (${me && me.outcome})`, JSON.stringify(sc.result));
+    check(JSON.stringify(sc.result) === JSON.stringify(er), '...and the stored result is exactly what the engine reported');
+    check(sc.slots[0].team === 0 && sc.slots[1].team === 0, '...the sidecar records both slots on team 0', JSON.stringify(sc.slots.slice(0, 2)));
+  }
+  await C.close();
+}
+// ...and a real `lost`: an ordinary 1v1 against the AI, in which the player sells their own
+// Command Center with the game's own controls (H selects it, the Sell button is the command bar's
+// last slot, ButtonCommand14, for every faction). Skirmish victory is VICTORY_NOBUILDINGS, so with
+// no building left VictoryConditions marks the player defeated and the AI's alliance victorious.
+const SLOTS_VERSUS = 'US=1;M=03maps/alpine assault;MC=DEA9E8E4;MS=275491;SD=1;C=100;SR=0;SC=10000;O=N;' +
+  'S=HDecided,0,0,TT,-1,-1,-1,-1,1:CE,-1,-1,-1,-1:X:X:X:X:X:X:;';
+async function key(send, k, code, vk) {
+  for (const type of ['keyDown', 'keyUp']) { await send('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk }); await sleep(120); }
+}
+async function lostOutcome() {
+  siteRoot = SITE_ON;
+  const D = await bootPage('D', { seedName: 'Decided', extraIni: 'SlotList = ' + SLOTS_VERSUS + '\n' });
+  if (await D.page.isVisible('#gxdatanotice')) await D.page.click('#gxdatanotice #gxdataclose');
+  await D.page.evaluate(() => { const o = window.gxMatchResult; window.__gxMR = []; window.gxMatchResult = function (j) { window.__gxMR.push(String(j)); return o.apply(this, arguments); }; });
+  const tD = Date.now(), before = new Set(relay.r2.keys());
+  const fD = await D.playMatch(Number(process.env.MATCH4_SECONDS || 40), async ({ click, at, send, page }) => {
+    await key(send, 'h', 'KeyH', 72); await sleep(1500);          // select the Command Center
+    await page.screenshot({ path: join(OUT, 'D-selected.png') }).catch(() => {});
+    await click(at('bar', 'ButtonCommand14')); await sleep(1500);  // Sell
+    await page.screenshot({ path: join(OUT, 'D-selling.png') }).catch(() => {});
+  });
+  const posted = () => relay.log.filter((e) => e.at >= tD && e.path === '/v1/replay');
+  const dl = Date.now() + 30000;
+  while (Date.now() < dl && !posted().some((e) => e.status === 201)) await sleep(500);
+  const calls = await D.page.evaluate(() => window.__gxMR.slice());
+  log(`  engine result (sold Command Center): ${calls[calls.length - 1]}`);
+  let er = null; try { er = JSON.parse(calls[calls.length - 1]); } catch (e) {}
+  const mine = er && er.slots.find((e) => e.slot === 0), ai = er && er.slots.find((e) => e.slot === 1);
+  check(calls.length === 1 && !!mine && mine.outcome === 'lost' && ai && ai.outcome === 'won',
+    `lost match (~${fD} frames): the engine reported lost for the player, won for the AI`, JSON.stringify(calls));
+  const newJson = relay.r2.keys().filter((k) => !before.has(k) && k.startsWith('v1/replays/') && k.endsWith('.json'));
+  check(posted().length === 1 && posted()[0].status === 201 && newJson.length === 1, 'lost match: its replay + sidecar stored', JSON.stringify(posted()));
+  if (newJson.length === 1) {
+    const sc = JSON.parse(await (await relay.r2.get(newJson[0])).text());
+    const me = sc.result && sc.result.slots.find((e) => e.slot === sc.localSlot);
+    check(!!me && me.outcome === 'lost', `lost match: the sidecar's local slot outcome is lost (${me && me.outcome})`, JSON.stringify(sc.result));
+    check(JSON.stringify(sc.result) === JSON.stringify(er), '...and the stored result is exactly what the engine reported');
+  }
+  await D.close();
+}
+
 let exitCode = 0;
 try {
   // ===================================================================== A. dataset build
   siteRoot = SITE_ON;
+  if (PHASES.has('A')) {
   const A = await bootPage('A', { seedName: SECRET });
   check(A.lines.some((l) => /seeded the player name/.test(l)), 'player name seeded into Skirmish.ini before main()');
   const st0 = await A.page.evaluate(() => window.gxDataset && window.gxDataset.state());
@@ -328,8 +429,13 @@ try {
     pb.out.split('\n').filter((l) => /FAIL|PASS|mismatch/.test(l)).slice(-5).join(' | '));
   const mr = pb.out.match(/\[playback\] gxMatchResult calls: (\d+)/);
   check(!!mr && Number(mr[1]) === 0, 'playback of that replay (spy on window.gxMatchResult): the engine never calls it', mr ? mr[0] : 'no spy line in the playback output');
+  }
+
+  // ===================================================================== C. a decided outcome
+  if (PHASES.has('C')) { await decidedOutcome(); await lostOutcome(); }
 
   // ===================================================================== B. no-dataset build
+  if (PHASES.has('B')) {
   siteRoot = SITE_OFF;
   const tB = Date.now();
   const B = await bootPage('B');
@@ -340,6 +446,7 @@ try {
   check(foreign(B.reqs, 0).length === 0, 'no-dataset build: 0 requests to any other origin from boot to menu + 15 s', JSON.stringify(foreign(B.reqs).slice(0, 3)));
   check(relay.log.filter((e) => e.at >= tB).length === 0, 'no-dataset build: the relay saw nothing');
   await B.close();
+  }
 } catch (e) {
   check(false, `run aborted: ${e.message}`);
 }
