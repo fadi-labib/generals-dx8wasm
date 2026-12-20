@@ -93,18 +93,59 @@ const store = (init = {}) => { const m = new Map(Object.entries(init)); return {
 const withLS = (ls, fn) => { const old = Object.getOwnPropertyDescriptor(globalThis, 'localStorage'); Object.defineProperty(globalThis, 'localStorage', { value: ls, configurable: true });
   try { fn(); } finally { if (old) Object.defineProperty(globalThis, 'localStorage', old); else delete globalThis.localStorage; } };
 t('loadChoices: defaults when empty, corrupt, or localStorage throws', () => {
-  withLS(store(), () => assert.deepEqual(S.loadChoices(), { off: [], on: [], notice: false }));
-  withLS(store({ 'gx-data-choices': '{nope' }), () => assert.deepEqual(S.loadChoices(), { off: [], on: [], notice: false }));
+  withLS(store(), () => assert.deepEqual(S.loadChoices(), { off: [], on: [], all: false, notice: false }));
+  withLS(store({ 'gx-data-choices': '{nope' }), () => assert.deepEqual(S.loadChoices(), { off: [], on: [], all: false, notice: false }));
   const boom = { getItem() { throw new Error('x'); }, setItem() { throw new Error('x'); }, removeItem() { throw new Error('x'); } };
-  withLS(boom, () => { assert.deepEqual(S.loadChoices(), { off: [], on: [], notice: false }); assert.equal(S.saveChoices({ off: [], on: [] }), false); });
+  withLS(boom, () => { assert.deepEqual(S.loadChoices(), { off: [], on: [], all: false, notice: false }); assert.equal(S.saveChoices({ off: [], on: [] }), false); });
 });
-t('save/load round trip, v1 shape, unknown names dropped', () => {
+t('save/load round trip, v1 shape, malformed names dropped', () => {
   const ls = store();
   withLS(ls, () => {
-    assert.equal(S.saveChoices({ off: ['replays', 'bogus'], on: ['result'], notice: true }), true);
+    assert.equal(S.saveChoices({ off: ['replays', 'Bad Name', 7, '', 'x'.repeat(33), 'replays'], on: ['result'], notice: true }), true);
     assert.deepEqual(JSON.parse(ls.m.get('gx-data-choices')), { v: 1, off: ['replays'], on: ['result'], notice: 1 });
-    assert.deepEqual(S.loadChoices(), { off: ['replays'], on: ['result'], notice: true });
+    assert.deepEqual(S.loadChoices(), { off: ['replays'], on: ['result'], all: false, notice: true });
   });
+});
+t('unknown (future) stream names survive load -> save, bounded to 32', () => {
+  const ls = store({ 'gx-data-choices': JSON.stringify({ v: 1, off: ['perf', 'replays', 'setup'], on: ['visits'], notice: 1 }) });
+  withLS(ls, () => {
+    const c = S.loadChoices();
+    assert.deepEqual(c, { off: ['perf', 'replays', 'setup'], on: ['visits'], all: false, notice: true });
+    c.off.push('errors'); assert.equal(S.saveChoices(c), true);
+    assert.deepEqual(JSON.parse(ls.m.get('gx-data-choices')), { v: 1, off: ['perf', 'replays', 'setup', 'errors'], on: ['visits'], notice: 1 });
+  });
+  const many = Array.from({ length: 50 }, (_, i) => 's' + i);
+  withLS(store({ 'gx-data-choices': JSON.stringify({ v: 1, off: many, on: [] }) }), () => assert.equal(S.loadChoices().off.length, 32));
+});
+t('all: every stream off whatever off lists (so also streams a later page adds); survives load -> save', () => {
+  const r = S.resolve(ceil(), remote(), { off: [], on: ['replays'], all: true }, d0);
+  for (const k of ['errors', 'watchdog', 'replays', 'result']) assert.equal(r[k].active, false, k);
+  const ls = store();
+  withLS(ls, () => {
+    assert.equal(S.saveChoices({ off: ['errors'], on: [], all: true, notice: true }), true);
+    assert.deepEqual(JSON.parse(ls.m.get('gx-data-choices')), { v: 1, off: ['errors'], on: [], all: 1, notice: 1 });
+    const c = S.loadChoices(); assert.equal(c.all, true);
+    for (const k of ['errors', 'watchdog', 'replays', 'result']) assert.equal(S.resolve(ceil(), null, c, d0)[k].active, false, k);
+    S.saveChoices(c); assert.equal(JSON.parse(ls.m.get('gx-data-choices')).all, 1, 'all kept on re-save');
+  });
+  withLS(store({ 'gx-data-choices': '{"v":1,"off":[],"on":[],"all":true}' }), () => assert.equal(S.loadChoices().all, false, 'all must be exactly 1'));
+});
+t('allOff / setChoice: all-off, then ticking one box', () => {
+  const c = S.allOff({ off: ['perf'], on: ['replays'], all: false, notice: false });
+  assert.deepEqual(c, { off: ['perf', 'errors', 'watchdog', 'replays', 'result'], on: [], all: true, notice: true });
+  S.setChoice(c, 'replays', true, 'on');
+  assert.equal(c.all, false, 'ticking a box clears all');
+  const r = S.resolve(ceil(), remote(), c, d0);
+  assert.equal(r.replays.active, true);
+  for (const k of ['errors', 'watchdog', 'result']) assert.equal(r[k].active, false, k + ' stays off explicitly');
+  assert.ok(c.off.includes('perf'), 'the unknown opt-out stays');
+  // with all cleared by a tick on a stream not in off: the others still get written off
+  const d = { off: [], on: [], all: true, notice: true };
+  S.setChoice(d, 'result', true, 'optin');
+  assert.deepEqual(d, { off: ['errors', 'watchdog', 'replays'], on: ['result'], all: false, notice: true });
+  // unticking while all holds keeps all
+  const e = S.setChoice({ off: [], on: [], all: true, notice: true }, 'errors', false, 'on');
+  assert.equal(e.all, true); assert.deepEqual(e.off, ['errors']);
 });
 t('loadChoices deletes the old gx-dataset-consent key and writes nothing', () => {
   const ls = store({ 'gx-dataset-consent': '{"on":true}' });

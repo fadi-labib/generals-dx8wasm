@@ -13,6 +13,9 @@
   var MODES = ['off', 'optin', 'on'];
   var KEY = 'gx-data-choices';
   var OLD_KEY = 'gx-dataset-consent';
+  // Stream names kept in gx-data-choices: the four of this page AND any a later page knows (so a
+  // phase-1 page loading and saving the choices never erases a phase-2 opt-out), within a bound.
+  var NAME = /^[a-z][a-z0-9_-]{0,31}$/, MAX_NAMES = 32;
   // Same defaults as relay/src/config.mjs, so a ceiling that only sets mode/sample still carries
   // the extras the page enforces.
   var EXTRAS = { errors: { maxPerTab: 20 }, replays: { minFrames: 300, modes: ['skirmish', 'multiplayer'] } };
@@ -62,8 +65,9 @@
         res[k] = v;
       });
       // `off` always wins: a stream the player switched off stays off even if a stale `on` entry
-      // (an opt-in tick from before) still lists it.
-      var off = has(choices && choices.off, name);
+      // (an opt-in tick from before) still lists it. `all` ("Turn all off") is off for every stream,
+      // including ones this page does not know yet.
+      var off = !!(choices && choices.all) || has(choices && choices.off, name);
       var wanted = !off && (mode === 'on' || (mode === 'optin' && has(choices && choices.on, name)));
       var d = draw && draw[name];
       res.active = wanted && typeof d === 'number' && d >= 0 && d < sample;
@@ -73,26 +77,59 @@
   }
 
   function names(list) {
-    return Array.isArray(list) ? list.filter(function (n) { return STREAMS.indexOf(n) >= 0; }) : [];
+    var out = [];
+    if (!Array.isArray(list)) return out;
+    for (var i = 0; i < list.length && out.length < MAX_NAMES; i++) {
+      var n = list[i];
+      if (typeof n === 'string' && NAME.test(n) && out.indexOf(n) < 0) out.push(n);
+    }
+    return out;
   }
+  // gx-data-choices = {"v":1,"off":[...],"on":[...],"all":1,"notice":1}; `all` only while set.
   function loadChoices() {
-    var res = { off: [], on: [], notice: false };
+    var res = { off: [], on: [], all: false, notice: false };
     try { root.localStorage.removeItem(OLD_KEY); } catch (e) { /* storage blocked: nothing to remove */ }
     try {
       var raw = root.localStorage.getItem(KEY);
       var j = raw ? JSON.parse(raw) : null;
-      if (isObj(j) && j.v === 1) { res.off = names(j.off); res.on = names(j.on); res.notice = !!j.notice; }
+      if (isObj(j) && j.v === 1) { res.off = names(j.off); res.on = names(j.on); res.all = j.all === 1; res.notice = !!j.notice; }
     } catch (e) { /* corrupt or blocked: defaults */ }
     return res;
   }
   function saveChoices(c) {
     try {
-      root.localStorage.setItem(KEY, JSON.stringify({ v: 1, off: names(c && c.off), on: names(c && c.on), notice: c && c.notice ? 1 : 0 }));
+      var o = { v: 1, off: names(c && c.off), on: names(c && c.on) };
+      if (c && c.all) o.all = 1;
+      o.notice = c && c.notice ? 1 : 0;
+      root.localStorage.setItem(KEY, JSON.stringify(o));
       return true;
     } catch (e) { return false; }
   }
 
-  var api = { resolve: resolve, loadChoices: loadChoices, saveChoices: saveChoices, defaultCeiling: defaultCeiling, STREAMS: STREAMS };
+  // The player's two actions, on a choices object (mutated and returned). setChoice: one box ticked
+  // (on) or unticked; `mode` is that stream's resolved mode. Ticking a box while "Turn all off" holds
+  // first writes every other stream this page knows as off, then clears `all`, so only the ticked
+  // stream comes back on. allOff: every known stream off and `all` set (which also covers streams a
+  // later page adds); names in `off` this page does not know are kept.
+  function setChoice(c, stream, on, mode) {
+    if (on && c.all) {
+      c.all = false;
+      STREAMS.forEach(function (n) { if (n !== stream && c.off.indexOf(n) < 0) c.off.push(n); });
+    }
+    c.off = c.off.filter(function (n) { return n !== stream; });
+    c.on = c.on.filter(function (n) { return n !== stream; });
+    if (!on) c.off.push(stream);
+    else if (mode === 'optin') c.on.push(stream);
+    c.notice = true;
+    return c;
+  }
+  function allOff(c) {
+    STREAMS.forEach(function (n) { if (c.off.indexOf(n) < 0) c.off.push(n); });
+    c.on = []; c.all = true; c.notice = true;
+    return c;
+  }
+
+  var api = { resolve: resolve, setChoice: setChoice, allOff: allOff, loadChoices: loadChoices, saveChoices: saveChoices, defaultCeiling: defaultCeiling, STREAMS: STREAMS, KEY: KEY };
   root.GXDataSwitches = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

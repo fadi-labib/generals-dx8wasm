@@ -10,10 +10,11 @@
 // that could send anything.
 //
 // STREAMS AND SWITCHES. errors, watchdog, replays, result. A stream sends only while it is active:
-// the build ceiling (window.__gxDatasetCfg.ceiling), the relay's GET /v1/config (fetched once at
-// load; until it answers, or if it never does, the ceiling alone decides), the player's choices
-// (localStorage gx-data-choices, written only when the player changes something or dismisses the
-// notice) and a per-tab random draw for sampling, each able only to lower the one before it. A 403
+// the build ceiling (window.__gxDatasetCfg.ceiling), the relay's GET /v1/config (fetched at load
+// and every 10 minutes; until it first answers, or if it never does, the ceiling alone decides),
+// the player's choices (localStorage gx-data-choices, written only when the player changes
+// something or dismisses the notice; re-read when another tab changes them; "all":1 while "Turn all
+// off" holds, which covers streams a later page adds) and a per-tab random draw for sampling, each able only to lower the one before it. A 403
 // or a 429 "daily budget" from the relay stops that stream for the rest of the tab.
 //
 // ANONYMOUS. Uploads carry a TAB ID: 128 random bits made when this script starts, kept in memory
@@ -82,6 +83,7 @@
   var ERR_CLIP = { msg: 400, loc: 200, stack: 1200 };   // relay/src/schema.mjs checkErrorEnvelope
   var FOLD_MS = 1000;                   // a repeat of the same error within this is counted, not sent
   var CONFIG_TIMEOUT_MS = 5000;
+  var CONFIG_REFRESH_MS = 10 * 60 * 1000;
   var KEEPALIVE_BUDGET = 60000;         // browsers cap in-flight keepalive bodies at 64 KiB in total
   // Each stream has its own slots, and only an item of the same stream is ever evicted for a new
   // one: an error storm cannot push out (or abort) a replay. QUEUE_BYTES caps the replays' share;
@@ -131,18 +133,14 @@
     update();
   }
   // In memory first, so a choice holds for the tab even when localStorage refuses to save it.
+  // The rules (and "Turn all off" -> "all":1) are dataset-switches.js setChoice / allOff.
   function choose(stream, on) {
-    var mode = resolved[stream] && resolved[stream].mode;
-    choices.off = choices.off.filter(function (n) { return n !== stream; });
-    choices.on = choices.on.filter(function (n) { return n !== stream; });
-    if (!on) choices.off.push(stream);
-    else if (mode === 'optin') choices.on.push(stream);
-    choices.notice = true;
+    SW.setChoice(choices, stream, on, resolved[stream] && resolved[stream].mode);
     SW.saveChoices(choices);
     update();
   }
   function allOff() {
-    choices.off = STREAMS.slice(); choices.on = []; choices.notice = true;
+    SW.allOff(choices);
     SW.saveChoices(choices);
     update();
     log('every stream turned off');
@@ -213,7 +211,7 @@
       shown++;
       var line = el('div'); line.style.cssText = 'display:flex;gap:6px;align-items:center;margin:3px 0';
       var box = el('input', null, 'gxdata-' + n); box.type = 'checkbox';
-      box.checked = choices.off.indexOf(n) < 0 && (r.mode === 'on' || choices.on.indexOf(n) >= 0);
+      box.checked = !choices.all && choices.off.indexOf(n) < 0 && (r.mode === 'on' || choices.on.indexOf(n) >= 0);
       box.addEventListener('change', function () { choose(n, box.checked); });
       var lab = el('label', TEXT.labels[n]); lab.htmlFor = box.id; lab.style.cursor = 'pointer';
       line.appendChild(box); line.appendChild(lab);
@@ -457,10 +455,11 @@
   // Wrap the engine's flush hook (user-data.js defines it; this script loads after it).
   var origFlush = window.gxFlushUserData;
   window.gxFlushUserData = function () {
-    var r = typeof origFlush === 'function' ? origFlush.apply(this, arguments) : undefined;
-    try { check('engine'); } catch (e) {}
-    pendingResult = null;
-    return r;
+    try {
+      var r = typeof origFlush === 'function' ? origFlush.apply(this, arguments) : undefined;
+      try { check('engine'); } catch (e) {}
+      return r;
+    } finally { pendingResult = null; }
   };
   setInterval(function () { try { check('poll'); } catch (e) {} }, POLL_MS);
 
@@ -575,5 +574,14 @@
     text: TEXT,
   };
   loadConfig();
+  // The relay's switches are re-read while the tab stays open, so a stream the operator lowers
+  // stops in long sessions too (dataset-switches.js still lets the remote only lower).
+  setInterval(loadConfig, CONFIG_REFRESH_MS);
+  // Choices changed in another tab of this site (Turn off there stops uploads here too).
+  window.addEventListener('storage', function (e) {
+    if (e.key !== SW.KEY && e.key !== null) return;     // null: the other tab cleared all storage
+    choices = SW.loadChoices();
+    update();
+  });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', render); else render();
 })();

@@ -114,8 +114,9 @@ async function installFS(page) {
 }
 // Waits until the relay's config was applied (or failed). A reload may take it from the HTTP cache
 // (the relay sends max-age=300), so the relay log is not the signal.
-async function open(ctx, path = '/' + URLQ) {
+async function open(ctx, path = '/' + URLQ, before = null) {
   const page = await ctx.newPage();
+  if (before) await before(page);
   page.on('console', (m) => { const t = m.text(); if (t.startsWith('[gxdataset]')) console.log('     page: ' + t); });
   await page.goto(ORIGIN + path);
   await installFS(page);
@@ -292,7 +293,7 @@ await page.click('#gxdataoff');
 check(!(await page.isVisible('#gxdatanotice')), 'Turn off hides the notice');
 check((await state(page)).queued === 0, 'Turn off drops what was queued');
 const c1 = await choices(page);
-check(c1 && c1.v === 1 && ALL.every((k) => c1.off.includes(k)) && c1.notice === 1, 'gx-data-choices holds all four streams as off, and notice: 1', JSON.stringify(c1));
+check(c1 && c1.v === 1 && ALL.every((k) => c1.off.includes(k)) && c1.all === 1 && c1.notice === 1, 'gx-data-choices holds all four streams as off, all: 1 (later streams too) and notice: 1', JSON.stringify(c1));
 const t8 = Date.now();
 await finishMatch(page, synthReplay({ startTime: nextStart() }));
 await throwError(page, 'after turn off');
@@ -314,7 +315,7 @@ console.log('part 5: per-stream choice in the About panel');
 for (const k of ALL) await page.click(`#gxdata-${k}`);
 await page.click('#gxdata-replays');
 const c2 = await choices(page);
-check(c2 && JSON.stringify(c2.off) === '["replays"]' && c2.on.length === 0, 'ticking removes a stream from off; unticking adds it back', JSON.stringify(c2));
+check(c2 && JSON.stringify(c2.off) === '["replays"]' && c2.on.length === 0 && !('all' in c2), 'ticking clears all and removes a stream from off; unticking adds it back', JSON.stringify(c2));
 const s5 = await state(page);
 check(!s5.streams.replays.active && s5.streams.errors.active && s5.streams.watchdog.active, 'only replays is inactive', JSON.stringify(s5.streams));
 const t10 = Date.now();
@@ -324,7 +325,16 @@ await waitFor(() => posts(relay, t10, '/v1/error').some((e) => e.status === 201)
 await sleep(1000);
 check(posts(relay, t10, '/v1/error').length === 1 && posts(relay, t10, '/v1/replay').length === 0, 'unticking only replays: the error is sent, the replay is not', JSON.stringify(posts(relay, t10)));
 await page.click('#gxdataalloff');
-{ const s = await state(page), c = await choices(page); check(ALL.every((k) => !s.streams[k].active && c.off.includes(k)), 'Turn all off in the About panel switches every stream off', JSON.stringify(c)); }
+{ const s = await state(page), c = await choices(page); check(ALL.every((k) => !s.streams[k].active && c.off.includes(k)) && c.all === 1, 'Turn all off in the About panel switches every stream off and writes all: 1', JSON.stringify(c)); }
+await page.click('#gxdata-errors');
+{ const s = await state(page), c = await choices(page);
+  check(s.streams.errors.active && ['watchdog', 'replays', 'result'].every((k) => !s.streams[k].active && c.off.includes(k)) && !('all' in c),
+    'ticking one box after Turn all off: all cleared, only that stream on, the others written off', JSON.stringify(c)); }
+// a phase-2 page's opt-out of a stream this page does not know survives this page's saves
+await page.evaluate(() => { const c = JSON.parse(localStorage.getItem('gx-data-choices')); c.off.push('perf'); localStorage.setItem('gx-data-choices', JSON.stringify(c)); });
+await page.reload(); await installFS(page); await openAbout(page);
+await page.click('#gxdata-watchdog');
+{ const c = await choices(page); check(c.off.includes('perf') && !c.off.includes('watchdog'), 'an unknown stream name in off survives load -> save', JSON.stringify(c)); }
 await ctxB.close();
 
 console.log('part 6: a build whose ceiling makes replays opt-in');
@@ -614,6 +624,43 @@ console.log('part 9c: the engine\'s window.gxMatchResult hook (RecorderClass::st
   check(!!ek && !!e && typeof snapS === 'string' && frag6(e.msg).length === 0 && frag6(e.stack).length === 0 && frag6(snapS).length === 0,
     'a room key straddling the pre-clip: no 6+ char piece of it in the sent msg, stack or snapshot string', JSON.stringify([e && frag6(e.msg + e.stack), snapS && frag6(snapS)]));
   await ctx.close();
+}
+
+console.log('part 9d: config re-fetched every 10 minutes; choices follow other tabs');
+{
+  const relayR = await startLocalRelay({ origins: [ORIGIN] });
+  pages['/refresh.html'] = gameHtml({ ...base, datasetRelayUrl: relayR.url });
+  const ctxR = await newCtx();
+  // Fake timers (natural flow until fastForward) and no HTTP cache: the relay's max-age=300 would
+  // otherwise answer the re-fetch from the cache, since only the page's clock jumps.
+  page = await open(ctxR, '/refresh.html' + URLQ, async (p) => {
+    await p.clock.install();
+    const cdp = await ctxR.newCDPSession(p); await cdp.send('Network.enable'); await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
+  });
+  const gets = () => relayR.log.filter((e) => e.method === 'GET' && e.path === '/v1/config').length;
+  check(gets() === 1 && (await state(page)).streams.replays.active, 'one config fetch at load; replays active');
+  relayR.setStreamConfig('{"replays":{"mode":"off"}}');
+  await page.clock.fastForward('09:00');
+  await sleep(500);
+  check(gets() === 1, 'no re-fetch before 10 minutes');
+  await page.clock.fastForward('01:05');
+  await waitFor(async () => (await state(page)).streams.replays.mode === 'off', 5000, 'refreshed config applied');
+  const sR = await state(page);
+  check(gets() === 2 && sR.streams.replays.mode === 'off' && !sR.streams.replays.active && sR.streams.errors.active, 'after 10 minutes the config is re-fetched and applied (replays now off)', JSON.stringify({ gets: gets(), r: sR.streams.replays }));
+  relayR.setStreamConfig(undefined);
+  await ctxR.close(); await relayR.close();
+
+  const ctxS = await newCtx();
+  const pA = await open(ctxS), pB = await open(ctxS);
+  check((await state(pA)).streams.errors.active && (await state(pB)).streams.errors.active, 'two tabs, both collecting');
+  await pA.click('#gxdataoff');
+  await waitFor(async () => !(await state(pB)).streams.errors.active, 3000, 'the other tab follows');
+  const sB = await state(pB);
+  check(ALL.every((k) => !sB.streams[k].active), 'Turn off in one tab stops every stream in the other tab (storage event)', JSON.stringify(sB.streams));
+  await openAbout(pA); await pA.click('#gxdata-errors');
+  await waitFor(async () => (await state(pB)).streams.errors.active, 3000, 'the other tab follows the tick');
+  check((await state(pB)).streams.errors.active && !(await state(pB)).streams.replays.active, '...and a tick there turns only that stream back on here');
+  await ctxS.close();
 }
 
 console.log('part 10: oracle self-checks (sabotage)');
