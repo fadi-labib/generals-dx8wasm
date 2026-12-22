@@ -94,6 +94,15 @@ for p in "${PREFIXES[@]}"; do
   # lsf with format "ps" prints path<TAB>size relative to the listed dir; re-root the key.
   awk -F'\t' -v p="$p" 'NF==2 {print p $1 "\t" $2}' "$WORK/ls.part" >>"$LIST"
 done
+# relay/check-deployed.mjs uploads one synthetic match per run under the all-zero session. Those are
+# not games: never archive them. They stay on R2 (a few KB each) and are not counted below.
+TEST_SEG="/$(printf '0%.0s' {1..32})/"
+N_TEST="$(grep -cF "$TEST_SEG" "$LIST" || true)"
+if [ "$N_TEST" != 0 ]; then
+  grep -vF "$TEST_SEG" "$LIST" >"$WORK/real.tsv" || true
+  mv "$WORK/real.tsv" "$LIST"
+  log "skipping $N_TEST check-deployed test object(s) (all-zero session); left on the remote"
+fi
 LC_ALL=C sort -o "$LIST" "$LIST"
 cut -f1 "$LIST" >"$KEYS"
 N_REMOTE="$(wc -l <"$KEYS")"

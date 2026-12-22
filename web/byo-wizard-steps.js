@@ -164,15 +164,24 @@
         'color:var(--gx-amber);cursor:pointer;margin-bottom:18px;font-weight:600',
         icon(I_FOLDER, 'var(--gx-amber)', 17) +
         '<span>' + (ctx.scan ? 'Choose a different folder' : 'Choose folder') + '</span>');
+      // One import at a time (#57). ctx.picking covers the gap between the click and the picker's
+      // answer, ctx.scanning the work after it; two package imports would write the same files.
+      function busy() { return !!(ctx.picking || ctx.scanning); }
+      btn.disabled = !!ctx.scanning;
+      if (ctx.scanning) { btn.style.opacity = '.45'; btn.style.cursor = 'default'; }
       btn.onclick = function () {
+        if (busy()) return;
+        ctx.picking = true;
         window.showDirectoryPicker({ id: 'gx-zh', mode: 'read' }).then(function (dir) {
+          ctx.picking = false;
+          ctx.pkgStatus = null;
           ctx.dirHandle = dir;
           ctx.scanning = true; ctx.scanError = null; ctx.refresh();
           return window.GXByo.scanFolder(dir).then(function (scan) {
             ctx.scan = scan; ctx.scanning = false; ctx.refresh();
           });
         }).catch(function (e) {
-          ctx.scanning = false;
+          ctx.picking = false; ctx.scanning = false;
           ctx.scanError = (e && e.name === 'AbortError') ? null : String(e && e.message || e);
           ctx.refresh();
         });
@@ -191,18 +200,30 @@
         'border-radius:8px;border:1px solid #3a4656;background:transparent;color:var(--gx-fg);' +
         'opacity:.8;cursor:pointer;margin:0 0 18px 12px',
         '<span>…or import a .gxpkg package file</span>');
+      pkgBtn.disabled = !!ctx.scanning;
+      if (ctx.scanning) { pkgBtn.style.opacity = '.45'; pkgBtn.style.cursor = 'default'; }
       pkgBtn.onclick = function () {
+        if (busy()) return;
+        ctx.picking = true;
+        // Same warning the folder install gives: closing the tab now leaves half an install.
+        function guard(e) { e.preventDefault(); e.returnValue = ''; return ''; }
+        function unguard() { window.removeEventListener('beforeunload', guard); }
         window.showOpenFilePicker({ id: 'gx-zh-pkg',
           types: [{ description: 'GeneralsX asset package', accept: { 'application/x-tar': ['.gxpkg'] } }] })
         .then(function (handles) { return handles[0].getFile(); })
         .then(function (file) {
+          ctx.picking = false; ctx.pkgStatus = 'Reading package…';
           ctx.scanning = true; ctx.scanError = null; ctx.refresh();
+          window.addEventListener('beforeunload', guard);
           return window.GXByo.ingestPackage(file, {
-            onStatus: function (s) { ctx.pkgStatus = s; },
-            onProgress: function (frac, text) { ctx.pkgStatus = 'Extracting package — ' + text; }
+            onStatus: function (s) { ctx.pkgStatus = s; ctx.refresh(); },
+            onProgress: function (frac, text) {
+              ctx.pkgStatus = 'Extracting package — ' + text; ctx.refresh();
+            }
           });
         })
         .then(function (manifest) {
+          unguard();
           ctx.scanning = false;
           // The ready step reports from ctx.manifest and finish()es with ctx.selection /
           // ctx.skirmishOnly, so seed all three from what the package actually wrote.
@@ -219,7 +240,8 @@
           }
         })
         .catch(function (e) {
-          ctx.scanning = false;
+          unguard();
+          ctx.picking = false; ctx.scanning = false;
           ctx.scanError = (e && e.name === 'AbortError') ? null : String(e && e.message || e);
           ctx.refresh();
         });
@@ -260,7 +282,7 @@
             'content may be missing in game.'));
     },
     canAdvance: function (ctx) {
-      return !!ctx.scan && ctx.scan.groups.core.found.length > 0 &&
+      return !ctx.scanning && !!ctx.scan && ctx.scan.groups.core.found.length > 0 &&
         ctx.scan.groups.ingame.found.length > 0 &&
         !(ctx.scan.missingRequired && ctx.scan.missingRequired.length);
     }

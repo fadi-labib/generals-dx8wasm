@@ -140,7 +140,9 @@
     document.getElementById('gxw-title').textContent = step.title;
     document.getElementById('gxw-crumb').textContent = 'Step ' + (idx + 1) + ' of ' + steps.length;
     rail();
-    document.getElementById('gxw-back').hidden = idx === 0 || !!step.hideBack;
+    // ctx.scanning: a folder scan or package import is running. Walking away from it would let its
+    // result yank the player off whatever screen they had moved to.
+    document.getElementById('gxw-back').hidden = idx === 0 || !!step.hideBack || !!ctx.scanning;
     var next = document.getElementById('gxw-next');
     next.textContent = step.nextLabel || 'Next';
     next.disabled = !step.canAdvance(ctx);
@@ -202,9 +204,17 @@
       manifest: options && options.manifest,
       caps: null, scan: null, dirHandle: null,
       selection: { music: true, speech: true },
-      preset: 'full', skirmishOnly: false,
-      goTo: goTo, refresh: refresh, finish: finish
+      preset: 'full', skirmishOnly: false
     };
+    // Steps call these from promises that can settle long after the wizard is gone (#57: a second
+    // package import finished after Play and refresh() wrote to a title that no longer existed).
+    // Each run() therefore gets its own set, and they do nothing once that run is over -- also when
+    // a NEWER wizard is open, which a leftover callback must not drive.
+    var mine = ctx;
+    function live() { return !!root && ctx === mine; }
+    mine.goTo = function (id) { return live() ? goTo(id) : false; };
+    mine.refresh = function () { if (live()) refresh(); };
+    mine.finish = function (result) { if (live()) finish(result); };
     idx = 0;
     if (!steps.length) setFlow(ctx.mode);
     build();
