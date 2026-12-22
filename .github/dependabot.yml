@@ -9,6 +9,11 @@ updates:
     groups:
       npm-mcp-general:
         patterns: ["*"]
+    # sdk-trace-base 2.12 only accepts api <1.10.0, so npm ci refuses the pair (#60). Remove this
+    # once the tracing SDK allows it.
+    ignore:
+      - dependency-name: "@opentelemetry/api"
+        versions: [">=1.10.0"]
   - package-ecosystem: npm
     directory: /web-runtime
     schedule:
