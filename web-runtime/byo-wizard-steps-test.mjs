@@ -288,6 +288,76 @@ const result = await page.evaluate(() => window.__result);
 check(result && result.action === 'installed', 'finishing resolves run() with action "installed"');
 await page.close();
 
+// --- a package import cannot be started twice, and nothing late may touch a closed wizard (#57) ---
+// The buttons used to stay live during a package import that showed no progress, so an impatient
+// player clicked again and got several imports of the same files at once. The first one to finish
+// led to Play and closed the wizard; each later one then threw "Cannot set properties of null".
+async function packagePage() {
+  const p = await fresh(GOOD);
+  p.errors = [];
+  p.on('pageerror', e => p.errors.push(e.message));
+  await p.evaluate(() => {
+    window.__jobs = []; window.__pickers = 0;
+    window.showOpenFilePicker = async () => { window.__pickers++; return [{ getFile: async () => new File(['x'], 'z.gxpkg') }]; };
+    window.GXByo.ingestPackage = (f, o) => new Promise((ok, no) => window.__jobs.push({ ok, no, o }));
+    window.__man = { files: [{}], selection: { music: true, speech: true }, skirmishOnly: false };
+  });
+  await p.click('#gxw-next'); await p.click('#gxw-next');
+  return p;
+}
+const settle = p => p.evaluate(() => new Promise(r => setTimeout(r, 50)));
+const clickPkg = p => p.evaluate(() =>
+  [...document.querySelectorAll('#gxw-host button')].find(b => /gxpkg/.test(b.textContent)).click());
+
+page = await packagePage();
+for (let i = 0; i < 4; i++) { await clickPkg(page); await settle(page); }
+check(await page.evaluate(() => window.__jobs.length) === 1,
+  'clicking the package button four times starts ONE import (#57)');
+check(await page.evaluate(() => [...document.querySelectorAll('#gxw-host button')].every(b => b.disabled)),
+  'both import buttons are disabled while an import runs');
+check(await page.evaluate(() => document.querySelector('#gxw-back').hidden && document.querySelector('#gxw-next').disabled),
+  'Back and Next are unavailable while a package imports');
+await page.evaluate(() => window.__jobs[0].o.onProgress(0.5, '1.00 of 2.00 GB'));
+check(/1\.00 of 2\.00 GB/.test(await page.textContent('#gxw-host')), 'package import progress reaches the screen');
+await page.evaluate(() => window.__jobs[0].ok(window.__man)); await settle(page);
+check(/ready/i.test(await page.textContent('#gxw-title')), 'the import then lands on the ready step');
+await page.click('#gxw-next');
+await page.evaluate(() => window.__jobs.slice(1).forEach(j => j.ok(window.__man))); await settle(page);
+check(page.errors.length === 0, `no unhandled error after the wizard closed (got ${JSON.stringify(page.errors)})`);
+await page.close();
+
+// Two clicks before the picker has even answered.
+page = await packagePage();
+await page.evaluate(() => { const b = [...document.querySelectorAll('#gxw-host button')].find(x => /gxpkg/.test(x.textContent)); b.click(); b.click(); });
+await settle(page);
+check(await page.evaluate(() => window.__pickers) === 1, 'a double click opens ONE file picker');
+// A failure is shown, and the player can try again.
+await page.evaluate(() => window.__jobs[0].no(new Error('disk is full'))); await settle(page);
+check(/disk is full/.test(await page.textContent('#gxw-host')), 'a failed package import shows the real error');
+await clickPkg(page); await settle(page);
+check(await page.evaluate(() => window.__jobs.length) === 2, 'a failed import can be retried');
+await page.close();
+
+// Whatever finishes late, success or failure, a closed wizard ignores it -- and so does the NEXT
+// wizard, which must not be driven by a callback that belongs to the previous one.
+for (const how of ['ok', 'no']) {
+  page = await packagePage();
+  await clickPkg(page); await settle(page);
+  await page.evaluate(() => { window.GXByoWizard.__finish({ action: 'cancelled' }); });
+  await page.evaluate(h => window.__jobs[0][h](h === 'ok' ? window.__man : new Error('late')), how); await settle(page);
+  check(page.errors.length === 0, `a late import (${how}) after closing throws nothing`);
+  await page.close();
+}
+page = await packagePage();
+await clickPkg(page); await settle(page);
+await page.evaluate(() => {
+  window.GXByoWizard.__finish({ action: 'cancelled' });
+  window.GXByoWizard.run({ mode: 'first-run' });
+  window.__jobs[0].ok(window.__man);
+}); await settle(page);
+check(!/ready/i.test(await page.textContent('#gxw-title')), 'a late import cannot navigate a newer wizard');
+await page.close();
+
 // --- filenames from the player's folder must not be able to inject ---
 // byo-wizard-steps.js renders through innerHTML so its own copy can carry <b>/<code>. Every
 // value that did NOT come from that file is therefore escaped. This is not theoretical: the
