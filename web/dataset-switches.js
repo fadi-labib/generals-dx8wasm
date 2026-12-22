@@ -77,6 +77,21 @@
     return out;
   }
 
+  // The remote config to use after a fetch. Null when the reply is not a config at all (a proxy's
+  // error page as JSON, an empty object): the caller keeps what it had. A stream the reply does not
+  // carry in a readable form keeps its last good entry, because resolve() treats a missing entry as
+  // "no limit", so one garbled field would switch a stream the operator turned off back on.
+  function mergeRemote(prev, next) {
+    if (!isObj(next) || !isObj(next.streams)) return null;
+    var out = {}, any = false;
+    STREAMS.forEach(function (n) {
+      var s = validStream(next, n);
+      if (s) any = true; else s = validStream(prev, n);
+      if (s) out[n] = s;
+    });
+    return any ? { streams: out } : null;
+  }
+
   function names(list) {
     var out = [];
     if (!Array.isArray(list)) return out;
@@ -127,7 +142,7 @@
     return c;
   }
 
-  var api = { resolve: resolve, setChoice: setChoice, allOff: allOff, loadChoices: loadChoices, saveChoices: saveChoices, defaultCeiling: defaultCeiling, STREAMS: STREAMS, KEY: KEY };
+  var api = { resolve: resolve, mergeRemote: mergeRemote, setChoice: setChoice, allOff: allOff, loadChoices: loadChoices, saveChoices: saveChoices, defaultCeiling: defaultCeiling, STREAMS: STREAMS, KEY: KEY };
   root.GXDataSwitches = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

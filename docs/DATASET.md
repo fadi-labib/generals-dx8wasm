@@ -438,6 +438,8 @@ bash scripts/dataset-pull.sh --month 2026-11           # a specific month
 ### What it does
 
 - Lists `v1/replays/<yyyy>/<mm>/`, `v1/snapshots/<yyyy>/<mm>/` and `v1/errors/<yyyy>/<mm>/` for the month and nothing else.
+- Skips `relay/check-deployed.mjs` test uploads (session of 32 zeros): not archived, not counted,
+  left on R2.
 - Copies exactly the listed objects into `$GX_ARCHIVE_ROOT/v1/...` (same layout as the bucket).
 - Verifies: object count, total bytes, per-object size, then `rclone check` (hashes where both
   sides support them). Any mismatch exits 4 and **deletes nothing**.

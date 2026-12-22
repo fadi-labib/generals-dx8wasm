@@ -24,15 +24,19 @@ jobs:
           node-version: '22'
       - name: Anonymiser fuzz (4 seeds x 100k per family)
         run: |
+          pids=()
           for i in 1 2 3 4; do
             seed=$(( (${{ github.run_id }} * 4 + i) % 2147483647 ))
-            echo "seed $seed"
-            SEED=$seed ITER=100000 node web-runtime/dataset-fuzz-test.mjs
+            SEED=$seed ITER=100000 node web-runtime/dataset-fuzz-test.mjs & pids+=($!)
+            echo "seed $seed = pid $!"
           done
+          bad=0; for p in "${pids[@]}"; do wait "$p" || { echo "FAILED pid $p"; bad=1; }; done; exit $bad
       - name: Relay fuzz (4 seeds x 25k per family)
         run: |
+          pids=()
           for i in 1 2 3 4; do
             seed=$(( (${{ github.run_id }} * 4 + i + 1000) % 2147483647 ))
-            echo "seed $seed"
-            SEED=$seed ITER=25000 node relay/test/relay-fuzz-test.mjs
+            SEED=$seed ITER=25000 node relay/test/relay-fuzz-test.mjs & pids+=($!)
+            echo "seed $seed = pid $!"
           done
+          bad=0; for p in "${pids[@]}"; do wait "$p" || { echo "FAILED pid $p"; bad=1; }; done; exit $bad

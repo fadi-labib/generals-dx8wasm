@@ -49,7 +49,8 @@ const canaryIn = (buf) => CANARIES.find((c) => [Buffer.from(c, 'latin1'), Buffer
 const KEY = /^v1\/(replays|snapshots|errors)\/\d{4}\/\d{2}\/\d{2}\/[A-Za-z0-9_-][A-Za-z0-9._-]*\/[0-9a-f]{32}\/[A-Za-z0-9_-][A-Za-z0-9._-]*\.(rep\.gz|json)$/;
 const ANSWERS = new Set([200, 201, 204, 400, 403, 404, 405, 409, 411, 413, 415, 422, 429]);
 const BUILD = { game: '68bd801', engine: 'f44cb21', dx8wasm: '1a2b3c4', date: '2026-12-13' };
-let NOW = Date.UTC(2026, 11, 13, 10, 0, 0);
+const T0 = Date.UTC(2026, 11, 13, 10, 0, 0), T_END = Date.UTC(2100, 0, 1);
+let NOW = T0;
 
 const COUNT = () => pick([0, 1, ri(500), ri(1e7), 1e7]);
 function resultFor(slots) {
@@ -93,7 +94,9 @@ async function send(req, label, { expectStored = null, streamConfig, budget = tr
   const env = { DATASET: r2, ALLOWED_ORIGINS: ORIGIN };
   if (budget) env.BUDGET = new BudgetNamespaceStub();
   if (streamConfig !== undefined) env.STREAM_CONFIG = streamConfig;
+  // Wrap: a long run used to walk past the year 2286, where the relay rightly refuses `t` (400).
   NOW += 3600 * 1000 * (1 + ri(30));
+  if (NOW > T_END) NOW = T0;
   const res = await handle(req, env, NOW);
   stats.requests++; stats.byStatus[res.status] = (stats.byStatus[res.status] || 0) + 1;
   assert.ok(ANSWERS.has(res.status), `${label}: status ${res.status} (500 = the Worker threw)`);

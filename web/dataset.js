@@ -158,13 +158,15 @@
       return r.json();
     }).then(function (j) {
       clearTimeout(timer);
-      remote = j && typeof j === 'object' ? j : null;   // dataset-switches.js ignores whatever it cannot read
+      var merged = SW.mergeRemote(remote, j);
+      if (!merged) { remoteState = 'failed'; log('config reply not readable; keeping the last good one'); return; }
+      remote = merged;
       remoteState = 'ok';
       update();
     }, function (e) {
       clearTimeout(timer);
       remoteState = 'failed';
-      log('config not available (' + ((e && e.message) || 'network error') + '); using the build ceiling');
+      log('config not available (' + ((e && e.message) || 'network error') + '); ' + (remote ? 'keeping the last good one' : 'using the build ceiling'));
     });
   }
 

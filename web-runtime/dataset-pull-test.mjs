@@ -47,6 +47,7 @@ function seed() {
     }
   }
   put(`v1/replays/${TARGET.split('-')[0]}/11/05/def5678/sessC/m9.rep.gz`, 'x'.repeat(50)); // 2nd build
+  for (const e of ['rep.gz', 'json']) put(`v1/replays/${TARGET.replace('-', '/')}/06/abc1234/${ZERO}/probe.${e}`, 'check-deployed');
   put('v1/other/keep.txt', 'not ours');
   put('stray.txt', 'stray');
 }
@@ -56,7 +57,8 @@ function files(root) {
     const p = path.join(d, e.name); e.isDirectory() ? walk(p) : out.push(path.relative(root, p)); } };
   walk(root); return out.sort();
 }
-const inMonth = (k, mon) => { const [y, m] = mon.split('-'); return k.startsWith(`v1/replays/${y}/${m}/`) || k.startsWith(`v1/snapshots/${y}/${m}/`) || k.startsWith(`v1/errors/${y}/${m}/`); };
+const ZERO = '0'.repeat(32);   // check-deployed.mjs test session: never archived, left on the remote
+const inMonth = (k, mon) => { if (k.includes(`/${ZERO}/`)) return false; const [y, m] = mon.split('-'); return k.startsWith(`v1/replays/${y}/${m}/`) || k.startsWith(`v1/snapshots/${y}/${m}/`) || k.startsWith(`v1/errors/${y}/${m}/`); };
 const remoteKeys = () => files(bucket);
 
 function run(args, extraEnv = {}) {
@@ -132,6 +134,7 @@ try {
   ok(after.every((k) => !inMonth(k, TARGET)), 'target month deleted from remote');
   ok(JSON.stringify(after) === JSON.stringify(otherKeys), 'other month and unrelated keys untouched on remote');
   ok(otherKeys.every((k) => fs.existsSync(path.join(bucket, k))), 'other-month objects still readable');
+  ok(after.filter((k) => k.includes(ZERO)).length === 2 && !local.some((k) => k.includes(ZERO)), 'check-deployed test uploads are not archived and stay on the remote');
   const log = fs.readFileSync(path.join(A, 'logs', `dataset-pull-${TARGET}.log`), 'utf8');
   ok(log.indexOf('verify ok') > 0 && log.indexOf('verify ok') < log.indexOf('deleted '), 'log: verify precedes delete');
 
@@ -172,7 +175,7 @@ try {
 
   console.log('other month works too, nothing else disturbed');
   r = run(['--archive', A, '--month', OTHER]);
-  ok(r.code === 0 && remoteKeys().join() === ['stray.txt', 'v1/other/keep.txt'].join(), 'other month pulled; unrelated keys still there');
+  ok(r.code === 0 && remoteKeys().filter((k) => !k.includes(ZERO)).join() === ['stray.txt', 'v1/other/keep.txt'].join(), 'other month pulled; unrelated keys still there');
 } catch (e) {
   failed++; console.log('  FAIL exception: ' + (e && e.stack || e));
 } finally {

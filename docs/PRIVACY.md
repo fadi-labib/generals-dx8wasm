@@ -96,9 +96,13 @@ game-playing AI. Error reports and watchdog snapshots help find bugs. This data 
     scrubbed the same way as problem reports. At most 20 per page load.
   - **Input watchdog snapshots**: if the input watchdog finds that clicks are being lost, a short
     technical snapshot of engine and input state (at most 3 per page load, at most 64 KB, scrubbed
-    the same way): the watchdog's verdict, the last 8 clicks the game traced (where each landed
-    and which part of the game handled it), keyboard focus, fullscreen and pointer-lock state, window, screen and canvas
-    sizes, the engine state gauges, the build stamp, browser name, major version and OS family, the
+    the same way): the watchdog's verdict and the numbers behind it (for the clicks it judged: how
+    many there were and which part of the game took each), how many clicks since the page loaded
+    reached each stage (page, engine, game windows), the last 8 clicks the game traced (where each
+    landed and which part of the game handled it), whether the tab was visible and had keyboard
+    focus, which page element had it (its type and id, never its contents), fullscreen and
+    pointer-lock state, window, screen and canvas sizes, the display scale (device pixel ratio),
+    the engine state gauges, the build stamp, browser name, major version and OS family, the
     tab ID and the time, and **up to 200 recent telemetry lines** from the in-memory buffer above
     (input, interface, pause and frame-counter lines from the 5 seconds before and after the
     verdict).

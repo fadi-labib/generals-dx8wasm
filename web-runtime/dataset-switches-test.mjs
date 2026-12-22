@@ -182,4 +182,14 @@ t('page template: ceiling + script order only with a relay URL; missing ceiling 
   assert.equal(JSON.parse(/__gxDatasetCfg=(\{.*?\});<\/script>/.exec(gameHtml({ ...base, datasetRelayUrl: 'https://relay.example', datasetCeiling: c2 }))[1]).ceiling.streams.errors.mode, 'off');
   assert.ok(!/ceiling|dataset-switches/.test(gameHtml(base)));
 });
+t('a malformed config reply never raises a stream above the last good config', () => {
+  const good = { streams: { errors: mk('on'), watchdog: mk('on'), replays: mk('off'), result: mk('on') } };
+  for (const bad of [null, [], 'x', 5, {}, { error: 'nope' }, { streams: null }, { streams: [] }, { streams: {} }, { streams: { replays: { mode: 'banana' } } }])
+    assert.equal(S.mergeRemote(good, bad), null, JSON.stringify(bad));
+  const partial = S.mergeRemote(good, { streams: { errors: mk('off'), replays: { mode: 7 } } });
+  const r = S.resolve(ceil(), partial, none, d0);
+  assert.deepEqual([r.errors.active, r.replays.active, r.watchdog.active], [false, false, true]);
+  assert.equal(S.resolve(ceil(), S.mergeRemote(partial, { streams: { replays: mk('on') } }), none, d0).replays.active, true);
+  assert.deepEqual(S.mergeRemote(null, good), good);
+});
 console.log(`PASS: dataset switches -- ${n} checks`);
