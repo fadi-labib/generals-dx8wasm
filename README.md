@@ -119,9 +119,11 @@ Upstream GeneralsX also ships its own browser build at [play.generalsx.org](http
 browser ports of Zero Hour too, among them
 [GeneralsXWeb](https://github.com/meerzulee/GeneralsXWeb) by meerzulee (announced in July 2026, also
 GeneralsX on Emscripten with its own Direct3D 8 to WebGL2 layer, played through
-[Igroteka](https://github.com/meerzulee/igroteka)). The two were developed in parallel and share no
-code. This project is a separate port with different choices: a Direct3D 8
-translation layer to WebGL2 (dx8wasm), its own WebRTC multiplayer, an import wizard that reads your own
+[Igroteka](https://github.com/meerzulee/igroteka)), developed in parallel, and
+[Generals-WebAssembly](https://github.com/Lolendor/Generals-WebAssembly) by Lolendor. **The multiplayer
+transport here is ported from Lolendor's project** and extended with host verification and reconnect
+handling; thank you. The exact files are in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
+This port differs in its Direct3D 8 translation layer to WebGL2 (dx8wasm), an import wizard that reads your own
 install in the browser, and an optional MCP server so a language model can command a skirmish. A dated
 side-by-side of the two designs is in [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md) §CMP. Upstream
 GeneralsX is merged here regularly, and fixes should flow both ways.

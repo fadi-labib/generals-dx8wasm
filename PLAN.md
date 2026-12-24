@@ -4,8 +4,9 @@ Bring **C&C Generals: Zero Hour** to the browser using the independently written
 **[dx8wasm](../dx8wasm)** SDK as the Direct3D 8 backend. **Base: `fbraz3/GeneralsX`**
 — the authoritative cross-platform upstream (clone fresh). The
 **macOS/iOS/Android** port (`../Generals-Mac-iOS-iPad`) and the **WASM** port
-(`../Generals-WebAssembly`) are third-party ports, used
-as **behavioral references only, never a base** (study, re-derive, never extract; no code copied).
+(`../Generals-WebAssembly`) are third-party ports, planned
+as behavioral references. *Correction, 2026-12-24: the multiplayer transport was ported from the WASM port
+after all. See [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).*
 
 ---
 

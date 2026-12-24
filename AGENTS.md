@@ -79,10 +79,10 @@ Generals' full D3D8 surface, driven by its coverage layer; this repo is the
 integration wiring + the game tree.
 
 ## Rules
-- **Reference ports are behavioural references only.** `fbraz3/GeneralsX` is the base. The
-  `../Generals-Mac-iOS-iPad` and `../Generals-WebAssembly` ports are third-party ports,
-  used as behavioural references only: study the
-  *approach*, **never copy** their `d3d8webgl`/CompatLib code into this repo or dx8wasm. The game tree
+- **Credit ported code.** `fbraz3/GeneralsX` is the base. The multiplayer transport is ported from
+  Lolendor's `Generals-WebAssembly` and the touch controls from `Generals-Android`; both are listed in
+  `THIRD_PARTY_LICENSES.md`. Any further port needs a header naming its source and an entry there.
+  Do not copy their `d3d8webgl`/CompatLib code into this repo or dx8wasm. The game tree
   itself is EA GPL via GeneralsX.
 - **Most graphics/compat work belongs in dx8wasm**, tested by its pixel smokes,
   not here. Keep dx8wasm a clean reusable SDK.
