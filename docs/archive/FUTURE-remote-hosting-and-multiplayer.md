@@ -6,9 +6,9 @@ copyright-clean asset model, and enable online multiplayer.
 > **Status update 2026-07-20 — the multiplayer half is realized.** Online multiplayer works
 > browser↔browser: a full 2-player LAN match runs over a WebRTC mesh, verified end-to-end. The
 > signaling server is now a **private MQTT-over-WebSocket broker built into `serve-game.mjs`**
-> (no separate service to stand up for local/self-hosting). See **[MULTIPLAYER.md](MULTIPLAYER.md)**
+> (no separate service to stand up for local/self-hosting). See **[MULTIPLAYER.md](../MULTIPLAYER.md)**
 > for the working design and **[RESULTS-2026-07-20-multiplayer-and-video.md](RESULTS-2026-07-20-multiplayer-and-video.md)**.
-> **Video is NOT stubbed** — Bink cinematics decode + render on wasm; see **[VIDEO.md](VIDEO.md)**.
+> **Video is NOT stubbed** — Bink cinematics decode + render on wasm; see **[VIDEO.md](../VIDEO.md)**.
 > Still future: the **BYO-assets client loader** (below) — assets are a server-side bundle today.
 
 ## Distribution model: host the code, BYO data
@@ -29,7 +29,7 @@ copyright-clean asset model, and enable online multiplayer.
 Whole retail install here = 2.8 GB, but that is NOT all needed:
 - `.big` archives (the real assets) = **2.1 GB**
 - `.bik` cutscene movies = ~0.7 GB → **optional** (video WORKS on web — Bink decodes via FFmpeg; see
-  [VIDEO.md](VIDEO.md). Off by default to keep the bundle lean; `MOVIES=1` bundles them.)
+  [VIDEO.md](../VIDEO.md). Off by default to keep the bundle lean; `MOVIES=1` bundles them.)
 - native exe/dll/redist = small → **not needed** (replaced by wasm)
 
 Playable tiers (from the .big set):
@@ -80,7 +80,7 @@ cross-machine float determinism is EASIER than native cross-platform. Desync CRC
   so one small instance backs MANY concurrent games. STUN can use free public servers.
 
 **Build status (updated 2026-07-20):**
-1. ~~Port `WebUDP.cpp` + the `gxNet` JS bridge~~ — **DONE** (ported + wired; see [MULTIPLAYER.md](MULTIPLAYER.md)).
+1. ~~Port `WebUDP.cpp` + the `gxNet` JS bridge~~ — **DONE** (ported + wired; see [MULTIPLAYER.md](../MULTIPLAYER.md)).
 2. Client-side BYO-assets loader (File System Access API → OPFS) replacing the server asset bundle — **still to do.**
 3. ~~Stand up signaling server + TURN; wire the web lobby menu~~ — **signaling DONE** via a private
    MQTT-over-WebSocket broker in `serve-game.mjs` + the Host/Join overlay; **TURN** still uses public

@@ -18,7 +18,7 @@ and the root `.exe` / `.dll` / `.ico` / `.doc` files.
 
 `Data/Movies` and `Data/English/Movies` are excluded from BYO deliberately: ~282 MB of Bink video
 feeding a path that does not reach the player at all
-([RESULTS-2026-08-06-byo-wizard-and-findings.md](RESULTS-2026-08-06-byo-wizard-and-findings.md) §2b).
+([RESULTS-2026-08-06-byo-wizard-and-findings.md](archive/RESULTS-2026-08-06-byo-wizard-and-findings.md) §2b).
 Revisit when cinematics work.
 
 ## How this was audited, so it can be redone
@@ -63,7 +63,7 @@ because that prompted this audit.
 **Cinematics (`Data/Movies`, `Data/English/Movies` — 41 `.bik`, ~282 MB).** Not an oversight and not
 my call: it is the shipped design decision. The wizard's cinematics group and its "Everything" preset
 were **cut before they were built**, because cinematics do not reach the player at all
-([RESULTS-2026-08-06-byo-wizard-and-findings.md](RESULTS-2026-08-06-byo-wizard-and-findings.md) §2b —
+([RESULTS-2026-08-06-byo-wizard-and-findings.md](archive/RESULTS-2026-08-06-byo-wizard-and-findings.md) §2b —
 real-GPU captures at seven times from 7 s to 30 s all show the shell menu). The design treats that as
 a gate rather than a caveat: the point of showing the player a size number is that they can trust it,
 and *"2.65 GB, but 589 MB of it might not do anything"* spends that trust. `pack-assets.sh` keeps

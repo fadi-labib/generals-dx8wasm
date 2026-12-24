@@ -6,7 +6,7 @@ and 60 findings, and a result of that size invites more confidence than the evid
 item below is something a reader could reasonably assume was covered and is not.
 
 Companion to [`LESSONS-2026-08-07.md`](LESSONS-2026-08-07.md) (what *was* found) and
-[`OPEN-ITEMS.md`](OPEN-ITEMS.md) (the authority on what is open).
+[`OPEN-ITEMS.md`](../OPEN-ITEMS.md) (the authority on what is open).
 
 ---
 
@@ -94,7 +94,7 @@ with `-noshellmap`**. It does not cover:
 
 ## 6. Known-missing capabilities, unchanged by this session
 
-From [`OPEN-ITEMS.md`](OPEN-ITEMS.md) §2, none of which this session touched:
+From [`OPEN-ITEMS.md`](../OPEN-ITEMS.md) §2, none of which this session touched:
 
 - **A bundle over ~2 GB silently loses half its data** ❌
 - **Cinematics do not reach the player** ❌ — *confirmed again today* by `video-test`, which captured

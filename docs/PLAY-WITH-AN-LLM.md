@@ -68,7 +68,7 @@ fast events. That is expected; the AI underneath still defends and builds on its
 ### Which checkout
 
 The `llm-general-v2` work was merged on 2026-09-29 (engine `GeneralsX#1` first, then this repo's
-`#1`; see [`LLM-GENERAL-JOURNEY.md`](LLM-GENERAL-JOURNEY.md) §9). Use the main checkout:
+`#1`; see [`LLM-GENERAL-JOURNEY.md`](archive/LLM-GENERAL-JOURNEY.md) §9). Use the main checkout:
 
 ```
 <path to your generals-dx8wasm checkout>

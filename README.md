@@ -500,8 +500,8 @@ All three go in the same box. Set a name and the bar shows who you are connected
 **What is tested.** Multi-tab and multi-context transport, the lobby GUI into live 2 to 4 instance
 matches on one machine, recovery from lossy links, and the trust model
 ([`docs/SECURITY-MP.md`](docs/SECURITY-MP.md)). **Not verified yet:** a match between two people on
-different home networks. Internet play relies on free public signaling brokers and a shared public
-relay, so connections can fail under load; same-network play and invite links are the most reliable
+different home networks. Internet play relies on free public signaling brokers, and the default public
+relay currently refuses connections, so players behind strict routers cannot connect; same-network play and invite links are the most reliable
 path. If you try it across networks, reports are welcome, whether it worked or not.
 
 Details in [`docs/MULTIPLAYER.md`](docs/MULTIPLAYER.md).
@@ -586,6 +586,12 @@ What still needs a human is judgement — feel, visual correctness, a real phone
 still silent you probably packed without the audio archives: use `IN_GAME=1` and don't set
 `SPEECH=0`.
 
+**Moving to another computer, or clearing the browser.** Saves, replays and options live only in the browser. Use
+**Download my saves** in the About (i) panel, and **Restore a backup** in the other browser once the game has started there.
+
+**"You and the host run different versions of the game."** One of the two tabs was opened before an update. Reload the
+page and join again; if the message comes back, the host has to reload.
+
 **"Graphics context lost" overlay.** The browser revoked the WebGL context, usually after the tab
 sat in the background. The engine can't rebuild its graphics resources, so reload — saves and
 replays are kept.
@@ -626,7 +632,7 @@ Safari is untested. Why it stays this way — and what a fix would cost — is i
 | | |
 |---|---|
 | [`docs/STATUS.md`](docs/STATUS.md) | What works right now |
-| [`docs/RESULTS-2026-08-06-byo-wizard-and-findings.md`](docs/RESULTS-2026-08-06-byo-wizard-and-findings.md) | The onboarding wizard, and every finding from building it — including two open bugs unrelated to it |
+| [`docs/archive/RESULTS-2026-08-06-byo-wizard-and-findings.md`](docs/archive/RESULTS-2026-08-06-byo-wizard-and-findings.md) | The onboarding wizard, and every finding from building it — including two open bugs unrelated to it |
 | [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md) | Everything not done, not tested, or parked |
 | [`docs/ASSET-SIZE.md`](docs/ASSET-SIZE.md) | Where the bundle's bytes go, and how it got to 1.27 GiB |
 | [`docs/MANUAL-TESTS.md`](docs/MANUAL-TESTS.md) | The tests that need a human — phone, eyes, ears, a second player |
@@ -634,6 +640,7 @@ Safari is untested. Why it stays this way — and what a fix would cost — is i
 | [`docs/MULTIPLAYER.md`](docs/MULTIPLAYER.md) | The WebRTC transport and lobby |
 | [`docs/PLAY-WITH-AN-LLM.md`](docs/PLAY-WITH-AN-LLM.md) | Step by step: play or watch a match commanded by an LLM (any MCP client) |
 | [`docs/LLM-GENERAL.md`](docs/LLM-GENERAL.md) | Letting a language model command the skirmish AI over MCP — opt-in, off by default |
+| [`docs/archive/`](docs/archive/README.md) | Dated results, lessons and session notes: history, not current state |
 | [`AGENTS.md`](AGENTS.md) | Repo layout and conventions, for contributors |
 | [`PLAN.md`](PLAN.md) | The original phased plan |
 

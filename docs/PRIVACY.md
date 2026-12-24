@@ -217,6 +217,11 @@ Multiplayer is optional and starts only when you host or join a room. Then:
 
 Single-player and the import wizard use none of these servers.
 
+## Backing up your data
+
+The **About (i)** panel can download your saves, replays, options and maps as one `.zip` file and load such a file back.
+Both happen in your browser: the file goes from the browser's storage to your disk and back, and is not uploaded.
+
 ## Deleting your data
 
 - In the game page, open the **About (i)** panel and use **Manage game data**, then **Delete game

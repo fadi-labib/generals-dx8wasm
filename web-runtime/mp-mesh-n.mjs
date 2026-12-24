@@ -34,7 +34,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Repo root, resolved from this file -- never a hardcoded absolute path.
-// See docs/RESULTS-2026-08-06-hardcoded-paths.md.
+// See docs/archive/RESULTS-2026-08-06-hardcoded-paths.md.
 const ENG = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 8133);
 const N = Number(process.env.N || 4);

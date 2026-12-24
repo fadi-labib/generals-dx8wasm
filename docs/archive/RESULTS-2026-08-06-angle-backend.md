@@ -146,7 +146,7 @@ So `/ANGLE\b.*OpenGL/` on an NVIDIA renderer is a detectable, actionable state.
 
 The game now detects its own backend, records it, and says something when it is the slow one:
 
-![The in-game hint shown on the slow backend](img/gl-backend-hint.png)
+![The in-game hint shown on the slow backend](../img/gl-backend-hint.png)
 
 - **Always recorded**, on every backend, through `window.gxTelemetry` as `gl.backend`. This is the
   durable half: from now on every frame-rate number this build produces carries the backend that

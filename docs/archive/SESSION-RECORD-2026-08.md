@@ -4,12 +4,12 @@ One record replacing four dated handovers (`HANDOVER-2026-08-01.md`,
 `HANDOVER-2026-08-01-remaining-work.md`, `HANDOVER-2026-08-04.md`, `HANDOVER-2026-08-05.md`), which
 had grown to ~1600 lines with load-bearing cross-references between them. Nothing is lost: the
 originals are in git history, the reusable *guidance* moved to
-[`HARNESS-TRAPS.md`](HARNESS-TRAPS.md), and everything still live — the D2 build sheet, the menu
+[`HARNESS-TRAPS.md`](../HARNESS-TRAPS.md), and everything still live — the D2 build sheet, the menu
 coordinates, the parked root causes, the confidence levels — is preserved below.
 
-**This is history plus still-unbuilt specs.** For what works today read [`STATUS.md`](STATUS.md); for
-what is left read [`OPEN-ITEMS.md`](OPEN-ITEMS.md); before writing a test read
-[`HARNESS-TRAPS.md`](HARNESS-TRAPS.md).
+**This is history plus still-unbuilt specs.** For what works today read [`STATUS.md`](../STATUS.md); for
+what is left read [`OPEN-ITEMS.md`](../OPEN-ITEMS.md); before writing a test read
+[`HARNESS-TRAPS.md`](../HARNESS-TRAPS.md).
 
 ---
 
@@ -138,7 +138,7 @@ saved. No engine signal exposes that, and nothing here claims it.
 
 Why this is not a fourth timing proxy after three of them lied: all three failures read the *arrival
 time* of records through a batched channel; this reads a record's **value**. See
-[`HARNESS-TRAPS.md`](HARNESS-TRAPS.md) §1.
+[`HARNESS-TRAPS.md`](../HARNESS-TRAPS.md) §1.
 
 ---
 
@@ -222,11 +222,11 @@ from the handler at `ReplayMenu.cpp:585-620`:
 |---|---|---|
 | no listbox selection | `MessageBoxOk` "no file selected" | modal; every later click is swallowed |
 | `!readReplayMapInfo(...)` | `MessageBoxOk` "REPLAY NOT FOUND" | the file is unreadable, not absent from disk |
-| `mapData == nullptr` | `MessageBoxOk` "MAP NOT FOUND" | **most likely first failure on wasm** — this build has a history of map-cache/archive-precedence bugs ([`ARCHIVE-PRECEDENCE-wasm.md`](ARCHIVE-PRECEDENCE-wasm.md)) |
+| `mapData == nullptr` | `MessageBoxOk` "MAP NOT FOUND" | **most likely first failure on wasm** — this build has a history of map-cache/archive-precedence bugs ([`ARCHIVE-PRECEDENCE-wasm.md`](../ARCHIVE-PRECEDENCE-wasm.md)) |
 | `!replayMatchesGameVersion(header)` | `MessageBoxOkCancel`, and **OK loads it anyway** | needs a SECOND click to proceed |
 | otherwise | `playbackFile()`, menu hides | the intended path |
 
-**⚠ Message-box coordinates are not `.wnd`-derivable** (see [`HARNESS-TRAPS.md`](HARNESS-TRAPS.md) §2),
+**⚠ Message-box coordinates are not `.wnd`-derivable** (see [`HARNESS-TRAPS.md`](../HARNESS-TRAPS.md) §2),
 which has two consequences: the version-mismatch branch cannot be driven from derived coordinates, and
 **do not build D2 by exiting a match to the shell** — ESC → `ButtonExit` calls `QuitMessageBoxYesNo`
 (`QuitMenu.cpp:490`), needing a click on a runtime-positioned YES. Boot **straight to the shell** (no
@@ -375,7 +375,7 @@ Two days of work on one player-facing goal: **the render should follow the brows
 resize it, go fullscreen, drag it to another monitor, and the game re-renders at the new size
 instead of scaling a boot-time image. The feature landed; getting it stable took a chain of
 fixes, several of them regressions caused by the previous fix. The full technical ledger is
-[`OPEN-ITEMS.md`](OPEN-ITEMS.md) §0k–§0o; this section is the narrative and the lessons.
+[`OPEN-ITEMS.md`](../OPEN-ITEMS.md) §0k–§0o; this section is the narrative and the lessons.
 
 ### 8.1 What shipped, in order
 

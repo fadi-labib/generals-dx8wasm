@@ -34,7 +34,7 @@ Status as of v0.3.8 (2026-12-22). Newest sections come first; older ones keep th
 - **Save compatibility:** saves written by v0.3.0 store strings differently and may not load in
   v0.2.0. Older saves load in v0.3.0.
 - **CI:** GitHub Actions runs the fast checks (`scripts/ci.sh` without `CI_HEAVY`: guardrails and engine-free suites) on every push and pull request. The GPU, engine and multiplayer gates (`CI_HEAVY=1`) run locally before a release.
-- Record: [`SESSION-RECORD-2026-12.md`](SESSION-RECORD-2026-12.md).
+- Record: [`SESSION-RECORD-2026-12.md`](archive/SESSION-RECORD-2026-12.md).
 
 ## Core state (verified 2026-07-26, still the baseline)
 
@@ -112,8 +112,8 @@ backend and runs a real, playable build.
   Method matters here as much as the number: the fix was gated on **two** conditions fixed in
   advance, and the second (*does the cost scale with bytes at all, or is it fixed per call?*) is the
   one that could have killed it — see `IM-04` in
-  **[LESSONS-2026-08-07.md](LESSONS-2026-08-07.md)**.
-  Full evidence: **[RESULTS-2026-08-07-buffer-upload-ranges.md](RESULTS-2026-08-07-buffer-upload-ranges.md)**.
+  **[LESSONS-2026-08-07.md](archive/LESSONS-2026-08-07.md)**.
+  Full evidence: **[RESULTS-2026-08-07-buffer-upload-ranges.md](archive/RESULTS-2026-08-07-buffer-upload-ranges.md)**.
 
   **About a third of the saving relocated rather than vanished** — per-draw-call cost rose
   2.2 → 4.0 µs (GL) and 2.4 → 4.2 µs (Vulkan), because patching a buffer in place makes the driver
@@ -177,10 +177,10 @@ backend and runs a real, playable build.
   (`AB-32`). Consequence: **the scene-work breakdown stays do-not-start at 60 Hz** (`IM-16`), and
   becomes the *first* item only if a high-refresh target ever exists. **No open performance
   question remains on this rig.**
-  Full evidence: **[RESULTS-2026-08-08-gpu-frame-time.md](RESULTS-2026-08-08-gpu-frame-time.md)**,
-  building on **[RESULTS-2026-08-07-client-frame-phases.md](RESULTS-2026-08-07-client-frame-phases.md)**.
+  Full evidence: **[RESULTS-2026-08-08-gpu-frame-time.md](archive/RESULTS-2026-08-08-gpu-frame-time.md)**,
+  building on **[RESULTS-2026-08-07-client-frame-phases.md](archive/RESULTS-2026-08-07-client-frame-phases.md)**.
   ⚠️ **What none of this establishes** — including two claims from that session that did not hold up:
-  **[VERIFICATION-GAPS-2026-08-07.md](VERIFICATION-GAPS-2026-08-07.md)**.
+  **[VERIFICATION-GAPS-2026-08-07.md](archive/VERIFICATION-GAPS-2026-08-07.md)**.
 
   The port was **CPU-bound in the graphics layer, not GPU-bound** — under OpenGL the 4080 sat at
   *idle clocks* (P8 / 210 MHz / 10 W) mid-skirmish, which is why a machine with an integrated AMD
@@ -189,16 +189,16 @@ backend and runs a real, playable build.
   quietly edited (`AB-05`). The flat "60 FPS" claim that used to sit here was true only on a cheap
   backend and made 30 FPS look like a regression it was not.
   Measurements, and the six hypotheses eliminated on the way:
-  **[RESULTS-2026-08-06-angle-backend.md](RESULTS-2026-08-06-angle-backend.md)**.
+  **[RESULTS-2026-08-06-angle-backend.md](archive/RESULTS-2026-08-06-angle-backend.md)**.
   What Windows/Android need:
-  **[RESULTS-2026-08-07-frame-cost-and-platforms.md](RESULTS-2026-08-07-frame-cost-and-platforms.md)**.
+  **[RESULTS-2026-08-07-frame-cost-and-platforms.md](archive/RESULTS-2026-08-07-frame-cost-and-platforms.md)**.
 - **Distribution** — static-host build (COI service worker supplies COOP/COEP) and
   **BYO-assets** (import your own install into OPFS; ships no game data). See **[DISTRIBUTION.md](DISTRIBUTION.md)**.
 - **On-demand OPFS reads** (`?opfs=1`, BYO path) — archives are read from storage instead of held in
   memory: **1133 MiB → 0** of archive resident in the wasm heap, whole-browser Pss **1892 → 807 MiB**
   (retail set, boot to menu, desktop Chrome). Falls back to the in-memory copy if anything is
   unavailable, so it is opt-in and safe. Untried on any phone —
-  **[RESULTS-2026-08-05-opfs-ondemand-reads.md](RESULTS-2026-08-05-opfs-ondemand-reads.md)**.
+  **[RESULTS-2026-08-05-opfs-ondemand-reads.md](archive/RESULTS-2026-08-05-opfs-ondemand-reads.md)**.
 
 - **BYO first-run wizard** (2026-08-06) — the one-button picker is now an eight-step flow: a browser
   capability check that fails Firefox/Safari up front with a reason, folder selection, choosing what
@@ -206,7 +206,7 @@ backend and runs a real, playable build.
   the installed data against a manifest by byte size and offers a **targeted repair** instead of a
   multi-GB re-import; pre-wizard installs are adopted, not re-imported. **On-demand OPFS reads are
   now the DEFAULT** (`?opfs=0` opts out) — verified with no query string at `opfs.read.count = 2201`.
-  12 suites in CI. **[RESULTS-2026-08-06-byo-wizard-and-findings.md](RESULTS-2026-08-06-byo-wizard-and-findings.md)**.
+  12 suites in CI. **[RESULTS-2026-08-06-byo-wizard-and-findings.md](archive/RESULTS-2026-08-06-byo-wizard-and-findings.md)**.
 
 **Not confirmed / parked (see [OPEN-ITEMS.md](OPEN-ITEMS.md) for the full backlog):**
 - **Video / Bink cinematics — they do NOT reach the player.** Corrected 2026-08-06: with the movies
@@ -233,7 +233,7 @@ backend and runs a real, playable build.
   scroll), but never used on an actual phone, so the tuning is unvalidated.
   ([`MANUAL-TESTS.md`](MANUAL-TESTS.md) T1/T3.)
 - **LLM General** (v1 merged 2026-09-23, v2 merged 2026-09-29; opt-in behind `-control`/`-bridge`;
-  the whole story is [`LLM-GENERAL-JOURNEY.md`](LLM-GENERAL-JOURNEY.md)) — an MCP server lets a model steer the skirmish AI's build list, team
+  the whole story is [`LLM-GENERAL-JOURNEY.md`](archive/LLM-GENERAL-JOURNEY.md)) — an MCP server lets a model steer the skirmish AI's build list, team
   priorities, attacks, scouting and direct build/train orders through a `/control` WebSocket into
   the engine's `ControlBridge`, with real combat awareness (`under_attack`, `attackers_this_match`,
   losses), a `build_plan` snapshot (with `under_construction`), a `team_queue` snapshot, a
@@ -255,7 +255,7 @@ backend and runs a real, playable build.
   [`OPEN-ITEMS.md` §LG](OPEN-ITEMS.md).
   Reference: [`LLM-GENERAL.md`](LLM-GENERAL.md).
 
-**Since 2026-07-26, in brief** (full narrative: [`SESSION-RECORD-2026-08.md`](SESSION-RECORD-2026-08.md)):
+**Since 2026-07-26, in brief** (full narrative: [`SESSION-RECORD-2026-08.md`](archive/SESSION-RECORD-2026-08.md)):
 - **Asset bundle 2.10 GB → 1.27 GiB** and signed off after a full play-through; the remaining size
   levers were explicitly declined ([`ASSET-SIZE.md`](ASSET-SIZE.md)).
 - **Telemetry gained a `gauge` record kind**, and the engine emits `logic.frame` — which is what
@@ -285,7 +285,7 @@ open the printed URL (needs the retail `.big` data bundled once via
 
 This file and `OPEN-ITEMS.md` are the public record.
 Standing caveat: the `.scb` exe-CRC stays skipped on wasm (early-init MEMFS-proxy
-limitation — see [RESULTS-hud-and-slowdown.md](RESULTS-hud-and-slowdown.md)).
+limitation — see [RESULTS-hud-and-slowdown.md](archive/RESULTS-hud-and-slowdown.md)).
 
 ---
 
@@ -302,7 +302,7 @@ limitation — see [RESULTS-hud-and-slowdown.md](RESULTS-hud-and-slowdown.md)).
 - **Fixed:** the `-stress` heap corruption (§HEAP), the dx8wasm pixel-shader vtable order, the libc++
   link mismatch, the 1-in-3 replay-gate flake, and build scripts that failed silently without
   `emcc` on PATH.
-- Record: [`SESSION-RECORD-2026-11.md`](SESSION-RECORD-2026-11.md).
+- Record: [`SESSION-RECORD-2026-11.md`](archive/SESSION-RECORD-2026-11.md).
 
 ## Since 2026-09-03 — release v0.1.0
 
@@ -319,8 +319,8 @@ limitation — see [RESULTS-hud-and-slowdown.md](RESULTS-hud-and-slowdown.md)).
   buttons.
 - **Engine diagnostics kept:** per-hop click counters and `gui.*` / `logic.paused` / `engine.active`
   gauges; `[gxwm]` / `[gxquit]` traces on every modal-stack and ESC-menu transition.
-- Record: [`SESSION-RECORD-2026-09.md`](SESSION-RECORD-2026-09.md); lessons `IL`, `GT-30…33`, `RL`
-  in [`LESSONS-2026-09-03.md`](LESSONS-2026-09-03.md).
+- Record: [`SESSION-RECORD-2026-09.md`](archive/SESSION-RECORD-2026-09.md); lessons `IL`, `GT-30…33`, `RL`
+  in [`LESSONS-2026-09-03.md`](archive/LESSONS-2026-09-03.md).
 
 ## History — bring-up harness ✅
 

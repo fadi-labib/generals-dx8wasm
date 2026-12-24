@@ -9,7 +9,7 @@ produced two independent findings, neither of which was a bug in the code under 
 2. **Fifteen harnesses hardcoded an absolute path to the author's home directory.** Six of them are
    gates `ci.sh` runs under `CI_HEAVY=1`. On any other checkout — a fresh clone, a second worktree,
    a different user — they could not start. This had never been noticed because the heavy path had
-   never completed end to end (see [`HARNESS-TRAPS.md`](HARNESS-TRAPS.md) §4, the `curl` squatter
+   never completed end to end (see [`HARNESS-TRAPS.md`](../HARNESS-TRAPS.md) §4, the `curl` squatter
    entry, for the *other* reason it hadn't).
 
 Both are the same species as this repo's characteristic failure, one step further out: not a test
@@ -19,7 +19,7 @@ that passes without touching what it names, but **a test that never runs at all 
 
 ## Finding 1 — the suite needs `npm ci`, and nobody says so
 
-`web-runtime/node_modules/` is gitignored ([`.gitignore:3`](../.gitignore)) and `scripts/ci.sh` has
+`web-runtime/node_modules/` is gitignored ([`.gitignore:3`](../../.gitignore)) and `scripts/ci.sh` has
 no install step; it assumes the packages are already there. Neither `AGENTS.md` nor `README.md`
 mentioned installing them. So on a checkout where they are absent, the fast path runs
 `cdp-input-test.mjs`, passes, and then explodes:
@@ -68,7 +68,7 @@ cd web-runtime && npm ci && npx playwright install chromium chromium-headless-sh
 fetches `chromium-headless-shell`, which is what `headless: true` actually launches. Use **`npm ci`**,
 not `npm install`: the floating `^` range is what caused HP-02 in the first place.
 
-Recorded in [`AGENTS.md`](../AGENTS.md) under Orientation, and `scripts/ci.sh` now fails the fast
+Recorded in [`AGENTS.md`](../../AGENTS.md) under Orientation, and `scripts/ci.sh` now fails the fast
 path with that exact command instead of a module-resolution stack trace.
 
 ---
@@ -151,7 +151,7 @@ that nobody runs on demand — the slowest possible place to learn it.
 ## Finding 3 — the `crossOriginIsolated` sanity check contradicts itself on the first load
 
 Not a path bug; found while checking the other machine's test plan, which quotes
-[`MANUAL-TESTS.md`](MANUAL-TESTS.md) verbatim:
+[`MANUAL-TESTS.md`](../MANUAL-TESTS.md) verbatim:
 
 > `crossOriginIsolated   // must be true. false => stop, fix the context, nothing else will work`
 

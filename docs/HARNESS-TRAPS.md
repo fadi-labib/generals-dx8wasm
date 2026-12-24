@@ -2,9 +2,9 @@
 
 Every entry here cost time in this repo. This is the guidance layer, extracted from four dated
 handovers so it stops being archaeology: the narrative of *when* each was learned is in
-[`SESSION-RECORD-2026-08.md`](SESSION-RECORD-2026-08.md) and the RESULTS files, and the full
+[`SESSION-RECORD-2026-08.md`](archive/SESSION-RECORD-2026-08.md) and the RESULTS files, and the full
 84-lesson library with stable IDs is
-[`RESULTS-2026-07-31-telemetry-verification-program.md`](RESULTS-2026-07-31-telemetry-verification-program.md).
+[`RESULTS-2026-07-31-telemetry-verification-program.md`](archive/RESULTS-2026-07-31-telemetry-verification-program.md).
 
 **The one-line version:** this project's characteristic failure is not a test that breaks, it is a
 test that **passes without touching the thing it names**. That has happened at least six times, three
@@ -42,7 +42,7 @@ Three corollaries, each earned separately:
 
 A performance counter is an assertion about the world, and it can be wrong in the same ways a test
 can. Four rules, earned during the buffer-upload investigation
-([RESULTS-2026-08-07-buffer-upload-ranges.md](RESULTS-2026-08-07-buffer-upload-ranges.md)):
+([RESULTS-2026-08-07-buffer-upload-ranges.md](archive/RESULTS-2026-08-07-buffer-upload-ranges.md)):
 
 - **Pick a counter that would read *exactly zero* if the plumbing were broken** (`IM-05`). Both
   buffer wrappers had discarded `Lock`'s `DWORD` flags for the life of the file, so "the flags never
@@ -167,7 +167,7 @@ placeholder row). They cost nothing next to the ~4-minute boot they save.
   branches that need them, or derive geometry from that arithmetic.
 - Everything else is derivable: gadget coordinates come from the game's own `.wnd` layouts via
   `scripts/wnd-coords.mjs`, not from screenshots, so a layout or canvas change fails calibration
-  loudly. Table in [`SESSION-RECORD-2026-08.md`](SESSION-RECORD-2026-08.md) §3.
+  loudly. Table in [`SESSION-RECORD-2026-08.md`](archive/SESSION-RECORD-2026-08.md) §3.
 
 ---
 
@@ -230,7 +230,7 @@ placeholder row). They cost nothing next to the ~4-minute boot they save.
   API, not just the card. The tell is the GPU sitting at **idle clocks during gameplay** (P8 /
   210 MHz / 10 W): that means it is not being *asked* to work, which indicts the submission path and
   clears storage, vsync, scheduling and the simulation at a stroke.
-  [`RESULTS-2026-08-06-angle-backend.md`](RESULTS-2026-08-06-angle-backend.md).
+  [`RESULTS-2026-08-06-angle-backend.md`](archive/RESULTS-2026-08-06-angle-backend.md).
 - **A performance A/B is only valid if both sides carry the same content** (`AB-03`).
   `scripts/pack-assets.sh` defaults to a **menu-only** bundle — models, terrain and maps are behind
   `IN_GAME=1`. A baseline packed with the defaults measured 5.63 ms, "proved" the BYO path was at
@@ -408,14 +408,14 @@ experiment (`web-runtime/input-load-repro.mjs`, 75 runs, see OPEN-ITEMS §0p 202
 |---|---|
 | [`OPEN-ITEMS.md`](OPEN-ITEMS.md) | **the backlog** — everything not done, not tested, or parked |
 | [`STATUS.md`](STATUS.md) | what works today, in one page |
-| [`SESSION-RECORD-2026-08.md`](SESSION-RECORD-2026-08.md) | August's narrative, the D2 build sheet, menu coordinates, parked root causes |
+| [`SESSION-RECORD-2026-08.md`](archive/SESSION-RECORD-2026-08.md) | August's narrative, the D2 build sheet, menu coordinates, parked root causes |
 | [`MANUAL-TESTS.md`](MANUAL-TESTS.md) | the tests that need a human — phone, eyes, ears, a second player |
-| [`RESULTS-2026-07-31-telemetry-verification-program.md`](RESULTS-2026-07-31-telemetry-verification-program.md) | the 84-lesson library with stable IDs |
-| [`RESULTS-2026-08-06-hardcoded-paths.md`](RESULTS-2026-08-06-hardcoded-paths.md) | why the harness suite only ran on one machine; the install step; `HP-01`–`HP-08` |
-| [`RESULTS-2026-08-06-angle-backend.md`](RESULTS-2026-08-06-angle-backend.md) | 2.3× from Chrome's ANGLE backend; why an iGPU beat a 4080; `AB-01`–`AB-09`; every measurement from that session |
-| [`RESULTS-2026-08-07-frame-cost-and-platforms.md`](RESULTS-2026-08-07-frame-cost-and-platforms.md) | the 4× (31.5 → 7.7 ms), what is left, and what Windows/Android do and do not need |
+| [`RESULTS-2026-07-31-telemetry-verification-program.md`](archive/RESULTS-2026-07-31-telemetry-verification-program.md) | the 84-lesson library with stable IDs |
+| [`RESULTS-2026-08-06-hardcoded-paths.md`](archive/RESULTS-2026-08-06-hardcoded-paths.md) | why the harness suite only ran on one machine; the install step; `HP-01`–`HP-08` |
+| [`RESULTS-2026-08-06-angle-backend.md`](archive/RESULTS-2026-08-06-angle-backend.md) | 2.3× from Chrome's ANGLE backend; why an iGPU beat a 4080; `AB-01`–`AB-09`; every measurement from that session |
+| [`RESULTS-2026-08-07-frame-cost-and-platforms.md`](archive/RESULTS-2026-08-07-frame-cost-and-platforms.md) | the 4× (31.5 → 7.7 ms), what is left, and what Windows/Android do and do not need |
 | [`ASSET-COMPLETENESS.md`](ASSET-COMPLETENESS.md) | everything the game needs that is NOT in a `.big` — both asset paths have shipped missing part of it |
-| [`LESSONS-2026-08-06.md`](LESSONS-2026-08-06.md) | **index** of all 34 findings from 2026-08-06 — `HP`, `GT`, `BY`, `AB` — with the ledger of what shipped |
+| [`LESSONS-2026-08-06.md`](archive/LESSONS-2026-08-06.md) | **index** of all 34 findings from 2026-08-06 — `HP`, `GT`, `BY`, `AB` — with the ledger of what shipped |
 | [`INPUT-WALL-wasm.md`](INPUT-WALL-wasm.md) | what CDP can and cannot drive; both input defects in full |
 | [`TELEMETRY.md`](TELEMETRY.md) | getting numbers out of a wasm build; the clock trap |
 | [`ASSET-SIZE.md`](ASSET-SIZE.md) | the asset-size problem, and the memory measurements |

@@ -23,7 +23,7 @@ Integration project: **C&C Generals: Zero Hour in the browser via the independen
   (adds the capture gates: real GPU + Release engine, never on a hosted runner). `node_modules/` is
   gitignored and the lockfile pins the Chromium build, so **both** installs are required — skipping
   them fails three gates in with an `ERR_MODULE_NOT_FOUND` naming an unrelated file
-  ([`docs/RESULTS-2026-08-06-hardcoded-paths.md`](docs/RESULTS-2026-08-06-hardcoded-paths.md)).
+  ([`docs/archive/RESULTS-2026-08-06-hardcoded-paths.md`](docs/archive/RESULTS-2026-08-06-hardcoded-paths.md)).
 - **Committing to the engine?** `engine/GeneralsX` checks out **detached**, so you need
   `git checkout -B wasm-build` first — and that leaves the branch with **no upstream**, which makes
   `git rev-parse @{u}` fail in a way that looks like the fork is missing. It is not: the fork is
@@ -36,13 +36,13 @@ Integration project: **C&C Generals: Zero Hour in the browser via the independen
 - **Starting a session?** Read `docs/OPEN-ITEMS.md` (what to pick up) and `docs/HARNESS-TRAPS.md`
   (the setup gotchas that invalidate measurements).
 - **About to act on a belief about why something is slow or broken?**
-  [`docs/LESSONS-2026-08-07.md`](docs/LESSONS-2026-08-07.md) `IM-01…IM-18`. **Instrument first**, and
+  [`docs/archive/LESSONS-2026-08-07.md`](docs/archive/LESSONS-2026-08-07.md) `IM-01…IM-18`. **Instrument first**, and
   build the instrument so it can *kill* the work behind it. A mechanism that explains every symptom
   is a prior, not evidence — `AB-05` cost four hours proving that, and `IM-04` nearly repeated it.
   Give any breakdown a **signed** completeness check and emit its denominator (`IM-11`, `IM-12`):
   both caught real bugs here, one of them in the instrument itself.
 - **About to trust a number from 2026-08-07?** Read
-  [`docs/VERIFICATION-GAPS-2026-08-07.md`](docs/VERIFICATION-GAPS-2026-08-07.md) first — a deliberate
+  [`docs/archive/VERIFICATION-GAPS-2026-08-07.md`](docs/archive/VERIFICATION-GAPS-2026-08-07.md) first — a deliberate
   inventory of what that session did *not* establish, including two of its own claims that failed the
   standard it applied to everything else: no gate asserts any performance number, and five client
   phases report values below the clock's 5 µs resolution.
@@ -55,7 +55,7 @@ Integration project: **C&C Generals: Zero Hour in the browser via the independen
 - **Before writing a test or a harness**: [`docs/HARNESS-TRAPS.md`](docs/HARNESS-TRAPS.md). This
   project's characteristic failure is a test that passes without touching the thing it names; that
   file is every instance so far, with the oracle rules they produced.
-  [`docs/SESSION-RECORD-2026-08.md`](docs/SESSION-RECORD-2026-08.md) is the narrative behind it, and
+  [`docs/archive/SESSION-RECORD-2026-08.md`](docs/archive/SESSION-RECORD-2026-08.md) is the narrative behind it, and
   holds the still-unbuilt D2 build sheet and the derived menu coordinates.
 - **Writing a capture harness?** Read §2.0 of the 08-04 handover and §1 of the 08-05 one. Between
   them, six oracles have now lied here, and **three lied by passing** — including two that asserted
@@ -69,7 +69,7 @@ Integration project: **C&C Generals: Zero Hour in the browser via the independen
   [`docs/MULTIPLAYER.md`](docs/MULTIPLAYER.md), [`docs/VIDEO.md`](docs/VIDEO.md),
   [`docs/LLM-GENERAL.md`](docs/LLM-GENERAL.md) (the MCP control bridge: `-control`/`-bridge` only;
   §9 there lists every line a normal game runs because of it), and the dated
-  `docs/RESULTS-*.md` session records.
+  records in [`docs/archive/`](docs/archive/README.md) (results, lessons, session notes: history, not current state).
 
 ## The one idea
 Generals routes all D3D8 through `DX8Wrapper` (`dx8wrapper.cpp`) → `Direct3DCreate8`
@@ -110,7 +110,7 @@ would run after `GeneralsXZH.js`, breaking the `Module.preRun` contract everythi
 Imports are SHA-256 verified and "Check game data" re-hashes every file. Verification at boot compares
 **byte sizes only**; nothing in the UI may imply more about the boot check. On-demand OPFS
 reads are the **default** (`?opfs=0` opts out). Full record:
-[`docs/RESULTS-2026-08-06-byo-wizard-and-findings.md`](docs/RESULTS-2026-08-06-byo-wizard-and-findings.md).
+[`docs/archive/RESULTS-2026-08-06-byo-wizard-and-findings.md`](docs/archive/RESULTS-2026-08-06-byo-wizard-and-findings.md).
 
 **Corrected 2026-08-06: Bink cinematics do NOT reach the player.** This file previously listed them
 as working. The decode path passes its headless test, but the intro never appears in a live tab —

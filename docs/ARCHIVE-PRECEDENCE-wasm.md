@@ -105,7 +105,7 @@ and expect ~147.
 
 ## Related
 
-- Root-cause session notes: `docs/RESULTS-2026-07-21-rendering-fixes.md` §7,
-  `docs/RESULTS-2026-07-21-roadmap-execution.md`.
+- Root-cause session notes: `docs/archive/RESULTS-2026-07-21-rendering-fixes.md` §7,
+  `docs/archive/RESULTS-2026-07-21-roadmap-execution.md`.
 - Memory: `generals-dx8wasm-mapcache-precedence`.
 - The same precedence rule benefits the MP lobby map list and any ZH-vs-base shared asset.

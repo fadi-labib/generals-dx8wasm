@@ -2,7 +2,7 @@
 # Closed items — moved out of OPEN-ITEMS.md
 
 Sections that are fully resolved, moved here on 2026-11-15 so that
-[`OPEN-ITEMS.md`](OPEN-ITEMS.md) lists only what is still open. Section numbers are
+[`OPEN-ITEMS.md`](../OPEN-ITEMS.md) lists only what is still open. Section numbers are
 unchanged, so a `§1d`-style reference anywhere in the docs still names the same text.
 Content is verbatim; relative links resolve because both files live in `docs/`.
 
@@ -342,7 +342,7 @@ vacuously) after every rebuild including a mouse-move-then-resize case; zero abo
 pass-3 build (8 failures), green on this one.** What it does not judge: HUD layout correctness
 mid-match (screenshots `B0/B1/B2` in its output dir — reviewed by eye 2026-08-28: bar, minimap,
 portrait and command buttons at their new positions, no stale copy) and how real fullscreen looks
-on real hardware ([`MANUAL-TESTS.md`](MANUAL-TESTS.md) T8).
+on real hardware ([`MANUAL-TESTS.md`](../MANUAL-TESTS.md) T8).
 
 **Follow-ups closed the same day (second pass, 2026-08-28):**
 - [x] ~~**HiDPI.**~~ The bridge now sends device pixels (`innerWidth * devicePixelRatio`, both in
@@ -386,7 +386,7 @@ on real hardware ([`MANUAL-TESTS.md`](MANUAL-TESTS.md) T8).
       leave dangling statics. Opening SAVE/LOAD after a mid-match resize shows it at the old layout
       until the shell is next rebuilt (any return to the menu). Fixing it means nulling those statics
       alongside — an engine-side edit in two callback files.
-- [ ] The real-hardware look on other monitors ([`MANUAL-TESTS.md`](MANUAL-TESTS.md) T8).
+- [ ] The real-hardware look on other monitors ([`MANUAL-TESTS.md`](../MANUAL-TESTS.md) T8).
 
 ---
 
@@ -525,7 +525,7 @@ repro in hand*.
 ## 1d. Input: all three defects explained and fixed ✅
 
 Both original defects were found while building the CDP click and touch gates and are recorded
-in full — with their A/B tables — in [`INPUT-WALL-wasm.md`](INPUT-WALL-wasm.md). Both are now
+in full — with their A/B tables — in [`INPUT-WALL-wasm.md`](../INPUT-WALL-wasm.md). Both are now
 **explained and fixed**: the check-box tap was a mobile blocker (`MouseEvent`s are invisible to
 SDL3, which binds pointer events), and the eaten first click was a hidden-menu reveal gate that
 only a teleporting synthetic pointer can hit. Neither was dismissible as a rig artifact, and
@@ -576,7 +576,7 @@ so far has used native CDP `Input.dispatchMouseEvent`, so it has never been in a
 show this asymmetry even if it were relevant. This does not resolve or explain the first-click
 defect — the reveal-transition hypothesis above still fits the evidence better — but it is an
 untested gap in the experiments run to date, worth ruling out before trusting them as
-conclusive. See `docs/RESULTS-2026-07-31-telemetry-verification-program.md` **EW-18**.
+conclusive. See `docs/archive/RESULTS-2026-07-31-telemetry-verification-program.md` **EW-18**.
 
 **Check box — SOLVED 2026-07-31.** The cause was the event **type**, not its timing or trust:
 `touch-controls.js` dispatched `MouseEvent`s, and SDL3's Emscripten backend binds

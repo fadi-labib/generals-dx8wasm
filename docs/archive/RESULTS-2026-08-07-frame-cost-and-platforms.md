@@ -5,7 +5,7 @@ The port went from **31.5 ms** to **7.7 ms** per frame on the same hardware in o
 touching a line of game code. Two changes, both one-liners, found by measurement after six wrong
 answers.
 
-![Frame cost, before and after](img/2026-08-07-frame-cost.svg)
+![Frame cost, before and after](../img/2026-08-07-frame-cost.svg)
 
 | Step | Change | `frame.client` | vs start |
 |---|---|---|---|
@@ -105,10 +105,10 @@ code fix is worth everything and the flag is worth nothing.
 That was measured on 2026-08-04 — a `GX_HEAP_MB=256` build ran a full 60 FPS skirmish against a
 1295 MiB bundle, a heap one fifth the size of the assets, because `file_packager` stores MEMFS
 contents as references into the JS-heap ArrayBuffer rather than copying into wasm memory. Mobile was
-parked behind that imaginary wall for weeks. See [`OPEN-ITEMS.md`](OPEN-ITEMS.md) §1c.
+parked behind that imaginary wall for weeks. See [`OPEN-ITEMS.md`](../OPEN-ITEMS.md) §1c.
 
 The actual mobile blockers are elsewhere: download size, the secure-context requirement for
-`SharedArrayBuffer` (see [`MANUAL-TESTS.md`](MANUAL-TESTS.md), the `adb reverse` recipe), and touch
+`SharedArrayBuffer` (see [`MANUAL-TESTS.md`](../MANUAL-TESTS.md), the `adb reverse` recipe), and touch
 input — all of which have their own sections.
 
 ---

@@ -7,7 +7,7 @@
 // NOT slow. The classifier is therefore asserted per vendor, not just "does it mention OpenGL".
 //
 // classify() is pure, so most of this needs no GPU: the real renderer strings below were captured
-// from Chrome on 2026-08-06 (docs/RESULTS-2026-08-06-angle-backend.md) rather than invented.
+// from Chrome on 2026-08-06 (docs/archive/RESULTS-2026-08-06-angle-backend.md) rather than invented.
 //
 // Usage: node web-runtime/gl-backend-test.mjs
 import { createServer } from 'node:http';

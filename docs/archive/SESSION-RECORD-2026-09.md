@@ -2,7 +2,7 @@
 # Session record — September 2026
 
 Continues [`SESSION-RECORD-2026-08.md`](SESSION-RECORD-2026-08.md). For what works today read
-[`STATUS.md`](STATUS.md); for what is left read [`OPEN-ITEMS.md`](OPEN-ITEMS.md); the lessons with
+[`STATUS.md`](../STATUS.md); for what is left read [`OPEN-ITEMS.md`](../OPEN-ITEMS.md); the lessons with
 stable IDs are in [`LESSONS-2026-09-03.md`](LESSONS-2026-09-03.md).
 
 ---
@@ -115,7 +115,7 @@ notice at the top edge instead of over the lobby's buttons.
   state; that line is the next piece of evidence. Two facts still wanted from the player: what
   happened in the ten seconds before (fullscreen, F11, alt-tab, a popup), and whether ESC still
   opened the menu.
-- 120 Hz sim-speed measurement and the Windows/Android captures ([`OPEN-ITEMS.md`](OPEN-ITEMS.md)).
+- 120 Hz sim-speed measurement and the Windows/Android captures ([`OPEN-ITEMS.md`](../OPEN-ITEMS.md)).
 - SDK follow-ups noted, not done: `GetTexture(stage ≥ 2)` returns `D3D_OK` with null rather than
   `D3DERR_INVALIDCALL`; the half-pixel translation divides by the backbuffer, exact only for
   full-backbuffer viewports (documented in `device.cpp`).

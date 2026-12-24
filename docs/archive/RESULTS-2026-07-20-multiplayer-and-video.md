@@ -6,8 +6,8 @@ the wasm loose-file read hang. All work committed; the shipped build boots to me
 plays skirmish + AI, runs a full 2-player LAN match, has audio, and plays Bink
 cinematics.
 
-Durable references produced this session: [MULTIPLAYER.md](MULTIPLAYER.md),
-[VIDEO.md](VIDEO.md).
+Durable references produced this session: [MULTIPLAYER.md](../MULTIPLAYER.md),
+[VIDEO.md](../VIDEO.md).
 
 ## Commits
 
@@ -75,7 +75,7 @@ Fix — `39a9c07`: opt-in `MOVIES=1` (with `MOVIES_DIR` override) in `pack-asset
 preloads `Data/Movies` + `Data/English/Movies`. Verified with `video-test.mjs`: the
 sizzle reel rendered full-colour multi-scene frames ("YOU THOUGHT THE WAR WAS
 OVER… YOU THOUGHT WRONG." → soldier/battleship montage), letterboxed, page responsive
-throughout. See [VIDEO.md](VIDEO.md) for the full how-to.
+throughout. See [VIDEO.md](../VIDEO.md) for the full how-to.
 
 ## 3. Loose-file read hang — investigated, root-caused, **reverted**
 

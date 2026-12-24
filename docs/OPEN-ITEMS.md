@@ -2,19 +2,19 @@
 
 Living inventory of everything **not done, not tested, or parked** as of 2026-07-31 (updated
 after the persistence + MP-hardening session, then after the telemetry-and-verification
-program — see [`RESULTS-2026-07-31-telemetry-verification-program.md`](RESULTS-2026-07-31-telemetry-verification-program.md),
+program — see [`RESULTS-2026-07-31-telemetry-verification-program.md`](archive/RESULTS-2026-07-31-telemetry-verification-program.md),
 which carries the evidence and the next experiment for each item added below), then after
 **Tiers A and B** of the close-the-backlog plan —
-see [`RESULTS-2026-08-01-close-the-backlog.md`](RESULTS-2026-08-01-close-the-backlog.md) for that
+see [`RESULTS-2026-08-01-close-the-backlog.md`](archive/RESULTS-2026-08-01-close-the-backlog.md) for that
 session's narrative — which closed §4d entirely, the §4c heavy-path gap, and both §1d input
-defects. Then **Tiers C and D1** on 2026-08-04 ([`SESSION-RECORD-2026-08.md`](SESSION-RECORD-2026-08.md)):
+defects. Then **Tiers C and D1** on 2026-08-04 ([`SESSION-RECORD-2026-08.md`](archive/SESSION-RECORD-2026-08.md)):
 §4b shrunk and signed off (2.10 → 1.27 GiB), §1d's remaining flake fixed, and the save/load UI
 driven end to end. Ordered by tier (unknown → missing → loose ends
 → known-rough). Each item lists where it lives and how to verify. Update this file as items
 close; it is the single source of truth for "what's left" — and it drifted from the tree inside
 six hours the one time nobody did, so close items in the same commit that fixes them.
 
-> **August's narrative is [`SESSION-RECORD-2026-08.md`](SESSION-RECORD-2026-08.md)** (one record,
+> **August's narrative is [`SESSION-RECORD-2026-08.md`](archive/SESSION-RECORD-2026-08.md)** (one record,
 > replacing four dated handovers): Tier C closed and accepted (2.10 → 1.27 GiB), the `clickAt` frame
 > flake fixed (5/5 under GPU contention), gadget coordinates derived from the game's own `.wnd`
 > layouts, **D1 passing** (the save/load UI driven end to end, proving the *restore* and not just
@@ -23,7 +23,7 @@ six hours the one time nobody did, so close items in the same commit that fixes 
 > fixed), §4c (CI does run on hosted runners), §6 (the "don't tell the user" text traced to the
 > CLI's own file-changed reminder), the §1b lifecycle claims settled — and then **on-demand OPFS
 > archive reads built and measured**
-> ([`RESULTS-2026-08-05-opfs-ondemand-reads.md`](RESULTS-2026-08-05-opfs-ondemand-reads.md)).
+> ([`RESULTS-2026-08-05-opfs-ondemand-reads.md`](archive/RESULTS-2026-08-05-opfs-ondemand-reads.md)).
 > It also carries the **still-unbuilt D2 build sheet** (§4) and the parked texture root cause (§5).
 >
 > **If you are writing a harness, read [`HARNESS-TRAPS.md`](HARNESS-TRAPS.md) first.** Six oracles
@@ -33,7 +33,7 @@ six hours the one time nobody did, so close items in the same commit that fixes 
 > **Tests that need a human live in [`MANUAL-TESTS.md`](MANUAL-TESTS.md)** — nothing in it has been
 > run yet. Start with the secure-context trap: a phone on `http://<LAN-IP>` can never work.
 
-> **Closed sections live in [`OPEN-ITEMS-CLOSED.md`](OPEN-ITEMS-CLOSED.md)** (pruned 2026-11-15:
+> **Closed sections live in [`OPEN-ITEMS-CLOSED.md`](archive/OPEN-ITEMS-CLOSED.md)** (pruned 2026-11-15:
 > §0, 0b, 0c, 0f, 0k, 0l, 0m, 0n, 0n2, 1d, 4c, 4d, 6), verbatim and under the same section numbers,
 > so a `§1d`-style reference still finds its text. Move a section there once nothing in it is open.
 
@@ -118,7 +118,7 @@ six hours the one time nobody did, so close items in the same commit that fixes 
       accounted, residual +0.3%**. It was never spread across the client frame: **`TheDisplay->DRAW()`
       is 96.6% of `frame.client`** and everything else sums to under 3.4%. Inside that phase, GL calls
       are 2.27 ms and **non-GL scene work is 2.42 ms** (`AB-20`, `AB-21`).
-      [RESULTS-2026-08-07-client-frame-phases.md](RESULTS-2026-08-07-client-frame-phases.md).
+      [RESULTS-2026-08-07-client-frame-phases.md](archive/RESULTS-2026-08-07-client-frame-phases.md).
 - [x] ~~**The 60 fps cap is unconfirmed**~~ — **measured 2026-08-07**. Removing the browser's cap
       gives **88 fps median**, so the limit is the browser's **rAF cadence**, not the engine's
       `FramePacer`. Both predicted exactly 60, which is why reading the code could not settle it
@@ -140,7 +140,7 @@ six hours the one time nobody did, so close items in the same commit that fixes 
       8.67 ms of GPU time vs 2.02 uncapped is idle-clock inflation (`AB-32`) and resolves the P8
       tension in the other direction. Yesterday's 88 fps does not reproduce and its rig was never
       recorded; Chrome updated to 151.0.7922.75 in between — correlation, not proven cause
-      (`IM-19`). [RESULTS-2026-08-08-gpu-frame-time.md](RESULTS-2026-08-08-gpu-frame-time.md).
+      (`IM-19`). [RESULTS-2026-08-08-gpu-frame-time.md](archive/RESULTS-2026-08-08-gpu-frame-time.md).
 - [x] ~~**No gated test covers the buffer-upload *instrument***~~ — **CLOSED 2026-08-08**
       (`dx8wasm` `ebbeb69`). `runtime/test/buffer_gauge_smoke.cpp` drains a real once-per-second
       emission in-process and asserts two exact values: a correct whole+sub-range window reads
@@ -161,7 +161,7 @@ six hours the one time nobody did, so close items in the same commit that fixes 
 
 ## 0i. Performance regression gate — **the waste ratio is now gated** ✅, a time bound is not ⚠️ (2026-08-07)
 
-Full gap inventory: [VERIFICATION-GAPS-2026-08-07.md](VERIFICATION-GAPS-2026-08-07.md).
+Full gap inventory: [VERIFICATION-GAPS-2026-08-07.md](archive/VERIFICATION-GAPS-2026-08-07.md).
 
 Verified by search across `scripts/ci.sh` and every `web-runtime/*.mjs`: **`frame.client` is
 referenced only for presence and count, never magnitude, and `gl.buf_waste_ratio` is asserted
@@ -269,7 +269,7 @@ been shipped to players as an instruction. Findings that become UI need an owner
 
 ## 0d. Platform coverage — claimed, not measured ⚠️ (2026-08-07)
 
-[RESULTS-2026-08-07-frame-cost-and-platforms.md](RESULTS-2026-08-07-frame-cost-and-platforms.md)
+[RESULTS-2026-08-07-frame-cost-and-platforms.md](archive/RESULTS-2026-08-07-frame-cost-and-platforms.md)
 predicts Windows is unaffected by the ANGLE finding (it defaults to **Direct3D 11** there, not
 OpenGL) and that Android needs the *buffer* work more than desktop does. Both are reasoned from
 ANGLE's documented per-platform defaults. **Neither has been run.**
@@ -614,7 +614,7 @@ a raw template name); the bridge is inert in a LAN/Internet match; a `null` repl
 the server; WebSocket frames are capped at 1 MiB in one shared framing module; tool arguments are
 validated against their schemas; telemetry times are integers. Reference:
 [`LLM-GENERAL.md`](LLM-GENERAL.md); the whole history, including the v2 merge of 2026-09-29, is
-[`LLM-GENERAL-JOURNEY.md`](LLM-GENERAL-JOURNEY.md); the lessons are [`LESSONS-2026-09-29.md`](LESSONS-2026-09-29.md). Open:
+[`LLM-GENERAL-JOURNEY.md`](archive/LLM-GENERAL-JOURNEY.md); the lessons are [`LESSONS-2026-09-29.md`](archive/LESSONS-2026-09-29.md). Open:
 
 - **`wait` at the default slow-motion speed is unexercised.** The prompt suggests waiting 10-20
   game seconds (20-30 after priority changes). At the default `-slowmofps 8`, 20 game seconds take
@@ -1001,6 +1001,7 @@ then needed, each found by building or by the smoke and GPU gates rather than by
   Post-processing now declines when its copy shader could not be created instead of drawing black.
   On WebGL2 every post-process shader fails to create (`hr=0x8876086c`, seen in Chrome and Firefox),
   so the GeneralsX Options post-processing toggles (bloom, FXAA, tone map) do nothing on the web.
+  The one checkbox that controls them is hidden on the web build since 2026-12-24 (issue #35).
   Cosmetic; porting them means dx8wasm pixel-shader support beyond D3D8 1.x.
 - **Intro refactor (#2267) and `-file`**: the Intro read its flags before `-file` turned the movies
   off (stuck forever behind the never-ending web logo movie); it now reads them when it advances.
@@ -1337,7 +1338,7 @@ tier, price the experiment that would disprove it before planning around it.
   **208.8 MiB actually served through OPFS** and the simulation stepping. Gated by
   `web-runtime/opfs-archive-test.mjs` on `opfs.read.count`, not on booting — the fallback boots too.
   Full execution record, including five places the plan was wrong:
-  [`RESULTS-2026-08-05-opfs-ondemand-reads.md`](RESULTS-2026-08-05-opfs-ondemand-reads.md).
+  [`RESULTS-2026-08-05-opfs-ondemand-reads.md`](archive/RESULTS-2026-08-05-opfs-ondemand-reads.md).
   - **Still open: the bundled `assets.data` path.** It needs a one-time streaming import into OPFS
     before it can benefit, whereas BYO already had the files there. The default dev bundle therefore
     still holds its archives in RAM.
@@ -1718,7 +1719,7 @@ uncompressed encodings**, so stripping campaign or videos saves essentially noth
 `scripts/build-engine.sh` only. Found while re-verifying `8178e4b` (the ports-cache fix for
 `duplicate symbol: inflate_copyright`) on the machine that first hit it. All three are closed in
 `fe4037b`; full record with the evidence in
-[`RESULTS-2026-08-06-build-guards-and-races.md`](RESULTS-2026-08-06-build-guards-and-races.md).
+[`RESULTS-2026-08-06-build-guards-and-races.md`](archive/RESULTS-2026-08-06-build-guards-and-races.md).
 Every one is the same mistake at a different scale: **a decision made from state that something
 else was still in the middle of creating.**
 
