@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // GeneralsX Web - UDP-over-WebRTC bridge (gxNet).
 //
+// Ported from https://github.com/Lolendor/Generals-WebAssembly by Lolendor, GPL-3.0. Modified here.
+//
 // The C++ WebUDP class (game pthread) calls into this object on the main thread
 // via MAIN_THREAD_EM_ASM. gxNet presents a virtual UDP layer over a peer mesh:
 //

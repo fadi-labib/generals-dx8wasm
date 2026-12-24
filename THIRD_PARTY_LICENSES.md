@@ -34,6 +34,21 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+### Generals-WebAssembly by Lolendor: GPL-3.0 with EA's additional terms
+
+The multiplayer transport is ported from <https://github.com/Lolendor/Generals-WebAssembly>:
+
+- `web-mp/signaling.js` and `web-mp/netbridge.js`, mostly unchanged
+- `web-mp/lobby.js`, extended here with host verification and reconnect handling
+- `WebUDP.cpp` in the engine submodule, mostly unchanged. Small parts of `SDL3Main.cpp` and
+  `render2dsentence.cpp` are also adapted from it.
+
+Until 2026-12-24 the documentation here wrongly said that no code from that project was used.
+
+### Generals-Android: GPL-3.0 with EA's additional terms
+
+`web/touch-controls.js` is a JavaScript port of that fork's touch gesture code (`SDL3GameEngine.cpp`).
+
 ## Built from (separate repositories, not vendored here)
 
 | Component | Where | License |

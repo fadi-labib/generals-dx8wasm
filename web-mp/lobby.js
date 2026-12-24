@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // GeneralsX Web - multiplayer lobby (room rendezvous → WebRTC mesh → gxNet).
 //
+// Ported from https://github.com/Lolendor/Generals-WebAssembly by Lolendor, GPL-3.0. Modified here.
+//
 // Wires the signaling layer (GxSignaling over MQTT) and WebRTC peers
 // (GxRtcPeer) into the UDP bridge (gxNet).
 //

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // GeneralsX Web - serverless P2P signaling.
 //
-// Design inspired by the WebRTC + MQTT signaling approach of
-// https://github.com/Lolendor/localhost.
+// Ported from https://github.com/Lolendor/Generals-WebAssembly (web/shell),
+// GPL-3.0, by Lolendor, who based it on https://github.com/Lolendor/localhost. Modified here.
 // A minimal MQTT 3.1.1 client over public WebSocket brokers with automatic
 // broker failover, used purely as a signaling rendezvous. Players share a short room key (XXXX-XXXX); SDP
 // offers/answers and trickle ICE flow over topics derived from the key:
