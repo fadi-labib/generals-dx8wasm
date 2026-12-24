@@ -765,13 +765,21 @@ ${controlTag}${brokerTag}${iceTag}<script src="${mpPrefix}lobby.js"></script>
       else if (L.role==='join' && L.joinProblem==='mismatch') { t='⚠ no host matches code '+code+': check it with the host'; cls='mpbad'; }
       else if (L.role==='join' && code) t='waiting for a host with code '+code;
       info.textContent=t; info.className=cls;
-      info.title=t;
+      // The tooltip carries the issue #38 facts (connect time, direct vs relayed path, broker)
+      // without changing the persistent line players read: hover #mpinfo, or run gxMpReportText()
+      // in the console for the paste-ready report. connectionSummaryText reads cached getStats
+      // only, so this never blocks on stats collection.
+      var extra=(L.connectionSummaryText||function(){return '';}).call(L);
+      info.title=t+(extra?' - '+extra:'');
     }
     function setStat(t){ stat.textContent=t; stat.title=t; }
     gxLobby.onStatus=function(t){ setStat(t); showInfo(); };
     // Turn the ⚔ MP button green once browsers are linked; the count goes in #mpinfo, so it does
     // not erase the connected/verified message the status line carries.
     gxLobby.onPeers=function(n){ peerCount=n; bar.classList.toggle('peers', n>0); showInfo(); };
+    // Link quality was computed by the lobby every 2 s and thrown away here: wire it so the
+    // tooltip refreshes with fresh RTT/path instead of only on status changes.
+    gxLobby.onQuality=function(){ showInfo(); };
     // Stamp the room into the address bar so the current URL is a shareable invite link. A host's
     // link also carries its certificate fingerprint (hfp) and, as a label, its name (hn): a joiner who
     // opens it accepts only that host (docs/SECURITY-MP.md). hfp is public, not a secret; it only

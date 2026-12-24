@@ -1526,6 +1526,19 @@ expires the moment the videos play.
     8 s brownout on the **host** instead: `ICE restart on 10.77.0.2 recovered the link.`, zero fresh
     channels. The lobby now names the rung in its status text rather than reporting the same
     "restored" for both paths, so a future run can tell them apart without inference.
+- ⚠️ **Two home networks (issue #38) - prepared, still needs two humans.** No match between two
+  people on different networks has been run yet, and nothing headless can substitute for it. What
+  changed so the attempt produces the evidence the issue asks for (connection time, whether the
+  relay was needed, any desync): `GxRtcPeer` now records dial-to-open time and the selected ICE
+  candidate pair from `getStats()` (candidate types and protocol only, no addresses;
+  `gxPathFromStats` in `web-mp/signaling.js`), and `GxLobby.report()` / `gxMpReportText()` in
+  `web-mp/lobby.js` formats role, verified-by, host code, connect time, broker kind, TURN kind
+  and per-peer path/RTT for both sides; the MP bar keeps the short form in the `#mpinfo` tooltip
+  and the lobby logs an `[mp-report]` block at connect. Procedure and report form:
+  [`MANUAL-TESTS.md`](MANUAL-TESTS.md) T9 and the "Multiplayer across networks" issue template.
+  Gate: `web-runtime/mp-report-test.mjs` (fast list; loopback direct path plus the classifier's
+  relayed branch - a real TURN path across real NATs is exactly what T9 still has to supply).
+  **Close this only when a cross-network report (success or failure) is posted on #38.**
 - ✅ **Static-host MP can now use a broker you control** (2026-08-05). `build-static.mjs` had no way
   to point a static export at `web-mp/broker-server.mjs`, so it fell back to three free public MQTT
   brokers — the documented workaround was to hand-edit the emitted page. Now `BROKER=wss://…/mqtt`

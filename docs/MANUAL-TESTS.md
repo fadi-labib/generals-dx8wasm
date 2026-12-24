@@ -276,6 +276,49 @@ Load any build, click the canvas, then — with at least two tabs open so a swit
       real hardware, since headless Chromium cannot genuinely grow the viewport on fullscreen — and
       real hardware found two defects in one day (2026-08-28) that synthetic screenshots had missed.
 
+## T9 — Two-player match across two home networks (issue #38)
+
+**Decides:** whether the invite-link flow works between two people on different home networks -
+the one multiplayer configuration that is still unverified. Headless gates prove up to 4 instances
+on one machine (`mp-lobby-n.mjs`, `mp-report-test.mjs`); neither can put a real NAT pair, a real
+ISP path, or a second human between the two browsers. Success and failure are both useful
+results: post either.
+
+What each side needs: the same published build reachable from both homes (for example the public
+site, or one machine serving over HTTPS/a tunnel - see the secure-context note at the top; plain
+`http://<LAN-IP>` from the other network cannot work), each player's own game data imported or
+packed, and **distinct names** in the MP bar (both default to the same lobby name).
+
+Try the defaults first: no port forwarding, no VPN, no router changes. Note (if you know it) each
+network's shape: ordinary home NAT, or CGNAT (a WAN address in 100.64/10 - 172.16/12, or your ISP
+says so), IPv4 only or IPv6 too.
+
+1. Host: MP bar, set a name, **Host**, then **Copy invite**. Send the link to the other player.
+2. Joiner: open the link (the bar opens pre-filled), set a name, **Join**. Note what the status
+   line says and roughly how long it took.
+3. Both: **MULTIPLAYER -> NETWORK**. Host **CREATE GAME**; joiner selects it, **JOIN GAME**; both
+   land in GAME OPTIONS; host **PLAY GAME**.
+4. Play at least 5 minutes. Note any desync (units/money diverging between screens), stall,
+   freeze, drop or reconnect, and how the match ended.
+
+**Report, from both players** (use the "Multiplayer across networks" issue form):
+
+- [ ] browser and OS, build stamp (the (i) panel), host or joiner
+- [ ] paste each side's connection report: open DevTools Console and run
+      `await gxMpReportText()`. The lobby also logs an `[mp-report]` block at connect time; run
+      the command again after a few minutes of play so the RTT in it is filled in. No console?
+      Hover the `#mpinfo` line in the MP bar - its tooltip shows connect time and the path. The
+      report states the connect time and whether the path was **direct or relayed via TURN**
+      (candidate types such as `srflx -> host` or `relay -> srflx`), plus the signaling broker
+      kind and TURN kind. It contains no IP addresses, room key or fingerprint by design.
+- [ ] networks: home NAT/CGNAT as noted above, and what you shared (invite link on the public
+      site, self-hosted build, tunnel)
+- [ ] outcome: connected and played / connected but desynced or dropped / never connected. If it
+      failed, paste the report anyway (it says "not connected" and why it gave up) plus the
+      `[lobby]`, `[mqtt]` and `[rtc]` console lines from both sides, browser versions included.
+
+Do not post a still-live invite link or room key. Do not attach game files.
+
 ---
 
 ## Machine tests you can just run
