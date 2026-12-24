@@ -244,7 +244,7 @@ export function gameHtml(opts = {}) {
     ? '<script>window.__gxDatasetCfg=' + JSON.stringify({ relay: datasetRelayUrl, ceiling: datasetCeiling || defaultDatasetCeiling() }).replace(/</g, '\\u003c') +
       ';</script>\n<script src="dataset-replay.js"></script>\n<script src="dataset-switches.js"></script>\n<script src="dataset.js"></script>\n'
     : '';
-  const userDataTag = '<script src="telemetry.js"></script>\n<script src="gl-backend.js"></script>\n<script src="game-keys.js"></script>\n<script src="user-data.js"></script>\n' + datasetTag + '<script src="touch-controls.js"></script>\n';
+  const userDataTag = '<script src="telemetry.js"></script>\n<script src="gl-backend.js"></script>\n<script src="game-keys.js"></script>\n<script src="user-data.js"></script>\n<script src="save-backup.js"></script>\n' + datasetTag + '<script src="touch-controls.js"></script>\n';
   const byoTags = ['byo-groups.js', 'byo-manifest.js', 'byo-handle.js', 'byo-wizard.js',
     'byo-wizard-steps.js', 'byo-assets.js']
     .map(f => `<script src="${f}"></script>`).join('\n');
@@ -326,6 +326,11 @@ export function gameHtml(opts = {}) {
   ${datasetRelayUrl ? '<div class=gxrow id=gxdatasetrow></div>' : ''}
   <div class=gxrow>EA has not endorsed and does not support this product. Not affiliated with or endorsed by Electronic Arts. "Command &amp; Conquer" is an EA trademark. No game assets are distributed: you bring your own copy of the game.</div>
   ${stamp}
+  <div class=gxrow id=gxbackuprow>Your saves, replays, options and maps are stored only in this browser.
+    <button id=gxbackupsave title="Save them all as one .zip file on this computer">Download my saves</button>
+    <button id=gxbackuprestore title="Load a .zip made by the button next to this one">Restore a backup…</button>
+    <input id=gxbackupfile type=file accept=".zip,application/zip" hidden>
+    <div><span id=gxbackupmsg role=status></span> <button id=gxbackupgo hidden>Restore and reload</button></div></div>
   ${manageRow}<div class=gxrow><button id=gxaboutclose>Close</button></div>
 </div>`;
   return `<!doctype html><meta charset=utf-8><title>GeneralsX - Zero Hour in the browser</title>
@@ -728,6 +733,8 @@ ${controlTag}${brokerTag}${iceTag}<script src="${mpPrefix}lobby.js"></script>
       ab.hidden = true;
       if (window.gxProblem) window.gxProblem.openDialog(); else console.error('[gx] problem-report.js not loaded');
     };
+    if (window.gxSaveBackup) window.gxSaveBackup.wire(document);
+    else window.addEventListener('load', function(){ if (window.gxSaveBackup) window.gxSaveBackup.wire(document); else console.error('[gx] save-backup.js not loaded'); });
     ab.addEventListener('pointerdown', function(e){ e.stopPropagation(); });
     document.addEventListener('pointerdown', function(e){ if (!ab.hidden && !ab.contains(e.target) && e.target !== btn) ab.hidden = true; }, true);
     window.addEventListener('keydown', function(e){ if (e.key === 'Escape' && !ab.hidden) ab.hidden = true; }, true);
@@ -762,6 +769,7 @@ ${controlTag}${brokerTag}${iceTag}<script src="${mpPrefix}lobby.js"></script>
         else { t+=' ⚠ NOT verified: compare this code with the host'; cls='mpwarn'; }
         t+=pc;
       }
+      else if (L.role==='join' && L.joinProblem==='version') { t='⚠ different game version: reload this page, then join again'; cls='mpbad'; }
       else if (L.role==='join' && L.joinProblem==='mismatch') { t='⚠ no host matches code '+code+': check it with the host'; cls='mpbad'; }
       else if (L.role==='join' && code) t='waiting for a host with code '+code;
       info.textContent=t; info.className=cls;

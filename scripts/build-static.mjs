@@ -221,6 +221,8 @@ copyFileSync(join(repo, 'web', 'manifest.webmanifest'), join(out, 'manifest.webm
 // Persistent user data (saves, replays, options) — IDBFS mount at /gxuser. Needed in both the
 // bundled and BYO builds; without it the engine writes to RAM and loses everything on reload.
 copyFileSync(join(repo, 'web', 'user-data.js'), join(out, 'user-data.js'));
+// The About panel's saves download / restore, over the same files.
+copyFileSync(join(repo, 'web', 'save-backup.js'), join(out, 'save-backup.js'));
 // The dataset scripts ship ONLY in a DATASET_RELAY_URL build (the kill switch above).
 if (datasetRelayUrl)
   for (const f of ['dataset-replay.js', 'dataset-switches.js', 'dataset.js']) copyFileSync(join(repo, 'web', f), join(out, f));

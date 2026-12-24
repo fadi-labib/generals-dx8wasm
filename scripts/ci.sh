@@ -64,7 +64,7 @@ echo "== no hardcoded absolute paths =="
 # checkout: `cwd: ENG` spawned into a directory that existed on exactly one machine. Nothing else in
 # this file catches that. The SPDX, author and submodule gates all pass straight over a wrong
 # absolute path, and so does `node --check`; only EXECUTING the gate somewhere else reveals it, and
-# these are the gates that get executed least. See docs/RESULTS-2026-08-06-hardcoded-paths.md.
+# these are the gates that get executed least. See docs/archive/RESULTS-2026-08-06-hardcoded-paths.md.
 #
 # The bracket in `[/]` is not decoration: it makes the pattern match a real home path while this
 # line itself does NOT contain that literal substring, so the check does not flag its own source.
@@ -119,7 +119,7 @@ node web-runtime/byo-opfs-default-test.mjs
 # The MP signaling/datagram transport end to end (WebRTC peer link + WebUDP Bind/Write/Read)
 # against a page it serves itself out of web-mp/. Browser, but NO engine and NO game data, so it
 # belongs in the fast list. It was ungated until 2026-08-06 and passing the whole time -- found by
-# sweeping web-runtime/ for harnesses ci.sh never names, which docs/RESULTS-2026-08-06-byo-wizard
+# sweeping web-runtime/ for harnesses ci.sh never names, which docs/archive/RESULTS-2026-08-06-byo-wizard
 # -and-findings.md §3c had listed as still-not-done.
 node web-runtime/mp-test.mjs
 
@@ -127,7 +127,7 @@ node web-runtime/mp-test.mjs
 # no game data. It warns a player to change a browser setting, which makes a FALSE POSITIVE the
 # expensive failure: Mesa (AMD/Intel) drives ANGLE-over-OpenGL cheaply and must never be warned, or
 # the hint becomes noise people learn to ignore. Asserted per vendor against renderer strings Chrome
-# actually emitted -- docs/RESULTS-2026-08-06-angle-backend.md.
+# actually emitted -- docs/archive/RESULTS-2026-08-06-angle-backend.md.
 node web-runtime/gl-backend-test.mjs
 
 # Keyboard capture (web/game-keys.js). Browser but no engine: Ctrl+digit control groups must be
@@ -139,6 +139,9 @@ node web-runtime/game-keys-test.mjs
 # The game page's About panel: GPL source links for the served wasm, the EA non-affiliation line, the
 # build stamp, and the tab title. Pure node, so it belongs in the fast list.
 node web-runtime/about-panel-test.mjs
+# Saves download / restore (web/save-backup.js): the zip is readable by other programs, and a damaged,
+# foreign or hostile file is refused as a whole.
+node web-runtime/save-backup-test.mjs
 # Dataset R1 checker (web-runtime/dataset/check-dataset.mjs) on a synthetic match: replay parser
 # round-trip, and every sabotage case must be rejected. Pure node; the real-engine run is
 # dataset-r1-test.mjs in the CI_HEAVY list. docs/DATASET.md.
@@ -302,6 +305,8 @@ serve_on 8152
 node web-runtime/options-roundtrip-test.mjs
 node web-runtime/touch-gadget-test.mjs
 node web-runtime/user-data-test.mjs
+# The same data through the About panel's buttons: download in one browser profile, restore in another.
+node web-runtime/save-backup-e2e-test.mjs
 # coverage-dump is a per-scenario documentation regenerator, not a single-shot gate: MAP/EXTRA
 # are read once at server startup, so its three scenarios need three separate servers. CI
 # live-captures the cheapest one (menu, no -file) and lets the other two come from CACHE_FILE --
@@ -344,6 +349,9 @@ node web-runtime/mp-mesh-n.mjs
 # invite-link joiner. Each attack is paired with the honest action it imitates. Transport only, but
 # it serves the game page through serve-game.mjs like mp-mesh-n, which needs a built engine.
 node web-runtime/mp-trust-test.mjs
+# Two pages on different builds would desync, and the engine cannot tell: the lobby must refuse and say
+# "reload". Transport only.
+node web-runtime/mp-version-test.mjs
 # Static export + a broker YOU run: builds dist/ with BROKER_ONLY=1, serves it with NO COOP/COEP
 # (the condition the COI service worker exists for), and asserts a rendezvous happened through
 # that broker -- witnessed twice, by the mesh forming with public brokers removed and by the
@@ -393,7 +401,7 @@ node web-runtime/replay-menu-test.mjs
 node web-runtime/dataset-r1-test.mjs
 # --- three harnesses that were ungated until 2026-08-06 -------------------------------------
 # All found by sweeping web-runtime/ for files ci.sh never names -- the sweep that
-# docs/RESULTS-2026-08-06-byo-wizard-and-findings.md §3c recorded as still not done. Each needs
+# docs/archive/RESULTS-2026-08-06-byo-wizard-and-findings.md §3c recorded as still not done. Each needs
 # the engine built above but NO game data, so this is the cheapest place they can live.
 #
 # glloss-test was RED when found, and only because it read the context-lost glue from a hardcoded
