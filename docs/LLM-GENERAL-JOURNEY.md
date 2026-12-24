@@ -184,5 +184,4 @@ engine's shared branch.
 - One-line const getters in the shared engine headers are acceptable for bridge reads
   (`Player::getAIPlayer()` is one).
 - Commits are authored `Fadi Labib <github@fadilabib.com>`, with no AI attribution.
-- The repos need the `fadi-labib` account active in `gh` (`gh auth switch --user fadi-labib`); an
-  exported `GH_TOKEN` overrides the stored login.
+- An exported `GH_TOKEN` overrides the stored `gh` login.

@@ -4,13 +4,16 @@
 What the public site (https://generals.fadilabib.com) does with your data. This describes the code
 in this repository as of the date below; it is not legal advice.
 
-*Last checked against the code: 2026-12-20.*
+*Last checked against the code: 2026-12-24.*
 
 ## Short version
 
-- The site has **no accounts, no advertising and no tracking of who you are**. It does collect
-  **anonymous gameplay data** (replays, match results, error reports and input-watchdog snapshots),
-  **on by default**, in builds that enable it. Each of the four kinds is a separate switch you can
+- **As of 2026-12-24 the public site is built without data collection. It uploads no gameplay data.**
+  The code for it exists and is described below, so you can see what would be sent. If it is switched
+  on, this page will say so and the site will show a notice.
+- The site has **no accounts, no advertising and no tracking of who you are**. A build that enables
+  collection gathers **anonymous gameplay data** (replays, match results, error reports and
+  input-watchdog snapshots), **on by default**. Each of the four kinds is a separate switch you can
   turn off at any time, in the notice the page shows or in the About panel. Nothing in it
   identifies you. A problem report goes to GitHub only if you open and submit it yourself.
 - Your game files are copied from your install folder into browser storage on your own computer.

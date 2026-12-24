@@ -7,7 +7,7 @@ redistribute). Sub-project F of the web roadmap.
 ## Build a static site
 
 ```
-scripts/build-engine.sh z_generals     # engine -> build/wasm-engine-rel (deploy that build)
+BUILD_TYPE=Release scripts/build-engine.sh z_generals   # engine -> build/wasm-engine-release (deploy that build)
 scripts/pack-assets.sh                  # (bundled-assets mode only) -> assets.{js,data}
 node scripts/build-static.mjs           # -> dist/GeneralsMD/   (bundled assets)
 BYO=1 node scripts/build-static.mjs     # -> dist/GeneralsMD/   (no data; players supply their own)
@@ -73,7 +73,8 @@ same paths the bundle would have used. Nothing is uploaded; the data never leave
 - The first run is a wizard: it checks the browser, scans the chosen folder, and offers
   Skirmish / Full game with sizes measured from that install. Every later boot verifies the
   installed files against a manifest (`.gx-manifest.json`) by byte size — it catches a file
-  evicted or truncated mid-write, but does not detect a right-length file with wrong contents —
+  evicted or truncated mid-write, but does not detect a right-length file with wrong contents
+  (the import itself is SHA-256 verified, and "Check game data" repeats that check) —
   and offers a repair that re-imports only the damaged files instead of a full re-import. Installs
   made before the wizard shipped are adopted, not re-imported.
 - **On-demand reads serve the archives from OPFS instead of copying them into memory, and are now
@@ -156,14 +157,6 @@ unrelated traffic at your bandwidth cost. That is acceptable for a private group
 public launch the follow-up is short-lived credentials minted per visitor from your TURN
 provider's API (not implemented here).
 
-## Status
-
-- Static hosting via COI service worker — **done & verified** (parent `796850e`).
-- BYO-assets loader — **done, opt-in** (parent `b9d7d1f`); first-run UI + isolation verified
-  headless; the folder-pick → OPFS → boot path needs a real game folder to verify end to end.
-- Remaining F polish: smaller "lite" download profile, touch controls.
-
----
 
 ## The skirmish-only build
 

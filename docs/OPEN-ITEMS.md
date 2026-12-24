@@ -1052,7 +1052,7 @@ alone, target Zero Hour with SDL3, and use bring-your-own retail data held in OP
 | Multiplayer | WebRTC DataChannels in the browser, 2 to 4 players asserted headless; public MQTT signaling brokers and a shared public TURN relay by default | README (2026-12-13): desktop-only multiplayer. On the 2026-09-24 branch: WebRTC DataChannels over a Cloudflare Worker and Durable Objects signaling service, TURN behind room-scoped tokens |
 | Threads | `PROXY_TO_PTHREAD`; the page stays live during loads | Single-threaded on the 2026-09-24 branch |
 | Game data import | 8-step import wizard with repair; archives read on demand from OPFS (default) | Operator-run manifest script on the 2026-09-24 branch; README: your own data files |
-| Asset integrity | Byte-size comparison (`web/byo-manifest.js`) | SHA-256 per file on the 2026-09-24 branch |
+| Asset integrity | SHA-256 per file at import and in "Check game data", byte sizes at boot (`web/byo-manifest.js`) | SHA-256 per file on the 2026-09-24 branch |
 | Room compatibility | Not checked: a stale tab can join and desync | Rooms carried `{engine, protocol, determinism}` bound to the build hash on the 2026-09-24 branch |
 | Game surface | Skirmish, campaign, save/load, replays, settings persistence, 147 maps, skirmish-only variant, touch controls, LLM General | Skirmish and LAN on the 2026-09-24 branch; single-player per the README |
 | Audio | OpenAL + FFmpeg (music, SFX, voices) | MiniAudio on the 2026-09-24 branch |
@@ -1060,8 +1060,7 @@ alone, target Zero Hour with SDL3, and use bring-your-own retail data held in OP
 | Verification | Headless in-match lockstep checks and real-GPU capture gates, see `HARNESS-TRAPS.md` | Not assessed beyond the 2026-09-24 branch docs |
 
 **Candidates for this project** (ordered by value; none needs upstream's code):
-1. **Asset integrity.** SHA-256 per file, incremental and resumable, atomic promotion. Ours compares
-   byte sizes only (`web/byo-manifest.js` says so itself). The weakest part of our import flow.
+1. ~~**Asset integrity.**~~ Done in v0.3.6: SHA-256 per file at import and in "Check game data".
 2. **Compatibility gating.** Rooms carry `{engine, protocol, determinism}` bound to the hash of the
    exact JS and wasm, and mismatched clients are refused before a slot.
 3. **Signaling and TURN we own.** Own the relay first, then TURN. Our defaults are free public

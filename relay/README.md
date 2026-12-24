@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Gameplay-dataset relay (Cloudflare Worker)
 
-The receiving end of the anonymous field data. The game page collects it **on by default**, with one
-switch per stream (errors, watchdog snapshots, replays, results) in its notice and About panel. At
+The receiving end of the anonymous field data. A game page built with `DATASET_RELAY_URL` collects it
+**on by default** (the public site is not built that way as of 2026-12-24), with one switch per stream (errors, watchdog snapshots, replays, results) in its notice and About panel. At
 the end of each match it sends an anonymised replay plus a small JSON sidecar (with the match
 result), and, rarely, an input-watchdog snapshot or an error report. This Worker checks each upload and writes it to the R2 bucket
 `gx-gameplay-dataset`. Once a month `scripts/dataset-pull.sh` moves everything to the maintainer's

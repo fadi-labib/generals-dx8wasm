@@ -1,6 +1,19 @@
 # Status
 
-Status as of v0.3.0 (2026-12-12). The v0.3.0 section comes first; the rest keeps its original order and dates.
+Status as of v0.3.8 (2026-12-22). Newest sections come first; older ones keep their original wording and dates.
+
+## Since v0.3.0: releases v0.3.1 to v0.3.8
+
+- **Clicks and keys no longer stop working** (v0.3.5). SDL3 was built without thread support, so its
+  event queue could break. It hit about 1 in 25 three-minute matches.
+- **Imports are verified** (v0.3.6): each file is hashed, read back and hashed again. Missing archives,
+  non-English installs and low disk space are reported before anything is copied.
+- **Engine fixes from a sanitizer pass** (v0.3.6), including a 64 KB engine stack that map loading overran.
+- **Memory no longer grows with every match** (v0.3.7); decoded audio was not being freed.
+- **"Report a problem"** in the (i) panel (v0.3.2) opens a report you can read before sending.
+- **The package import no longer crashes** when its buttons are clicked twice (v0.3.8).
+- **Gameplay data collection** exists in the code but is switched off on the public site.
+- **Not verified:** Windows, macOS, and a match between two home networks.
 
 ## Since 2026-12-12 — release v0.3.0
 

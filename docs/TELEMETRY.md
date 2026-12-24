@@ -136,7 +136,7 @@ When the dead-input rule fires (the same rule as the problem-report toast:
 "clicks reach the page but not SDL" three times within 60 s, "GUI swallowed" once if a
 captor or grab, or a plain window inside a modal, took a press, or there are no click records (older engine), three times in 60 s otherwise, the §0o dead state once; never "mouse idle"),
 `web/problem-report.js` waits 5 s for the telemetry after the verdict, builds one object and calls
-`window.gxDataset.snapshot(obj)` if the page has it (the opt-in dataset, `web/dataset.js`).
+`window.gxDataset.snapshot(obj)` if the page has it (the anonymous field data, only in builds that enable it, `web/dataset.js`).
 Once per verdict kind, at most 3 per page load, at most 32 KB serialized (telemetry lines
 farthest from the verdict are dropped first). Fields:
 
