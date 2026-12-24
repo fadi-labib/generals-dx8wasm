@@ -38,13 +38,19 @@
 // next to codes; they are never what is verified.
 //
 // Rendezvous handshake (over MQTT topics p2pt/{key}/...):
-//   joiner --broadcast--> {t:'join', fp}             (host listens on /req)
+//   joiner --broadcast--> {t:'join', fp, build}      (host listens on /req)
 //   host   --unicast----> {t:'welcome', hostId}      (invites the joiner to dial; unverified)
 //   {t:'offer'|'answer'|'ice'} route to the matching GxRtcPeer by _from.
-//   joiner --broadcast--> {t:'rejoin', vip, fp}      (reconnect with old vip)
+//   joiner --broadcast--> {t:'rejoin', vip, fp, build}   (reconnect with old vip)
 // Host -> joiner over the host's DataChannel, acked and resent (and only believed from there):
-//   {t:'assign', vip}                 (the joiner's virtual IP; commits the host)
+//   {t:'assign', vip, build}          (the joiner's virtual IP; commits the host)
+//   {t:'version', build}              (instead of assign: the two pages run different builds)
 //   {t:'meet', peers:[{sig,vip,fp}]}  (mesh introductions)
+//
+// Builds: the simulation runs in lockstep, so two different builds desync, and the engine's own check
+// cannot tell them apart (its exeCRC holds only the version number on wasm). Both sides therefore
+// compare gxMpBuildId(). The joiner believes only the host's id, sent over the verified channel. The
+// id in a join is unverified and is used only to refuse that one attempt; nothing is remembered.
 //
 // GeneralsX @build web-port netcode 09/07/2026
 
@@ -67,6 +73,16 @@ const GX_MAX_UNPROVEN = 8;
 // Joiner that named a host (code or link): after this long with no host verified, say why not.
 const GX_VERIFY_REPORT_MS = 15000;
 
+// Host: how long a joiner on another build keeps its channel, so the 'version' message can arrive.
+const GX_VERSION_LINGER_MS = 5000;
+
+// What this page runs: the game, engine and dx8wasm commits stamped into a static build. The dev
+// server has no stamp and says 'dev'. A page from before this check sends nothing at all.
+function gxMpBuildId() {
+  const b = window.__gxBuild;
+  return b ? [b.game, b.engine, b.sdk].map((x) => String(x || '?')).join('-') : 'dev';
+}
+
 class GxLobby {
   constructor() {
     this.sig = null;
@@ -87,7 +103,7 @@ class GxLobby {
     this.hostName = '';           // joiner: the committed host's name
     this.names = new Map();       // host: vip -> joiner's name
     this.hostSig = null;          // joiner: the committed host's signaling id
-    this.joinProblem = null;      // joiner with a code/link: 'mismatch' (a host answered, wrong certificate) | 'silent' (nothing in time) | null
+    this.joinProblem = null;      // joiner: 'mismatch' (a host answered, wrong certificate) | 'silent' (nothing in time) | 'version' (the host runs another build) | null
     this._hostRejects = 0;        // joiner: candidate-host descriptions refused for not matching the expected host
     this._verifyTimer = null;
     this._ctlSeq = 1;
@@ -166,10 +182,10 @@ class GxLobby {
     // Reconnect path: if this tab already had a vip in this room, ask for it back. The host
     // gives it only to the certificate that held it, which this tab still has.
     if (saved && saved.key === roomKey && saved.role === 'join' && saved.vip) {
-      this._announce({ t: 'rejoin', vip: saved.vip, fp: this.myFp, name: this.myName });
+      this._announce({ t: 'rejoin', vip: saved.vip, fp: this.myFp, name: this.myName, build: gxMpBuildId() });
       this._status('Reconnecting to room ' + roomKey + '…');
     } else {
-      this._announce({ t: 'join', fp: this.myFp, name: this.myName });
+      this._announce({ t: 'join', fp: this.myFp, name: this.myName, build: gxMpBuildId() });
       this._status('Connecting to room ' + roomKey + '…' + (this.expectHostFp || this.expectHostCode ? ''
         : ' (host unverified: use the invite link or the host code to verify it)'));
     }
@@ -272,8 +288,8 @@ class GxLobby {
     const from = m._from;
     if (!from) return;
     switch (m.t) {
-      case 'join':    if (this.role === 'host') this._onJoin(from, 0, m.fp, m.name); break;
-      case 'rejoin':  if (this.role === 'host') this._onJoin(from, (m.vip >>> 0) || 0, m.fp, m.name); break;
+      case 'join':    if (this.role === 'host') this._onJoin(from, 0, m.fp, m.name, m.build); break;
+      case 'rejoin':  if (this.role === 'host') this._onJoin(from, (m.vip >>> 0) || 0, m.fp, m.name, m.build); break;
       case 'welcome': if (this.role === 'join') this._onWelcome(m, from); break;
       // 'meet' over signaling is ignored on purpose: it arrives only on the host channel.
       case 'offer':
@@ -283,8 +299,15 @@ class GxLobby {
   }
 
   // Host: a joiner announced itself → assign (or restore) a vip, welcome, dial.
-  _onJoin(joinerSig, wantVip, fp, name) {
+  _onJoin(joinerSig, wantVip, fp, name, build) {
     if (this.peersBySig.has(joinerSig)) return;   // already connecting
+    const who = this._cleanName(name) || 'A player';
+    // A page from before the version check could not understand the refusal, so it is not dialled.
+    if (typeof build !== 'string') {
+      this._status(who + ' has an old version of this page open and cannot join. Ask them to reload it.');
+      return;
+    }
+    const otherBuild = build !== gxMpBuildId();
     let unproven = 0;
     for (const e of this.peersBySig.values()) if (e.pending || !e.peer._open) unproven++;
     if (unproven >= GX_MAX_UNPROVEN) return;      // the joiner re-announces; try again then
@@ -293,6 +316,7 @@ class GxLobby {
     // A vip is reclaimed only by the certificate that holds it, and the host's never. Anything
     // else joins as a new player rather than being refused, so a player who lost their tab's
     // identity still gets in.
+    if (otherBuild) wantVip = 0;                  // it gets no slot at all, so there is none to reclaim
     if (wantVip && !(wantVip !== gxVip(1) && fp && this.fps.get(wantVip) === fp)) {
       this._status('Rejoin for ' + gxVipToString(wantVip) + ' from another certificate -- joining as a new player.');
       wantVip = 0;
@@ -311,7 +335,10 @@ class GxLobby {
     } else {
       vip = this._allocVip();
       if (!vip) { this._status('Room full -- join refused.'); return; }
-      this._status('Player ' + gxVipToString(vip) + ' connecting…');
+      if (otherBuild) {
+        pending = { otherBuild: true };
+        this._status(who + ' runs a different version of the game and cannot join. Both of you should reload the page.');
+      } else this._status('Player ' + gxVipToString(vip) + ' connecting…');
     }
 
     // The welcome carries no address: anything in signaling can be forged. The vip is assigned
@@ -362,6 +389,7 @@ class GxLobby {
   _onWelcome(m, from) {
     if (m.hostId && m.hostId !== from) return;
     if (this.hostSig || this.peersBySig.has(from)) return;   // committed already, or a duplicate
+    if (this.joinProblem === 'version') return;              // refused: only a new join starts over
     const peer = this._makePeer(from, gxVip(1), false, this.expectHostFp, { hostCandidate: true });
     if (!this.expectHostFp && this.expectHostCode) {
       const want = this.expectHostCode;
@@ -405,6 +433,17 @@ class GxLobby {
         : 'NOT verified: check this code with the host.'));
   }
 
+  // Joiner: the host, over a channel that proved its certificate, runs another build. Take no address
+  // and stop asking; the player has to reload one of the two pages.
+  _refuseBuild(sigId) {
+    this.joinProblem = 'version';
+    this._clearVerifyTimer();
+    if (this._announceTimer) { clearInterval(this._announceTimer); this._announceTimer = null; }
+    this._dropPeer(sigId, gxVip(1));
+    this._status('You and the host run different versions of the game. Reload this page and join again. ' +
+      'If this message comes back, ask the host to reload.');
+  }
+
   // Joiner: the host (over its verified channel) introduced other joiners — dial them directly.
   _onMeet(m) {
     if (!Array.isArray(m.peers)) return;
@@ -446,6 +485,12 @@ class GxLobby {
       if (entry.pending && entry.pending.hostCandidate) {
         return;                                     // commits on {t:'assign'} (_onPeerCtl)
       }
+      if (entry.pending && entry.pending.otherBuild) {
+        // Never in gxNet and never introduced: the channel exists only to say why.
+        this._sendCtl(sigId, { t: 'version', build: gxMpBuildId() });
+        setTimeout(() => { if (this.peersBySig.get(sigId) === entry) this._dropPeer(sigId, vip); }, GX_VERSION_LINGER_MS);
+        return;
+      }
       if (entry.pending && entry.pending.reclaim) {
         // Proved (the SDP check let only the claimed certificate through): take the slot over.
         const rs = entry.pending.replaceSig;
@@ -466,7 +511,7 @@ class GxLobby {
         if (r) { clearTimeout(r.timer); this.reserved.delete(vip); }
         if (peer.remoteFp) this.fps.set(vip, peer.remoteFp);   // proved by DTLS
         if (entry.name) this.names.set(vip, entry.name);
-        this._sendCtl(sigId, { t: 'assign', vip: vip, name: this.myName });   // over the verified channel
+        this._sendCtl(sigId, { t: 'assign', vip: vip, name: this.myName, build: gxMpBuildId() });   // over the verified channel
         this._introduce(sigId, vip);
       }
       gxNet.meshEpoch++;                            // force an instant LAN re-announce
@@ -542,7 +587,7 @@ class GxLobby {
       this._dropPeer(sigId, vip);
       this.hostSig = null;
       this._status('Lost the host — retrying room connection…');
-      this._announce({ t: 'rejoin', vip: gxNet.myVip, fp: this.myFp });
+      this._announce({ t: 'rejoin', vip: gxNet.myVip, fp: this.myFp, build: gxMpBuildId() });
     } else {
       this._dropPeer(sigId, vip);
     }
@@ -602,7 +647,13 @@ class GxLobby {
     // A candidate host channel that has OPENED (so its certificate checked out) may assign our vip;
     // that commits it as the host. Nothing else is believed from a candidate, and unacked
     // messages are simply resent by the host until we have committed.
-    if (!this.hostSig && e.pending && e.pending.hostCandidate && e.peer._open && m.t === 'assign') {
+    if (!this.hostSig && e.pending && e.pending.hostCandidate && e.peer._open && (m.t === 'assign' || m.t === 'version')) {
+      // The host's own word decides, also when it is an older page that sent no build with the assign.
+      if (m.t === 'version' || m.build !== gxMpBuildId()) {
+        e.peer.send({ t: 'ack', seq: m.seq });
+        this._refuseBuild(sigId);
+        return;
+      }
       const v = m.vip >>> 0;
       if (!v || v === gxVip(1)) return;
       e.peer.send({ t: 'ack', seq: m.seq });
