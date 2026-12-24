@@ -14,8 +14,9 @@ players, no network and no accounts, and it runs on one machine with a GPU. It d
    state file hold together. It is gated by `web-runtime/dataset-r1-test.mjs` (CI_HEAVY) and
    `web-runtime/dataset-check-test.mjs` (fast).
 
-Outputs go to `build/dataset/` by default, which is gitignored. Replays and state files are derived
-from copyrighted game data, so **never commit them** and never upload them anywhere.
+Outputs go to `build/dataset/` by default, which is gitignored. **Never commit them.** State files
+contain values derived from copyrighted game data and are not published. Replays that players send
+are a separate flow with their own rules: see [Field collection](#field-collection).
 
 ## How to run
 
@@ -485,9 +486,9 @@ once a month is deleted from R2, the archive holds the only copy.
 
 ## Field collection
 
-R2-R4 and field data phase 1: the public site collects anonymous data from real players, **on by
-default, with one switch per stream** (`errors`, `watchdog`, `replays`, `result`), and compiled in
-only when the build sets `DATASET_RELAY_URL` (the kill switch). Tabs carry a random tab ID and
+R2-R4 and field data phase 1. **Not active on the public site as of 2026-12-24.** A build that sets
+`DATASET_RELAY_URL` (the kill switch) collects anonymous data from real players, **on by default, with
+one switch per stream** (`errors`, `watchdog`, `replays`, `result`). Any other build contains none of it. Tabs carry a random tab ID and
 nothing else identifying. What the player is told, and the privacy terms, are in
 [`PRIVACY.md`](PRIVACY.md#anonymous-gameplay-data). The page's wording (`web/dataset.js`) and
 PRIVACY.md use the same four stream labels (`web-runtime/dataset-page-test.mjs` greps both).

@@ -224,6 +224,17 @@ rm -rf build/wasm-engine-release
 
 ## Quick start
 
+Get the code first. The two repositories must sit next to each other:
+
+```bash
+mkdir generals && cd generals
+git clone --recurse-submodules https://github.com/fadi-labib/generals-dx8wasm.git
+git clone https://github.com/fadi-labib/dx8wasm.git
+cd generals-dx8wasm
+```
+
+Then install the pinned Emscripten ([above](#installing-emscripten-on-a-fresh-machine)) and build:
+
 ```bash
 # 1. build the engine (Release — see Build variants for why this matters)
 BUILD_TYPE=Release scripts/build-engine.sh z_generals
@@ -533,7 +544,7 @@ Headless harnesses live in this repo under [`web-runtime/`](web-runtime/README.m
 | `player-name-default-test.mjs` | a saved `emscripten` lobby name is replaced by the default and written back |
 | `about-panel-test.mjs` | the page's About panel, GPL source links, EA lines, build stamp and tab title (pure node) |
 | `mp-mesh-n.mjs` | N-player mesh, broadcast, peer-to-peer routing, drop and rejoin |
-| `mp-2p.mjs` | A 2-player match through the real lobby |
+| `mp-lobby-n.mjs` | 2 to 4 players through the real lobby into a live match (one machine) |
 | `byo-mount-test.mjs` | A stored install mounts from browser storage into the engine |
 | `touch-test.mjs` | Touch gestures produce the right mouse/wheel/key events |
 | `glloss-test.mjs` | WebGL context loss is detected and surfaced, not silently black |
@@ -632,8 +643,9 @@ is preserved in `bringup/` (`node scripts/serve.mjs`).
 - **EA has not endorsed and does not support this product.** Not affiliated with or endorsed by
   Electronic Arts. "Command & Conquer", "Generals" and
   "Zero Hour" are trademarks of Electronic Arts Inc. This is an independent, unofficial project.
-- **No game assets are distributed.** The site and this repo contain no `.big` archives, movies,
-  or other EA content. You bring your own copy; the import wizard copies it into your own browser's
+- **No game data is distributed.** The site and this repo contain no `.big` archives, movies or
+  extracted game files. The preview image is a screenshot of the running game; the artwork in it
+  belongs to Electronic Arts. You bring your own copy; the import wizard copies it into your own browser's
   storage and nothing is uploaded.
 - **The engine code derives from EA's GPL-3.0 source release** (2025), through
   [fbraz3/GeneralsX](https://github.com/fbraz3/GeneralsX) and

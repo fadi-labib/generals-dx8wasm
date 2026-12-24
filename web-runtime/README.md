@@ -36,7 +36,7 @@ cd web-runtime && npm install
 | `glloss-test.mjs` | WebGL context loss is detected and surfaced, not silently rendered black |
 | `video-test.mjs` | Bink/FFmpeg cinematics (EA logo, sizzle reel) decode and render before the shell menu |
 | `mp-test.mjs` | the ported MP transport end-to-end, no engine: WebRTC peer-up + gxNet datagram round trip |
-| `mp-2p.mjs` | a real 2-player LAN match through the in-game lobby GUI (host + join + PLAY GAME) |
+| `mp-lobby-n.mjs` | a real 2- to 4-player LAN match through the in-game lobby GUI, all instances on one machine |
 | `mp-mesh-n.mjs` | N-player mesh transport: broadcast, joiner↔joiner unicast, drop/rejoin |
 | `mp-bar-e2e-test.mjs` | the real multiplayer bar UI (click/type Host, Join, Copy invite): host code, invite URL, and every join path (link / room+code / key only / wrong code / empty) with the visible status as oracle |
 | `site-smoke-test.mjs` | deploy smoke of the static export (local `dist/` or read-only `SITE_URL=`): redirect keeps query, COI, wasm 200/magic/md5, About stamp + source links, BYO wizard |

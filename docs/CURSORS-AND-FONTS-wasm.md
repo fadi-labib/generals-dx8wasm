@@ -54,8 +54,7 @@ anywhere" pointed at the shared cursor-loading layer, not attack-detection.
    `SDL3Mouse.cpp` had `#ifdef __EMSCRIPTEN__ … surface = NULL` with a "later plan" comment — every
    `loadCursorFromFile` bailed out.
 2. **The cursor art wasn't even present.** The Generals cursors are loose `Data/Cursors/*.ani`
-   files (52 of them). The whole loose `Data/` had been deleted — it was sitting in the user's
-   **Trash** (`~/.local/share/Trash/files/GeneralsX/GeneralsZH/Data/`) — and `pack-assets.sh` never
+   files (52 of them). The whole loose `Data/` folder was missing from the local install, and `pack-assets.sh` never
    bundled `Data/Cursors` into the wasm assets anyway.
 
 So even after fixing the decoder there'd be nothing to decode, and even with the art present the

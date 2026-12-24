@@ -349,7 +349,6 @@ experiment (`web-runtime/input-load-repro.mjs`, 75 runs, see OPEN-ITEMS §0p 202
 - **An exported `GH_TOKEN` overrides `gh`'s stored login**, so pushes to the repos here fail as
   `Permission denied` or — worse, because it reads as a missing repo — `Repository not found`, when
   the token belongs to a different account. Prefix remote operations with `env -u GH_TOKEN`.
-  Everything here is the **`fadi-labib`** account.
 - **Push the submodule before its parent**, or the parent's pointer names a commit nobody can fetch.
   Order: engine → game → SDK. `ci.sh` guards a *dirty* submodule, not a *forgotten push*.
 - **A new pre-engine script must be added in TWO places, or it 404s in one build only** (`GT-03`).

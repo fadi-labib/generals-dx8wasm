@@ -107,7 +107,8 @@ would run after `GeneralsXZH.js`, breaking the `Module.preRun` contract everythi
 | `byo-wizard-steps.js` | The screens (first-run, repair, manage) |
 | `byo-assets.js` | Capability probe, folder scan, ingest, both mount paths, boot routing |
 
-Verification at boot compares **byte sizes only**; nothing in the UI may imply more. On-demand OPFS
+Imports are SHA-256 verified and "Check game data" re-hashes every file. Verification at boot compares
+**byte sizes only**; nothing in the UI may imply more about the boot check. On-demand OPFS
 reads are the **default** (`?opfs=0` opts out). Full record:
 [`docs/RESULTS-2026-08-06-byo-wizard-and-findings.md`](docs/RESULTS-2026-08-06-byo-wizard-and-findings.md).
 

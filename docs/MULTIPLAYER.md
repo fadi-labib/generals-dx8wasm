@@ -56,7 +56,7 @@ the mesh up before opening the in-game LAN screen.
    clicks **PLAY GAME**.
 
 > Give the two players **distinct names** — the engine rejects a duplicate name
-> with "Duplicate name already in game". Both instances default to `emscripten`.
+> with "Duplicate name already in game". Both instances default to `Commander`.
 
 ## Architecture / layers
 
@@ -222,21 +222,20 @@ produced a 0% drop even on the throttled instance — a throttle below the logic
 bites — so the mode carries an instrument-validity gate (throttled must drop ≥25%) that refuses to
 interpret such runs.
 
-⚠️ **Read from source, not measured.** No live match with an asymmetric client has been run to
-confirm this behaves as the code says. That is a good candidate for the next multiplayer session,
-and it needs two real machines — see [MANUAL-TESTS.md](MANUAL-TESTS.md).
+⚠️ This was measured on one machine with a throttled instance. Two real machines of different speed
+have not been tried: see [MANUAL-TESTS.md](MANUAL-TESTS.md).
 
 ## Known limitations / future work
 
-- **Assets are still a server-side bundle**, not the BYO-assets client loader
-  (File System Access API → OPFS) described in
-  [FUTURE-remote-hosting-and-multiplayer.md](FUTURE-remote-hosting-and-multiplayer.md).
-- **ICE defaults to public STUN and a shared public TURN** (`web-mp/signaling.js`). A self-hosted
+- **The default TURN relay does not work.** On 2026-12-24 the shared public Open Relay server refused
+  its public login from two different clients. Players whose networks can connect directly are not
+  affected; players behind strict routers cannot connect. Set `TURN_URLS` to a relay of your own.
+- **ICE defaults to public STUN and that shared public TURN** (`web-mp/signaling.js`). A self-hosted
   coturn is the production hardening step and is now a build option (`TURN_URLS` etc.). Its
   credential is baked into the page JS and so readable by everyone; short-lived credentials from a
   TURN provider's API are the follow-up (not implemented).
-- Only the 2-player LAN path has been match-verified end-to-end; the star relay and
-  VIP/grace logic support N players but N>2 is untested here.
+- Matches of 2 to 4 players are verified on one machine. A match between two home networks is not
+  verified yet.
 
 ## Files
 
