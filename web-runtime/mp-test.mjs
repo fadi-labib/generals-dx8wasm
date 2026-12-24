@@ -11,7 +11,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 // Resolved from this file -- never a hardcoded absolute path.
-// See docs/RESULTS-2026-08-06-hardcoded-paths.md.
+// See docs/archive/RESULTS-2026-08-06-hardcoded-paths.md.
 const WEBMP = join(dirname(fileURLToPath(import.meta.url)), '..', 'web-mp');
 const PAGE = `<!doctype html><meta charset=utf-8><title>mp-test</title>
 <script src="/mp/netbridge.js"></script><script src="/mp/signaling.js"></script><script src="/mp/lobby.js"></script>

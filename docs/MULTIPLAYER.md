@@ -8,7 +8,7 @@ packets. Verified headless via [`../web-runtime/mp-lobby-n.mjs`](../web-runtime/
 3- and 4-player runs). The original 2026-07-20 verification used `mp-2p.mjs`, which was later
 found to be a zero-assertion viewer stuck at the ONLINE/NETWORK submenu (`GT-20`/`GT-21`,
 deleted 2026-08-08) — the historical record is
-[RESULTS-2026-07-20-multiplayer-and-video.md](RESULTS-2026-07-20-multiplayer-and-video.md).
+[RESULTS-2026-07-20-multiplayer-and-video.md](archive/RESULTS-2026-07-20-multiplayer-and-video.md).
 
 ⚠️ **What has and has not been tested.** Tested (headless, one machine): multi-tab and multi-context
 transport, the lobby GUI into live 2 to 4 instance matches, recovery from lossy links, and the trust
@@ -209,7 +209,7 @@ Because the negotiated rate follows the slowest player's *display* frame rate, *
 performance is everyone's problem**. Before the 2026-08-07 buffer fix a client on Chrome's default
 ANGLE/OpenGL backend rendered at **33.8 fps**, which would drag the whole match's simulation toward
 ~34 for every player; after the fix it is **59.3 fps**, putting the negotiation at the 60 clamp
-(`AB-27`, [LESSONS-2026-08-07.md](LESSONS-2026-08-07.md)).
+(`AB-27`, [LESSONS-2026-08-07.md](archive/LESSONS-2026-08-07.md)).
 
 So the ANGLE-backend warning in `web/gl-backend.js` was never only about the person reading it, and
 the buffer fix is a multiplayer fix as much as a rendering one.
@@ -224,6 +224,16 @@ interpret such runs.
 
 ⚠️ This was measured on one machine with a throttled instance. Two real machines of different speed
 have not been tried: see [MANUAL-TESTS.md](MANUAL-TESTS.md).
+
+### Both players must run the same build
+
+Two different builds of the engine can compute different results, and the match then desyncs. The engine's own check
+cannot see this on the web, because its executable checksum holds only the version number there. So the lobby compares
+builds (`gxMpBuildId()` in `web-mp/lobby.js`: the game, engine and dx8wasm commits stamped into the page) before the
+joiner gets an address. If they differ, the joiner is told to reload the page and the host is told why nobody joined.
+This typically happens when a tab stays open across a release. Pages from before this check (v0.3.8 and older) are
+refused too; only the host sees the reason for those. Two dev servers have no stamp and accept each other.
+Test: `web-runtime/mp-version-test.mjs`.
 
 ## Known limitations / future work
 

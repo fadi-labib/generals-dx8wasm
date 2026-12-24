@@ -80,18 +80,18 @@ Neither is caused by the wizard. Both were found while building it.
 ### 2a. A bundle over ~2 GB silently loses half its data ❌
 
 `file_packager` splits a large bundle into `assets.data` + `assets_1.data` (+ `assets_1.js`) and
-warns while doing it. But [`web/game-html.mjs`](../web/game-html.mjs) injects **only
+warns while doing it. But [`web/game-html.mjs`](../../web/game-html.mjs) injects **only
 `assets.js`**. The second chunk is never loaded, so the data it holds is simply absent and the
 engine dies during init.
 
 Measured: a 2031 MB `IN_GAME=1 MOVIES=1` bundle reported `[gx] assets 100%`, logged
 `WW3D::Init() returned: 0`, then produced **zero telemetry spans** at 20 s, 55 s and 120 s. A
 1467 MB single-chunk bundle on the *same engine* reached the shell menu at 60 FPS in 7 s.
-Evidence: [`img/2026-08-06-split-bundle-dead.png`](img/2026-08-06-split-bundle-dead.png).
+Evidence: [`img/2026-08-06-split-bundle-dead.png`](../img/2026-08-06-split-bundle-dead.png).
 
 It has not bitten before because the shipped bundle is 1.27 GiB, under the threshold. It bites the
 moment anyone adds the full movie set, or full art plus speech. Tracked in
-[`OPEN-ITEMS.md`](OPEN-ITEMS.md) §2.
+[`OPEN-ITEMS.md`](../OPEN-ITEMS.md) §2.
 
 ### 2b. Cinematics never reach the player ❌
 
@@ -105,7 +105,7 @@ The intro does not play in a live tab even with the movies correctly packed. Rea
 **The cause was not investigated.** Two candidates, neither ruled out: an INI `PlayIntro` flag
 clearing `m_playIntro` before `GameClient.cpp:531` tests it, or `playLogoMovie` failing to open the
 file and returning immediately. `GameClient.cpp` has no Emscripten guard, so the code path is
-compiled in. See [`VIDEO.md`](VIDEO.md).
+compiled in. See [`VIDEO.md`](../VIDEO.md).
 
 **Consequence for this feature:** the cinematics group and the "Everything" preset were cut before
 they were built. The design made this a gate rather than a caveat — the point of showing a size
@@ -359,7 +359,7 @@ cd dist && python3 -m http.server 8200
 ```
 
 Clear site data first (DevTools → Application → Storage → Clear site data) or you will skip the
-first run. Then walk **T7** in [`MANUAL-TESTS.md`](MANUAL-TESTS.md) — the only test that can say
+first run. Then walk **T7** in [`MANUAL-TESTS.md`](../MANUAL-TESTS.md) — the only test that can say
 whether a stranger would trust this screen with their game folder.
 
 To exercise repair: delete one `.big` from OPFS (Application → Storage → File System) and reload.

@@ -90,6 +90,9 @@ removed, 3 of section 6's checks fail (the joiner takes the rival; a wrong code 
   host's code with "NOT verified: check this code with the host".
 - **Joins are re-announced** every 3 s for up to a minute, because a single join published before the
   host is listening is otherwise lost; the host ignores repeats.
+- **The build id in a join is unverified.** The host uses it only to refuse that one attempt and remembers nothing; the
+  joiner believes only the id the host sends over its verified channel. A modified page can lie about its build, which
+  gains it nothing but a desync.
 - **Signaling is still unauthenticated**, so a key holder can disrupt (not hijack) a handshake by
   injecting messages for a peer id it has seen: the connection fails rather than reaching the wrong
   party. That is a denial of service inside a private room, the same as simply leaving the match.

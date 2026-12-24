@@ -55,4 +55,10 @@ assert.ok(html.indexOf('<script src="problem-report.js">') > 0 && html.indexOf('
   'problem-report.js loads before the page\'s other scripts');
 assert.match(html, /window\.__gxBuild=\{"game":"abc1234","engine":"def5678","sdk":"0123abc","date":"2026-09-03"\};/, 'build stamp for the report');
 assert.match(dev, /window\.__gxBuild=null;/, 'no stamp on the dev server: null, not undefined');
+// Saves download / restore (web/save-backup.js; behaviour in save-backup-test.mjs), in every build.
+for (const [h, n] of [[html, 'bundled'], [dev, 'dev'], [byo, 'BYO']]) {
+  assert.match(h, /id=gxbackupsave\b/, n + ': Download my saves');
+  assert.match(h, /id=gxbackuprestore\b/, n + ': Restore a backup');
+  assert.match(h, /<script src="save-backup\.js">/, n + ': its script is loaded');
+}
 console.log('ok — about panel + title + build stamp + BYO Manage entry + Report a problem');

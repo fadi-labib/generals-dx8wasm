@@ -14,7 +14,7 @@ local heavy run is the evidence. From 2026-12-12 the fast path runs on GitHub ag
 - **Touch** (#5): one engine press per tap; the touch gate maps its taps through the canvas box.
 - **Multiplayer trust** (#6): a peer's identity is its WebRTC certificate fingerprint. Frames are
   bound to their channel, slots can only be reclaimed by the certificate that held them, and the
-  invite link pins the host. Details: [`SECURITY-MP.md`](SECURITY-MP.md).
+  invite link pins the host. Details: [`SECURITY-MP.md`](../SECURITY-MP.md).
 - **BYO** (#7): "Manage game data" in the About panel.
 - **Harness** (#8): resize gates sample the game, not the GPU-backend banner.
 - **§HEAP** (#9, engine #2): the `-stress` heap corruption was a null write into the recoil list
@@ -25,7 +25,7 @@ local heavy run is the evidence. From 2026-12-12 the fast path runs on GitHub ag
 ## 2. Upstream merge (2026-11-16)
 
 - **Engine #3 / game #10:** 711 upstream GeneralsX commits merged into `wasm-build`. The port-side
-  fixes this needed are listed in [`OPEN-ITEMS.md`](OPEN-ITEMS.md) §UP.
+  fixes this needed are listed in [`OPEN-ITEMS.md`](../OPEN-ITEMS.md) §UP.
 - **#11:** the M2 interop proof runs against the engine's own DXVK header, checks the pixel-shader
   slots, and is gated in CI.
 
@@ -42,8 +42,8 @@ local heavy run is the evidence. From 2026-12-12 the fast path runs on GitHub ag
   flipped libc++'s `__cxx_contention_t` to 32-bit. The define is now private to GameSpy. The
   `__libcpp_atomic_wait` stub is gone and the link is clean.
 - **Firefox.** It boots and runs a skirmish at full speed. Gated by `firefox-smoke-test.mjs`.
-- **Host code, names, one-box join.** Covered in [`MULTIPLAYER.md`](MULTIPLAYER.md) and
-  [`SECURITY-MP.md`](SECURITY-MP.md). A security review led to three changes: a link and a code
+- **Host code, names, one-box join.** Covered in [`MULTIPLAYER.md`](../MULTIPLAYER.md) and
+  [`SECURITY-MP.md`](../SECURITY-MP.md). A security review led to three changes: a link and a code
   that disagree refuse the join, a typed code outranks an earlier pin, and the "verified by" label
   comes from the certificate that actually opened.
 - **Scripts.** `build.sh` and `pack-assets.sh` exited 1 silently whenever `emcc` was not already

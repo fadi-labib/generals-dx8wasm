@@ -31,7 +31,7 @@ import { chromium } from 'playwright';
 import { fileURLToPath } from 'node:url';
 
 // Repo root, resolved from this file -- never a hardcoded absolute path.
-// See docs/RESULTS-2026-08-06-hardcoded-paths.md.
+// See docs/archive/RESULTS-2026-08-06-hardcoded-paths.md.
 // Resolved via URL rather than path.join like its sibling harnesses, because `join` is already
 // taken in this file: line ~103 binds it to the JOINING PEER. Importing node:path's join here
 // is a redeclaration SyntaxError, not a shadow -- both are top-level consts.

@@ -2,7 +2,7 @@
 
 Execution record for the close-the-backlog plan.
 Tiers A and B are complete. Tier C is blocked on missing source data; Tier D was not started.
-Remaining work lives in [`OPEN-ITEMS.md`](OPEN-ITEMS.md) — this file is the narrative, not the
+Remaining work lives in [`OPEN-ITEMS.md`](../OPEN-ITEMS.md) — this file is the narrative, not the
 backlog.
 
 ## What shipped

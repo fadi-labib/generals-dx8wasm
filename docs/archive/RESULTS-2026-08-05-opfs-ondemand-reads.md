@@ -5,7 +5,7 @@ an earlier plan,
 against the design in
 an earlier design spec.
 All six tasks done, both repos' CI green. Remaining work stays in
-[`OPEN-ITEMS.md`](OPEN-ITEMS.md) — this file is the narrative.
+[`OPEN-ITEMS.md`](../OPEN-ITEMS.md) — this file is the narrative.
 
 **What it is:** with `?opfs=1`, the bring-your-own-assets path stops copying the player's `.big`
 archives into MEMFS. An I/O worker holds the OPFS sync access handles; the engine thread blocks on a
@@ -166,4 +166,4 @@ And two harness traps, both of which produce a *passing* run that proves nothing
 - **No read cache.** 1385 MB/s measured; a cache would re-add the memory this removes. Add one only
   if a measurement demands it.
 - **Not on by default**, and **never tried on a phone or on iOS Safari** — the Pss figure above is
-  desktop Chrome. That is [`MANUAL-TESTS.md`](MANUAL-TESTS.md)'s territory.
+  desktop Chrome. That is [`MANUAL-TESTS.md`](../MANUAL-TESTS.md)'s territory.

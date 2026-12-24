@@ -99,7 +99,7 @@ const server = createServer((q, s) => {
       createReadStream(file).pipe(s); return;
     }
   }
-  if (p === '/user-data.js' || p === '/touch-controls.js' || p === '/telemetry.js' ||
+  if (p === '/user-data.js' || p === '/save-backup.js' || p === '/touch-controls.js' || p === '/telemetry.js' ||
       p === '/gl-backend.js' || p === '/game-keys.js' || p === '/problem-report.js' ||
       p === '/opfs-io-worker.js' || p === '/byo-assets.js' || p === '/byo-groups.js' ||
       p === '/byo-manifest.js' || p === '/byo-handle.js' || p === '/byo-wizard.js' ||

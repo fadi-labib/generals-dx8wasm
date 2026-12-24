@@ -7,12 +7,12 @@ to open.
 
 | You want | Open |
 |---|---|
-| How it works, the wire contract, the nine tools, testing, security | [`LLM-GENERAL.md`](LLM-GENERAL.md) |
-| To play a match with a model, step by step | [`PLAY-WITH-AN-LLM.md`](PLAY-WITH-AN-LLM.md) |
+| How it works, the wire contract, the nine tools, testing, security | [`LLM-GENERAL.md`](../LLM-GENERAL.md) |
+| To play a match with a model, step by step | [`PLAY-WITH-AN-LLM.md`](../PLAY-WITH-AN-LLM.md) |
 | The three review passes of the v1 merge | [`REVIEW-2026-09-24-llm-general.md`](REVIEW-2026-09-24-llm-general.md) |
-| What is still open | [`OPEN-ITEMS.md` §LG](OPEN-ITEMS.md) |
+| What is still open | [`OPEN-ITEMS.md` §LG](../OPEN-ITEMS.md) |
 | What it taught, what the record supports, housekeeping found | [`LESSONS-2026-09-29.md`](LESSONS-2026-09-29.md) |
-| The MCP server's own README (for the model) | [`../tools/mcp-general/AGENT.md`](../tools/mcp-general/AGENT.md) |
+| The MCP server's own README (for the model) | [`../tools/mcp-general/AGENT.md`](../../tools/mcp-general/AGENT.md) |
 
 ## 1. What it is
 
@@ -21,7 +21,7 @@ reads a fog-limited snapshot of the match and turns the knobs of the engine's ow
 (`AISkirmishPlayer`): the build list, team priorities, attack and scout orders, and (from v2)
 direct "build this now" / "train this now" orders. The AI does the pathing, targeting and micro.
 Everything is opt-in behind the `-control` / `-bridge` engine flags; a normal game executes only
-flag tests ([`LLM-GENERAL.md` §9](LLM-GENERAL.md)).
+flag tests ([`LLM-GENERAL.md` §9](../LLM-GENERAL.md)).
 
 ```
 model ─MCP/stdio─▶ mcp-server.mjs ─WS /control─▶ browser tab (control.js) ─▶ ControlBridge (engine)
@@ -167,9 +167,9 @@ engine's shared branch.
 ## 10. Still open
 
 - **A human-watched match.** Nobody has watched a model play a whole match and compared
-  `under_attack`, `threats_near_me` and `build_plan` with the screen. Steps: [`PLAY-WITH-AN-LLM.md` §10](PLAY-WITH-AN-LLM.md).
+  `under_attack`, `threats_near_me` and `build_plan` with the screen. Steps: [`PLAY-WITH-AN-LLM.md` §10](../PLAY-WITH-AN-LLM.md).
 - **Run 1's mid-match silence.** Cause unknown; the win path is ruled out; heap pressure is the
-  suspect. [`OPEN-ITEMS.md` §LG](OPEN-ITEMS.md).
+  suspect. [`OPEN-ITEMS.md` §LG](../OPEN-ITEMS.md).
 - **Model oddities**: the 24 artillery cannons, `attack` recall semantics, and the other items in §LG.
 - **From the v1 review, still open:** one tab owns the channel, no reconnect after an MCP restart,
   no auth on `/control`, the per-match trace span never ends, `-bridge` designates China for the whole
@@ -179,7 +179,7 @@ engine's shared branch.
 ## 11. Working rules that held up
 
 - Wire and E2E tests run in the foreground with a timeout, one at a time, never with `-stress`
-  (which aborts with heap corruption around logic frame 315 on `main` too, [§HEAP](OPEN-ITEMS.md)).
+  (which aborts with heap corruption around logic frame 315 on `main` too, [§HEAP](../OPEN-ITEMS.md)).
 - Never `git stash` in this repo. Always fetch and rebase the repo and the engine submodule before a change.
 - One-line const getters in the shared engine headers are acceptable for bridge reads
   (`Player::getAIPlayer()` is one).

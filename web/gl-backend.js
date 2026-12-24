@@ -12,7 +12,7 @@
 //
 // 2.3x, from a browser flag. An RTX 4080 lost to an integrated AMD part until it was set, because
 // the GPU was never the bottleneck -- the driver's CPU-side work was, and the card sat at idle
-// clocks waiting for commands. Full write-up: docs/RESULTS-2026-08-06-angle-backend.md.
+// clocks waiting for commands. Full write-up: docs/archive/RESULTS-2026-08-06-angle-backend.md.
 //
 // A page cannot choose its own backend; that is a browser-level decision. But it CAN see which one
 // it got, and no player will ever discover this on their own -- `chrome://gpu` says "Hardware
@@ -96,7 +96,7 @@
       // false when the cause was fixed. The backend-sensitive cost WAS GLBuffer::Unlock respecifying
       // whole buffers; with Unlock honouring the locked range, frame.client measures 5.43 ms on
       // OpenGL against 5.74 ms on Vulkan -- a 1.06x gap, on the same NVIDIA GPU and scene
-      // (docs/RESULTS-2026-08-07-buffer-upload-ranges.md).
+      // (docs/archive/RESULTS-2026-08-07-buffer-upload-ranges.md).
       //
       // A measured constant baked into UI is a claim with no owner: it cannot notice that its own
       // premise was removed. So the copy now says only what stays true -- which backend is in use,

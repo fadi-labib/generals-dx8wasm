@@ -4,7 +4,7 @@
 // backing alone, fullscreen is CSS scaling") is the behaviour the user rejected on 2026-08-28:
 // "resizing the chrome window doesn't adjust the resolution".
 //
-// What broke before this gate existed (docs/RESULTS-2026-08-28-fullscreen-native-resolution-findings.md):
+// What broke before this gate existed (docs/archive/RESULTS-2026-08-28-fullscreen-native-resolution-findings.md):
 // the bridge reused the Options menu's resolution sequence -- setDisplayMode followed by
 // TheShell->recreateWindowLayouts() -- which is only valid at the top-level main menu. Fired
 // mid-match it destroys and re-pushes every (hidden) shell screen, re-running MainMenuInit ->

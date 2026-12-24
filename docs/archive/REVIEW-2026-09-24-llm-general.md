@@ -4,8 +4,8 @@
 Three review passes over the `llm-general-mcp` branch — two before its merge into `main`
 (`0c2c481`), one after — plus a line-by-line audit of every shared file it touches. This is the
 feedback, what was done about it, and what a reader should take from it. The feature itself is
-documented in [`LLM-GENERAL.md`](LLM-GENERAL.md); the open items live in
-[`OPEN-ITEMS.md` §LG](OPEN-ITEMS.md).
+documented in [`LLM-GENERAL.md`](../LLM-GENERAL.md); the open items live in
+[`OPEN-ITEMS.md` §LG](../OPEN-ITEMS.md).
 
 ## Verdict
 
@@ -33,7 +33,7 @@ door.
 | **total** | | **28** | **23** | **5 + 1** |
 
 Plus one discovery outside the feature: a `-stress` skirmish aborts with heap corruption at logic
-frame ~315 **on `main` too** — recorded as [§HEAP](OPEN-ITEMS.md), not caused here.
+frame ~315 **on `main` too** — recorded as [§HEAP](../OPEN-ITEMS.md), not caused here.
 
 ## What was wrong, grouped
 
@@ -94,7 +94,7 @@ the tests' `-control`; the `logTags` option could have changed the static export
 defaults produce byte-identical output, verified); an unparseable oversized request got `id:null`.
 All fixed.
 
-### Left open, on purpose ([§LG](OPEN-ITEMS.md))
+### Left open, on purpose ([§LG](../OPEN-ITEMS.md))
 
 Single-tab channel ownership; no reconnect after an MCP-server restart; no Origin/token check on
 `/control` (a local-development posture, same as the MP relay); the `match` telemetry root span is
@@ -109,7 +109,7 @@ original commit, now documented as a choice).
   the fog gate is the UI's own. But the flag that turns it all on was never tested from the
   outside, the unit table was verified against one faction's INI and used against another, and
   the `-file` bootstrap was changed for everyone to serve one test.
-- **Tests that pass without touching the thing they name** ([`HARNESS-TRAPS.md`](HARNESS-TRAPS.md)
+- **Tests that pass without touching the thing they name** ([`HARNESS-TRAPS.md`](../HARNESS-TRAPS.md)
   again): `set-team-priorities.wire` proved substring matching, not the schema; the E2E counted
   "some write accepted"; `observe.headless` had been unable to pass since a mid-branch commit
   removed the line it waits for. Two of the three are fixed; the dead one is deleted.
@@ -122,7 +122,7 @@ original commit, now documented as a choice).
 
 - `scripts/ci.sh` ALL GREEN on the final tree.
 - 10 unit suites, 7 wire tests, the scripted E2E under `-control` and under `-bridge`, all
-  against the real GPU headless game — see [`LLM-GENERAL.md` §10](LLM-GENERAL.md).
+  against the real GPU headless game — see [`LLM-GENERAL.md` §10](../LLM-GENERAL.md).
 - A plain `node scripts/serve-game.mjs`: `/control` closed in 5 ms, `/mqtt` upgraded, page without
   `control.js`; a 90 s headless boot with no flags: zero `[BRIDGE]` lines, no errors.
 - The default `gameHtml()` output compared byte-for-byte before and after.

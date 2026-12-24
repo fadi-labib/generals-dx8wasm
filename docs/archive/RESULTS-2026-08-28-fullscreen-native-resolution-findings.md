@@ -1,6 +1,6 @@
 # Results — 2026-08-28: Fullscreen native-resolution lock — three fixes in, still broken
 
-> **Outcome, later the same day: FIXED — see the section at the end and [`OPEN-ITEMS.md`](OPEN-ITEMS.md) §0k.**
+> **Outcome, later the same day: FIXED — see the section at the end and [`OPEN-ITEMS.md`](../OPEN-ITEMS.md) §0k.**
 > The history below is kept as written at the pause.
 
 **Status: PAUSED, deliberately.** Three fix attempts in a row each surfaced a new problem in a
@@ -195,7 +195,7 @@ pass:
 ## Outcome — later on 2026-08-28: root-caused and fixed
 
 The fresh session opened with the architectural question above and answered it with evidence rather
-than a fourth guess. Summary; the authoritative write-up is [`OPEN-ITEMS.md`](OPEN-ITEMS.md) §0k.
+than a fourth guess. Summary; the authoritative write-up is [`OPEN-ITEMS.md`](../OPEN-ITEMS.md) §0k.
 
 **Symptom #2 resolved by asking.** "The window doesn't resize when changing the screen" meant:
 resizing the Chrome window does not change the render resolution. That was pass 1's *deliberate*

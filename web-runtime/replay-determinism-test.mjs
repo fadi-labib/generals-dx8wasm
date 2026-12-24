@@ -84,7 +84,7 @@ import { createHash } from 'node:crypto';
 import { withSession } from '../scripts/cdp-session.mjs';
 
 // Repo root, resolved from this file -- never a hardcoded absolute path.
-// See docs/RESULTS-2026-08-06-hardcoded-paths.md.
+// See docs/archive/RESULTS-2026-08-06-hardcoded-paths.md.
 const ENG = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 // The telemetry reducer lives in the SIBLING dx8wasm checkout -- deliberately not vendored: it

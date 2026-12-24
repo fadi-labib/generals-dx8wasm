@@ -27,7 +27,7 @@ built, not as observed end to end.
 and render in the browser (full colour, multi-scene, letterboxed) before the shell
 menu. Verified headless via
 [`../web-runtime/video-test.mjs`](../web-runtime/video-test.mjs) — see
-[RESULTS-2026-07-20-multiplayer-and-video.md](RESULTS-2026-07-20-multiplayer-and-video.md).
+[RESULTS-2026-07-20-multiplayer-and-video.md](archive/RESULTS-2026-07-20-multiplayer-and-video.md).
 
 ## The key finding
 
@@ -89,7 +89,7 @@ The whole `Data/English/Movies` set is ~282 MB; `Data/Movies` is ~456 KB.
 The `.bik` files are loose files, and loose-file chunked reads on wasm MEMFS *can*
 hang — but **only during early engine init, before the main thread starts pumping the
 MEMFS proxy queue** (that is the `.scb` exe-CRC hang; see
-[RESULTS-2026-07-20-multiplayer-and-video.md](RESULTS-2026-07-20-multiplayer-and-video.md)
+[RESULTS-2026-07-20-multiplayer-and-video.md](archive/RESULTS-2026-07-20-multiplayer-and-video.md)
 and the CRC skip in `GlobalData.cpp`). The intro movies play from `GameClient::update`
 inside the **live, pumped main loop**, so `FFmpegFile`'s streaming `File::read`
 callbacks work fine. This was confirmed empirically: screenshots stayed responsive the

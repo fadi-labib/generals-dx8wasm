@@ -13,7 +13,7 @@ what it was before this feature existed. [§9](#9-what-it-costs-a-normal-game) l
 a normal game executes because of this feature; all of them are flag tests.
 
 The story of how it got here (timeline, v1, the first live match, v2, the headless matches, the
-merge) is [`LLM-GENERAL-JOURNEY.md`](LLM-GENERAL-JOURNEY.md).
+merge) is [`LLM-GENERAL-JOURNEY.md`](archive/LLM-GENERAL-JOURNEY.md).
 
 This document is the durable reference: how it works, how to run it, the wire contract, how to
 test it, what is known to be missing. The implementation log is

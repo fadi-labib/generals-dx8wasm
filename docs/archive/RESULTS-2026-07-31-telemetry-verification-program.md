@@ -161,7 +161,7 @@ engine init, before the main loop services that queue, a chunked read loop hangs
 indefinitely and a whole-file `fread` instead trips a wasm futex assertion
 (`expected_null & NOTIFY_BIT` → `RuntimeError: unreachable`). The identical read later in
 the frame works — proven by a Bink/movie read succeeding mid-game on the same FS path.
-*Pointer:* `docs/RESULTS-2026-07-20-multiplayer-and-video.md` §3. See **OQ-03**.
+*Pointer:* `docs/archive/RESULTS-2026-07-20-multiplayer-and-video.md` §3. See **OQ-03**.
 
 **EW-06. A growable wasm heap is categorically unavailable with pthreads + WebGL2 — this
 is not a tuning knob.**
@@ -311,7 +311,7 @@ exact match in `DX8Wrapper::Find_Color_Mode`, which fell back to a 16-bit backbu
 beams — drew fully opaque as black squares and cones. **Invisible on SwiftShader-headless**
 and caught only on a real GPU. Fix: enumerate the actual requested canvas/internal
 resolution (queried from JS) plus the legacy fallback size, all as 32-bit X8R8G8B8.
-*Evidence:* [sdk] `aa3198e`; `docs/RESULTS-2026-07-21-rendering-fixes.md` §1.
+*Evidence:* [sdk] `aa3198e`; `docs/archive/RESULTS-2026-07-21-rendering-fixes.md` §1.
 
 **DG-04. A surface-copy routine that hardcodes bytes-per-pixel corrupts every format it
 was not tested against, and the corruption surfaces as a different subsystem's bug.**
@@ -506,7 +506,7 @@ browser build with no live peer and no replay playback consuming it. Widening th
 `(m_frame % (TheGameInfo->getCRCInterval() * 6)) == 0` under `__EMSCRIPTEN__`. **The
 consequence to carry:** a 4066-frame replay playback now yields roughly **6** CRC
 comparisons, not 40 — anything asserting "≥ N intervals were compared" must do that
-arithmetic against 600, not 100. *Pointer:* `docs/SLOWDOWN-investigation.md`. See **OQ-06**.
+arithmetic against 600, not 100. *Pointer:* `docs/archive/SLOWDOWN-investigation.md`. See **OQ-06**.
 
 **EI-08. A software GL rasterizer makes total frame time render-bound and flat, which
 masks CPU-side logic regressions that only appear on a real GPU.**
@@ -514,7 +514,7 @@ A ~500-unit skirmish measured a flat ~38 ms/frame headless regardless of unit co
 game-logic time timed *in isolation* rose from ~2 ms to ~4.6–6 ms as units grew
 (~11 µs/unit/frame, roughly linear). On a real GPU (2–3 ms render) that growth dominates.
 A CI rig with a software GL fallback must instrument subsystems separately; total frame
-time will not show this class. *Pointer:* `docs/SLOWDOWN-investigation.md`.
+time will not show this class. *Pointer:* `docs/archive/SLOWDOWN-investigation.md`.
 
 **EI-09. A repro that looks like a hotspot can be an artifact of the harness's own
 stimulus — validate the repro's construction before trusting a profile derived from it.**
@@ -913,7 +913,7 @@ FFmpeg was already built with Bink audio/video decoders enabled, the video playe
 already the wired path, and intro/sizzle playback was on by default — the sole missing piece
 was that the asset-packer script never bundled the referenced `.bik` files, so the engine
 silently had nothing to play. *Pointer:* `docs/VIDEO.md`,
-`docs/RESULTS-2026-07-20-multiplayer-and-video.md` §2.
+`docs/archive/RESULTS-2026-07-20-multiplayer-and-video.md` §2.
 
 **AP-06. MiniAudio's Emscripten WebAudio backend produces no sound at all without
 `ASYNCIFY` or `AUDIO_WORKLET` — the AudioContext initialises fine and nothing errors.**
@@ -1117,7 +1117,7 @@ is left open rather than guessed at — not asserted to be hostile, not written 
 > not persisted in the transcript JSONL, which is why searching for it afterwards found nothing.
 > Nothing hostile, no injection. **TP-18 stands as written**: the agent could not tell harness text
 > from injected text, and refusing plus reporting was the correct response either way. Full evidence
-> and the residual uncertainty are in [`OPEN-ITEMS.md`](OPEN-ITEMS.md) §6.
+> and the residual uncertainty are in [`OPEN-ITEMS.md`](../OPEN-ITEMS.md) §6.
 
 ---
 
