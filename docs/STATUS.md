@@ -1,6 +1,13 @@
 # Status
 
-Status as of v0.3.8 (2026-12-22). Newest sections come first; older ones keep their original wording and dates.
+Status as of v0.4.0 (2026-12-25). Newest sections come first; older ones keep their original wording and dates.
+
+## v0.4.0 (2026-12-25)
+
+- **Save backup:** the (i) panel downloads saves, replays and settings as one zip, and restores them.
+- **Multiplayer version check:** a join between two different builds is refused, and the player is told to reload.
+- **The post-processing checkbox is hidden**, because it does nothing on WebGL2 (#35).
+- **Still not verified:** Windows, macOS, Edge, and a match between two home networks.
 
 ## Since v0.3.0: releases v0.3.1 to v0.3.8
 
