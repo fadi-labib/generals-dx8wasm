@@ -71,7 +71,7 @@ export async function withSession(url, fn, { gpu, windowSize = [1280, 800] } = {
   const extraFlags = (process.env.GX_CHROME_FLAGS || '').split(/\s+/).filter(Boolean);
 
   const chrome = spawn('google-chrome', [
-    '--headless=new', '--mute-audio', '--no-sandbox', '--disable-dev-shm-usage',
+    '--headless=new', '--mute-audio', '--disable-component-update', '--no-sandbox', '--disable-dev-shm-usage',
     ...gpuFlags,
     '--autoplay-policy=no-user-gesture-required',
     `--window-size=${windowSize[0]},${windowSize[1]}`, `--remote-debugging-port=${port}`,
@@ -132,8 +132,9 @@ export async function withSession(url, fn, { gpu, windowSize = [1280, 800] } = {
   } finally {
     try { ws?.close(); } catch {}
     try { chrome.kill('SIGKILL'); } catch {}
-    try { rmSync(prof, { recursive: true, force: true }); } catch {}
-    // Give Chrome's process tree a moment to actually exit before the caller proceeds.
+    // Give Chrome's process tree a moment to actually exit before the caller proceeds. Its children
+    // still write to the profile until then, so deleting it earlier leaves up to 150 MB in /tmp.
     await sleep(500);
+    try { rmSync(prof, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch {}
   }
 }
