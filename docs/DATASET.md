@@ -173,6 +173,22 @@ CAPGPU=1 A=maverick B=hard PAIRS=20 JOBS=3 node web-runtime/dataset/tournament.m
 It prints the wins and a 95% range for A's share of the decided matches. If that range includes 50%, the
 tournament has not shown a difference. Re-running with the same `OUT` resumes; another build or setup is refused.
 
+### Result: Maverick vs Hard (2026-12-26)
+
+40 matches (20 side-swapped pairs, seed 2026, 60 game minutes at most): **Hard won 26, Maverick won 9, 5 had no
+winner.** That is 26% of the decided matches for Maverick (95% range 14% to 42%). Hard won both sides of 6 pairs,
+Maverick of none. Medians per match:
+
+| | Maverick | Hard |
+|---|---|---|
+| Money earned | 99,974 | 92,544 |
+| Units built | 211 | 207 |
+| Units killed | 177 | 202 |
+| Enemy buildings destroyed | 5 | 18 |
+
+So its economy is not the weak point; it destroys far fewer buildings. Why has not been investigated. Its log also has
+more "Dozer unable to build" messages than Hard's, which may be a cause or just a result of losing.
+
 ## Tuning the AI
 
 `tune-ai.mjs` searches ten pacing values of `AIData.ini` (`SPACE` in the file). Random candidates play the stock AI
