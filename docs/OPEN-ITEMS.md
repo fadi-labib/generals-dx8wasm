@@ -1395,12 +1395,13 @@ removed) under the limit. **Still open, parked:** actually loading a multi-chunk
 `assets_N.js`; only chunk 0 can use the one-copy prefetch). Not worth building while ~2 GB in RAM is
 itself the mobile blocker in §1c and `?opfs=1` is the better route for big sets.
 
-### Cinematics do not reach the player ❌ **found 2026-08-06**
-The intro never plays in a live tab even with the movies correctly packed — see
-[`VIDEO.md`](VIDEO.md) for the measurement and the two unexamined candidate causes. The decode
-path passes its headless test, so this is a "works in isolation, absent in the product" gap rather
-than a broken decoder. Consequence for distribution: the BYO onboarding wizard does **not** offer
-cinematics (decision D6 of the earlier design spec).
+### Cinematics: they play, but the import does not offer them ⚠️ (found 2026-08-06, cause found 2026-12-26)
+The web boot switches the intro off deliberately, because no movie files are imported. With the files
+present and the skip lifted, the logo and the sizzle reel play and ESC skips them ([`VIDEO.md`](VIDEO.md)).
+Engine change: branch `feat/intro-movies`. Open: the import option below. Two things to solve there:
+- **Memory.** Loose files are copied into the in-RAM filesystem at boot (`mountToFS`), so the full set would
+  cost ~282 MB of RAM. Only top-level archives go through the on-demand OPFS reader today.
+- **Campaign and Challenge movies** use the same player but have not been watched.
 
 #### Turning the movies back on once it plays — the exact recipe (written 2026-08-07)
 
@@ -1834,6 +1835,10 @@ import actually needs. Two touchpoints: the probe (`byo-assets.js:311`) and the 
 ---
 
 ## 5. Known-rough — works, but not polished
+
+- **Stalls when a building type first appears** ⚠️ (found 2026-12-26). Fix exists as `-preloadsides`, off by default: decide
+  whether the web page turns it on (longer loading, about 42 MB more heap). Maverick's supply search also stalls about
+  every 15 s; not fixed. Numbers: [`DATASET.md`](DATASET.md), "Stalls".
 
 - **Late-game slowdown** — per-frame logic scales with unit count (~2 ms → ~6 ms in the `-stress`
   repro; `generals-hud-missing` memory has the profile). Playable, dips in big battles. Real on GPU,

@@ -161,6 +161,8 @@ async function main() {
   const sidePath = repPath.replace(/\.rep$/i, '.json');
   if (existsSync(sidePath)) {
     const side = JSON.parse(readFileSync(sidePath, 'utf8'));
+    // -aitune applies only while a match is being recorded, so playback would run other AI rates.
+    if ((side.slots || []).some((x) => x.ai_tune)) { console.error(`${NAME}: FAIL: this match used AI overrides (-aitune); it cannot be played back`); process.exit(1); }
     const why = buildMismatch(side.build);
     if (why && !process.env.FORCE) {
       console.error(`${NAME}: ${basename(repPath)}: ${why}. A replay only plays back on a build with the same ` +

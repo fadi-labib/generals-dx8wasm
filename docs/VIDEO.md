@@ -1,27 +1,14 @@
 # Video / Bink cinematics on wasm
 
-> **2026-08-06 — the intro does NOT play in a live tab.** Measured, not assumed: a Release engine
-> served a bundle containing `EA_LOGO.BIK` and `sizzle_review.bik` preloaded at the paths the
-> engine reads (`/Data/English/Movies/…`, confirmed in `assets.js`), with an empty
-> `Module.arguments` so nothing suppressed the intro. Real-GPU captures at 7 s, 9 s, 11 s, 12 s,
-> 16 s, 20 s and 30 s **all show the shell menu** — at 7 s with only 68 telemetry spans, so the
-> menu is up essentially at boot and there is no window in which a movie played.
-> *(Screenshot removed: the shell menu over the shell-map background at 59 FPS, with no movie on screen.)*
+> **2026-12-26: the movies play. They are switched off, not broken.** The web boot clears `PlayIntro` and
+> `PlaySizzle` on purpose (`GameEngine.cpp`, the `__EMSCRIPTEN__` block before the `-file` handling),
+> because the import copies no movie files. That is why the 2026-08-06 captures below showed only the menu
+> even with the files packed. With the skip lifted and the retail files in `/Data/English/Movies`, headless
+> Chrome on a real GPU showed the EA logo, then the sizzle reel; ESC skipped each, and the main menu
+> followed. Checked by screenshot. **Not checked:** movie sound, campaign and Challenge movies, memory use.
 >
-> **The cause was not investigated** and is not known. Two candidates, neither ruled out: an INI
-> `PlayIntro` flag clearing `m_playIntro` (`GlobalData.cpp:450`) before
-> `GameClient.cpp:531` ever tests it, or `playLogoMovie` failing to open the file and returning
-> immediately. `GameClient.cpp` has no Emscripten guard around the intro, so the code path is
-> compiled in.
->
-> Note the engine's own output cannot help here: `web/game-html.mjs` filters `printErr` to
-> error/warn lines only, so "no movie lines in the log" is not evidence of anything. Screenshots
-> were the only usable oracle.
-
-**Status of the claim below: unconfirmed in a live tab.** The headless verification
-(`web-runtime/video-test.mjs`) still passes, which now means the decode path works in isolation
-while the intro does not reach a player. Everything from here down describes the pipeline as
-built, not as observed end to end.
+> The engine change (skip only when `EA_LOGO.BIK` is absent) is on the engine branch `feat/intro-movies`,
+> not in a release. What is missing for players is the import: see OPEN-ITEMS.md "Cinematics".
 
 **Previously (2026-07-20, headless only).** The EA logo and the Zero Hour sizzle reel decode
 and render in the browser (full colour, multi-scene, letterboxed) before the shell

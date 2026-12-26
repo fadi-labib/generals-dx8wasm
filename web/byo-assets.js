@@ -275,10 +275,9 @@
     // WaterPlane - 32 .tga water textures, same story: absent means wrong-looking water, not a
     //              crash, so nothing automated would ever have noticed.
     //
-    // Data/Movies and Data/English are deliberately NOT here. They are ~282 MB of Bink video, and
-    // cinematics do not reach the player at all yet (RESULTS-2026-08-06-byo-wizard-and-findings.md
-    // §2b). Importing a quarter of a gigabyte to feed a path known to be broken would be a poor
-    // trade; revisit when that bug is fixed.
+    // Data/Movies and Data/English are deliberately NOT here. They are ~282 MB of Bink video.
+    // The movies can play, but loose files are copied into RAM at boot, so importing them would cost
+    // that much memory (docs/OPEN-ITEMS.md, "Cinematics").
     var LOOSE_DATA_DIRS = ['Scripts', 'Cursors', 'WaterPlane'];
     for (var li = 0; li < LOOSE_DATA_DIRS.length; li++) {
       var sub = LOOSE_DATA_DIRS[li];
@@ -600,7 +599,7 @@
       catch (e) {}
     }
 
-    // Cinematics never reach the player in a browser tab, so they no longer feed a group — but
+    // Cinematics are not imported (see LOOSE_DATA_DIRS above), so they do not feed a group — but
     // the .bik count/size is still reported so a later step can tell the player what was found.
     var bikCount = 0, bikBytes = 0;
     try {
