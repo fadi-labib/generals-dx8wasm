@@ -71,7 +71,7 @@ export async function withSession(url, fn, { gpu, windowSize = [1280, 800] } = {
   const extraFlags = (process.env.GX_CHROME_FLAGS || '').split(/\s+/).filter(Boolean);
 
   const chrome = spawn('google-chrome', [
-    '--headless=new', '--no-sandbox', '--disable-dev-shm-usage',
+    '--headless=new', '--mute-audio', '--no-sandbox', '--disable-dev-shm-usage',
     ...gpuFlags,
     '--autoplay-policy=no-user-gesture-required',
     `--window-size=${windowSize[0]},${windowSize[1]}`, `--remote-debugging-port=${port}`,
