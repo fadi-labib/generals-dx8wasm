@@ -42,3 +42,24 @@ journalctl --user -u gx-upstream-sync.service -n 50    # last result
 DRY_RUN=1 scripts/sync-upstream.sh                     # show what it would do
 systemctl --user disable --now gx-upstream-sync.timer  # stop it
 ```
+
+## What upstream has and the web build does not use
+
+Everything below is in our tree, unchanged. Checked with the sync of 2026-12-27 (upstream `47f7e3a3c`); go through the
+list again at each larger sync.
+
+| Upstream | What we do instead | Why |
+|---|---|---|
+| Browser runtime with one thread (`cmake/emscripten.cmake`, 2 GiB heap) | Our own page and threads (`cmake/dx8wasm.cmake`) | The page needs the game on its own thread for saves, imports and multiplayer |
+| WebGPU and WebGL2 graphics drivers, GPU instancing, native anti-aliasing | Our dx8wasm driver, `Core/GeneralsX/Drivers/Graphics/DX8Wasm` | dx8wasm is this project's renderer. Not compared for speed yet |
+| MiniAudio | OpenAL | Our audio memory and movie sound fixes were made and tested there. Worth a try |
+| SDL3_image, splash screen, extra fonts, ICU | Page loader and the player's own files | Smaller download |
+| Online play and update checker | Direct browser-to-browser matches | They need servers and sockets a page does not have |
+| Maverick opens supply centers fast, anywhere on the map | `MavExpandPace`, `MavExpandSide` | Ours won more on the engine before this sync (105 against 70 of 300, [`DATASET.md`](DATASET.md)). To be repeated |
+
+## Measured: ours or theirs
+
+- **Path search list** (2026-12-27): ours (one list per cost) against upstream's heap, same engine, 24 pairs of identical
+  matches: 0.1% difference. We keep upstream's.
+- **To compare next:** Maverick's supply center pace, its regroup orders, `MavSupplySkip`, and square roots in hardware
+  instead of software.

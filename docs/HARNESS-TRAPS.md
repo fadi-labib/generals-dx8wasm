@@ -367,9 +367,8 @@ experiment (`web-runtime/input-load-repro.mjs`, 75 runs, see OPEN-ITEMS §0p 202
   `grep gxTelemetry build/wasm-engine-release/GeneralsMD/*.js`, `strings -a … | grep opfs.read.count`.
   And after any engine rebuild, re-`ln -f` the `.js`/`.wasm` into `build/shrunk-audio-only` or the
   harnesses keep testing the old binary.
-- **The platform seam is generated.** `engine/GeneralsX/cmake/dx8.cmake` emits
-  `dx8wasm_platform_seam.cpp`; `dx8wasm/runtime/platform/platform_sdl3.cpp` is **not** compiled. Patch
-  the generator.
+- **The platform seam lives in the engine:** `Core/GeneralsX/Drivers/Graphics/DX8Wasm/Source/DX8WasmPlatformSeam.cpp`.
+  `dx8wasm/runtime/platform/platform_sdl3.cpp` is **not** compiled.
 - **An A/B across two build directories varies more than you think.** "Shrunk vs original" initially
   compared a Release engine with new assets against a **Debug** engine with old ones. Hardlink the
   reference bundle beside the *same* engine and diff the engine hashes first.

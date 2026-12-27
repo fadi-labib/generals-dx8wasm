@@ -118,7 +118,7 @@
     var out = [];
     (function walk(dir, rel) {
       FS.readdir(dir).forEach(function (n) {
-        if (n === '.' || n === '..') return;
+        if (n === '.' || n === '..' || /^\.gx-map-\d+$/.test(n)) return;   // .gx-map-N: the engine's working copy
         var p = dir + '/' + n, st = FS.stat(p);
         if (FS.isDir(st.mode)) walk(p, rel + n + '/');
         else if (FS.isFile(st.mode)) out.push({ name: rel + n, data: FS.readFile(p), mtime: st.mtime });

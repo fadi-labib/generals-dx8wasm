@@ -49,6 +49,26 @@
     }
   }
 
+  // Loading a saved game unpacks its map into Save/.gx-map-N, with a marker file that names the map. The
+  // engine removes it when that game ends, but closing the tab skips that, and in a browser it never takes
+  // an old folder back. Nothing of this page uses one before the engine starts, so remove them here, unless
+  // a folder holds anything besides the marker and the map it names.
+  function removeOldMapCopies(FS) {
+    var save = MOUNT + '/Save', names;
+    try { names = FS.readdir(save); } catch (e) { return; }   // nothing saved yet
+    names.forEach(function (n) {
+      if (!/^\.gx-map-\d+$/.test(n)) return;
+      var dir = save + '/' + n;
+      try {
+        var map = FS.readFile(dir + '/.gx-owner', { encoding: 'utf8' });
+        var files = FS.readdir(dir).filter(function (f) { return f !== '.' && f !== '..'; });
+        if (!files.every(function (f) { return f === '.gx-owner' || (f === map && /\.map$/i.test(f)); })) return;   // not only the engine's
+        files.forEach(function (f) { FS.unlink(dir + '/' + f); });
+        FS.rmdir(dir);
+      } catch (e) { console.warn('[gxuser] kept ' + dir + ':', e && e.message || e); }
+    });
+  }
+
   // The engine calls this (via MAIN_THREAD_EM_ASM) right after it finishes writing a save or
   // closes a replay, so a player who reloads immediately does not lose the last few seconds.
   window.gxFlushUserData = function () { flush('engine'); };
@@ -84,7 +104,7 @@
     // true = IndexedDB -> MEMFS (populate from the previous session).
     FS.syncfs(true, function (err) {
       if (err) { console.error('[gxuser] initial load failed:', err); window.gxUserDataState = 'error'; }
-      else window.gxUserDataState = 'ready';
+      else { removeOldMapCopies(FS); window.gxUserDataState = 'ready'; }
       Module.removeRunDependency('gx-user-data');
     });
   });

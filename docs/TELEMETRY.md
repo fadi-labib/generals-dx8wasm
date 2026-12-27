@@ -20,8 +20,8 @@ The telemetry spine (`dx8wasm/runtime/include/dx8wasm/telemetry.h`,
   hot per-frame paths.
 - A single consumer, `dx8wasm_tel_pump()`, is called every frame from the platform seam's
   `present()` (the one function that runs every frame on the thread owning the GL
-  context — see `engine/GeneralsX/cmake/dx8.cmake`'s generated
-  `dx8wasm_platform_seam.cpp`). It self-rate-limits to one flush per
+  context — see the engine's
+  `Core/GeneralsX/Drivers/Graphics/DX8Wasm/Source/DX8WasmPlatformSeam.cpp`). It self-rate-limits to one flush per
   `DX8WASM_TEL_FLUSH_MS` (1000ms) and drains the ring into NDJSON, handed to the page via
   `window.gxTelemetry(text)` (falls back to `stdout` if that function does not exist).
 - The ring holds `DX8WASM_TEL_CAPACITY` = 1024 records. A full ring drops the newest
