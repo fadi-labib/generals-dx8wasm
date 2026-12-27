@@ -706,6 +706,32 @@ window.gxContextLost = function(){
     }
   }, 1000);
 })();
+// Load screens and campaign movies draw in a loop that never returns to the worker's event loop, so
+// the browser would not show those frames. The engine posts each one here (GameEngine.cpp,
+// wasm_present_blocking_frame) and null once its normal frame loop draws again.
+window.gxBlockingFrame = (function(){
+  var over = null, ctx = null, game = document.getElementById('canvas');
+  return function(bitmap){
+    if (!bitmap) { if (over) { over.remove(); over = ctx = null; } return; }
+    if (!over) {
+      over = document.createElement('canvas'); over.id = 'gxblocking';
+      // A manual popover is in the top layer, so it also shows above a canvas that is fullscreen.
+      if (over.showPopover) over.popover = 'manual';
+      over.style.cssText = 'position:fixed;margin:0;padding:0;border:0;max-width:none;max-height:none;pointer-events:none;background:#000';
+      game.after(over); ctx = over.getContext('bitmaprenderer');
+    }
+    if (over.showPopover) {
+      var full = document.fullscreenElement === game, open = over.matches(':popover-open');
+      over.style.display = 'block';
+      if (full && !open) over.showPopover(); else if (!full && open) over.hidePopover();
+    }
+    var r = game.getBoundingClientRect();
+    over.style.left = r.left + 'px'; over.style.top = r.top + 'px';
+    over.style.width = r.width + 'px'; over.style.height = r.height + 'px';
+    over.width = bitmap.width; over.height = bitmap.height;
+    ctx.transferFromImageBitmap(bitmap);
+  };
+})();
 // The engine fprintf's thousands of debug lines/sec to stderr. Routing every one to
 // console.error makes DevTools capture a stack per line and hang the game the moment
 // F12 opens. Keep only real errors/warnings on the console; drop the routine spam.

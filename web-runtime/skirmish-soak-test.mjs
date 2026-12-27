@@ -161,7 +161,7 @@ const centre = (gadgets, name, bw, bh) => {
 
 // --- server (poll our own child first; HARNESS-TRAPS §4) ---
 const srv = spawn('node', [join(repo, 'scripts', 'serve-game.mjs')], {
-  env: { ...process.env, PORT: String(PORT), GX_BUILD_DIR: BUILD, MAP: '', EXTRA: '' }, cwd: repo, stdio: ['ignore', 'ignore', 'pipe'],
+  env: { ...process.env, PORT: String(PORT), GX_BUILD_DIR: BUILD, MAP: '', EXTRA: process.env.SOAK_EXTRA || '' }, cwd: repo, stdio: ['ignore', 'ignore', 'pipe'],
 });
 let died = '';
 srv.on('exit', (c) => { died = `serve-game.mjs exited early (code ${c})`; });
