@@ -243,11 +243,13 @@
     if (!files.some(function (f) { return /\.big$/i.test(f.name); })) return null;
 
     var has = function (gid) { return files.some(function (f) { return f.group === gid; }); };
+    var selection = { music: has('music'), speech: has('speech') };
+    if (has('movies')) selection.movies = true;
     return {
       schema: 1,
       createdAt: new Date().toISOString(),
       inferred: true,
-      selection: { music: has('music'), speech: has('speech') },
+      selection: selection,
       skirmishOnly: false,
       files: files
     };

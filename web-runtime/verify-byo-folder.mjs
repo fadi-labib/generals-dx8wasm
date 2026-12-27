@@ -90,6 +90,7 @@ const scan = await page.evaluate(async () => {
 });
 for (const id of Object.keys(scan.groups)) {
   const g = scan.groups[id];
+  if (id === 'movies' && !g.found.length) continue;   // optional, and an install may not have them
   check(g.missing.length === 0,
     `group "${g.label}": all ${g.found.length} archives found`,
     'missing: ' + g.missing.join(', '));

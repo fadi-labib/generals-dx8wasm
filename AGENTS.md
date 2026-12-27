@@ -112,7 +112,6 @@ Imports are SHA-256 verified and "Check game data" re-hashes every file. Verific
 reads are the **default** (`?opfs=0` opts out). Full record:
 [`docs/archive/RESULTS-2026-08-06-byo-wizard-and-findings.md`](docs/archive/RESULTS-2026-08-06-byo-wizard-and-findings.md).
 
-**Corrected 2026-08-06: Bink cinematics do NOT reach the player.** This file previously listed them
-as working. The decode path passes its headless test, but the intro never appears in a live tab —
-see [`docs/VIDEO.md`](docs/VIDEO.md). Remaining work: self-hosted TURN, an in-game entry point for
-the Manage screen, offline engine precaching, and expanding dx8wasm coverage as gaps surface.
+**Bink cinematics (2026-12-27):** an optional "Videos" group in the wizard. The intro plays; campaign and
+Challenge movies have sound but no moving picture yet, see [`docs/VIDEO.md`](docs/VIDEO.md). Remaining
+work: self-hosted TURN, offline engine precaching, and expanding dx8wasm coverage as gaps surface.

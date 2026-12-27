@@ -46,8 +46,20 @@ const r = await page.evaluate(async () => {
     await put(fake, n, 1000);
   for (const n of ['Textures.big', 'W3D.big', 'Terrain.big', 'maps.big'])
     await put(sub, n, 2000);
-  await put(fake, 'EALogoMovie.bik', 5000);
-  await put(fake, 'Sizzle.bik', 7000);
+  const scanNoMovies = await window.GXByo.scanFolder(fake);
+
+  // Movies: odd case in directories and names, one empty file, one file the game does not know.
+  const at = async (path) => {
+    let d = fake;
+    for (const p of path.split('/')) d = await d.getDirectoryHandle(p, { create: true });
+    return d;
+  };
+  const eng = await at('data/english/MOVIES');
+  await put(eng, 'EA_LOGO.BIK', 5000);
+  await put(eng, 'SIZZLE_review.bik', 7000);
+  await put(eng, 'MD_USA01_0.bik', 0);
+  await put(eng, 'holiday.bik', 9000);
+  await put(await at('data/Movies'), 'VS_small.bik', 300);
 
   const scan = await window.GXByo.scanFolder(fake);
 
@@ -64,7 +76,7 @@ const r = await page.evaluate(async () => {
   const canFull = folderStep.canAdvance({ scan });
   const canHoley = folderStep.canAdvance({ scan: holeyScan });
 
-  return { scan, emptyBytes: emptyScan.groups.core.bytes, emptyFound: emptyScan.groups.core.found.length,
+  return { scan, noMovies: scanNoMovies.groups.movies, emptyBytes: emptyScan.groups.core.bytes, emptyFound: emptyScan.groups.core.found.length,
     holeyMissing: holeyScan.missingRequired, holeyMsg: holeyScan.missingMessage, canFull, canHoley };
 });
 
@@ -77,8 +89,10 @@ check(g.speech.found.length === 0, 'speech reports nothing found when absent');
 check(g.speech.missing.length > 0, 'speech names the archives it could not find');
 check(g.speech.bytes === 0, 'an absent group sizes to zero');
 check(r.scan.hasBase === true, 'detects the ZH_Generals base-game subfolder');
-check(r.scan.bikCount === 2, 'counts the .bik cinematics');
-check(r.scan.bikBytes === 12000, 'sums the .bik bytes');
+check(r.noMovies.found.length === 0 && r.noMovies.bytes === 0, 'a folder without movies scans to no videos, without an error');
+check(JSON.stringify([...g.movies.found].sort()) === '["EA_LOGO.bik","VS_small.bik","sizzle_review.bik"]',
+  `finds movies in any case under the engine's names, not the empty or the unknown one (${g.movies.found})`);
+check(g.movies.bytes === 12300, 'sums the bytes of the movies that would be copied');
 check(r.scan.totalRequiredBytes === g.core.bytes + g.ingame.bytes, 'required total is core + in-game');
 check(JSON.stringify(r.scan.missingRequired) === '[]' && r.scan.missingMessage === null,
   'a complete install has no missing required archives');
