@@ -157,7 +157,8 @@ Measured 2026-12-26, Release build, Tournament Desert, 6000 frames, on a busy PC
 - **Maverick stalls about every 15 s** (15 to 96 ms). The time is in the supply step of `doAdaptiveEconomy`: it looks for a
   legal place for a supply centre by trying one position after another. Since 2026-12-27 a place where that failed is not
   searched again for 2 minutes: 40 matches had 113 such stalls above 10 ms, about 7 per game hour (median 27 ms, worst
-  187 ms). The two measurements are not like for like. Replays recorded with a Maverick player before this change may
+  187 ms). Since v0.5.1 Maverick builds fewer supply centers, and in the same 300 matches such stalls fell from
+  4.8 to 0.5 per game hour. The two measurements are not like for like. Replays recorded with a Maverick player before this change may
   play out differently.
 
 ### Does running faster change the match?
@@ -222,6 +223,17 @@ tested twice more on new seeds, each time judged alone against a limit fixed bef
 The last test was planned as the final one. Its limit was stricter because it was the second attempt. **Both switches are
 on since v0.5.1.** Maverick now wins 42% of the decided matches against Hard (95% range 36% to 48%) instead of 28%, so
 **Hard is still the stronger opponent.** To get the old behaviour: `-aitune` with `MavExpandPace=0,MavExpandSide=0`.
+
+**Attack waves and tactics are not what holds it back** (v0.5.1, 100 matches each against Hard, seed 30001). Switching
+either off made no clear difference, so both stay on. Limit fixed before the run for a closer look: p < 0.10.
+
+| Maverick | Won | Lost | No winner | Same match better / worse | Sign test p |
+|---|---|---|---|---|---|
+| v0.5.1 | 33 | 46 | 21 | | |
+| `MavWaves=0` | 27 | 44 | 29 | 10 / 12 | 0.83 |
+| `MavTactics=0` | 34 | 40 | 26 | 25 / 19 | 0.45 |
+
+100 matches can miss a small effect. The unchanged v0.5.1 again won 42% of the decided matches, on new seeds.
 
 ## Tuning the AI
 
