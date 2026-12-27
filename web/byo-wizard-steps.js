@@ -32,6 +32,9 @@
     var g = ctx.scan && ctx.scan.groups.movies;
     return g && g.found.length ? g : null;
   }
+  // Free space for a copy: what is stored already is replaced, not added (checkSpace() counts it
+  // exactly before anything is written).
+  function roomFor(ctx) { return ctx.caps ? ctx.caps.freeBytes + (ctx.installedBytes || 0) : 0; }
   // "3 file(s)" is how a form letter counts. Say "1 file" or "3 files" like a person would.
   function n(count, word) { return count + ' ' + word + (count === 1 ? '' : 's'); }
 
@@ -392,12 +395,12 @@
       }
 
       var total = totalFor(ctx, ctx.selection);
-      var over = ctx.caps && total > ctx.caps.freeBytes;
+      var over = ctx.caps && total > roomFor(ctx);
       var line = h('p', 'margin:18px 0 0;font-weight:600;font-size:16px;color:' +
         (over ? 'var(--gx-red)' : 'var(--gx-text)'));
       line.innerHTML = '<span id="gxw-total">' + gb(total) + '</span>' +
         '<span style="color:#9aa4b2;font-weight:400"> of ' +
-        gb(ctx.caps ? ctx.caps.freeBytes : 0) + ' free</span>';
+        gb(roomFor(ctx)) + ' free</span>';
       host.appendChild(line);
       if (over) {
         host.appendChild(callout('danger', I_WARN,
@@ -406,7 +409,7 @@
     },
     canAdvance: function (ctx) {
       if (!ctx.scan || !ctx.caps) return false;
-      return totalFor(ctx, ctx.selection) <= ctx.caps.freeBytes;
+      return totalFor(ctx, ctx.selection) <= roomFor(ctx);
     }
   };
 
@@ -438,7 +441,7 @@
         ['Game data', gb(totalFor(ctx, ctx.selection))],
         ['Voices', G.enabled('speech', ctx.selection) ? 'included' : 'skipped'],
         ['Music and sound', G.enabled('music', ctx.selection) ? 'included' : 'skipped'],
-        videosIn(ctx) && ['Videos', !ctx.selection.movies ? 'skipped'
+        (videosIn(ctx) || ctx.selection.movies) && ['Videos', !videosIn(ctx) ? 'will be removed' : !ctx.selection.movies ? 'skipped'
           : ctx.skirmishOnly ? 'included, but Skirmish only never plays them' : 'included'],
         ['Mode', ctx.skirmishOnly ? 'Skirmish only' : 'Full game'],
         ['Copied to', 'private storage on this PC'],
@@ -452,6 +455,14 @@
           '<span style="color:var(--gx-sand)">' + r[1] + '</span>'));
       });
       host.appendChild(table);
+
+      // Only "Change what is installed" gets here with videos selected and none in the folder.
+      if (ctx.selection.movies && !videosIn(ctx)) {
+        var gone = callout('warn', I_WARN, '<b>The folder you picked has no videos.</b> Installing from it ' +
+          'removes the videos you have now. To keep them, go back and pick a folder that has them.');
+        gone.id = 'gxw-movies-gone';
+        host.appendChild(gone);
+      }
 
       host.appendChild(callout('warn', I_WARN,
         '<b>Keep this tab open while it copies.</b> Closing it partway leaves an unfinished ' +
@@ -698,6 +709,7 @@
         ctx.selection = { music: !!m.selection.music, speech: !!m.selection.speech,
           movies: !!m.selection.movies };
         ctx.skirmishOnly = !!m.skirmishOnly;
+        ctx.installedBytes = m.files.reduce(function (sum, f) { return sum + (f.size || 0); }, 0);
         ctx.preset = 'custom';
         ctx.repairOnly = null;          // nothing here is a repair; see the install step
         // Changing the selection means importing again, which needs the folder back.

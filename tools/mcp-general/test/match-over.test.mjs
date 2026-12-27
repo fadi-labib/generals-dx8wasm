@@ -66,10 +66,11 @@ assert.equal(renderReport('set_build_priorities', { accepted: true, applied_orde
   'Build order set: barracks. The AI builds in this order on its own schedule. No (further) entry in the plan, ignored: supply_center, defense_turret. Use build_now for supply_center and defense_turret.');
 assert.equal(renderReport('set_team_priorities', { accepted: true, set: [{ unit: 'ranger', priority: 6 }, { unit: 'crusader_tank', priority: 8 }], teams_changed: 66 }),
   "Priorities set: ranger 6, crusader_tank 8. 66 of the AI's teams contain these units and now follow them. Check army.by_type later.");
-reply = () => ({ accepted: true, effect: 'priority_changed', active_teams: [{ name: 'Garrison P1', priority: 8 }, { name: 'Wave', priority: 8 }] });
+reply = () => ({ accepted: true, effect: 'priority_changed', active_teams: [{ name: 'Garrison P1', priority: 8 }, { name: 'Wave', priority: 8 }], unmatched: ['raptor_jet'] });
 {
-  const r = await client.callTool({ name: 'set_team_priorities', arguments: { teams: [{ unit: 'crusader_tank', priority: 8 }] } });
-  assert.deepEqual(JSON.parse(r.content[1].text), { accepted: true, effect: 'priority_changed', set: [{ unit: 'crusader_tank', priority: 8 }], teams_changed: 2 });
+  const r = await client.callTool({ name: 'set_team_priorities', arguments: { teams: [{ unit: 'crusader_tank', priority: 8 }, { unit: 'raptor_jet', priority: 5 }] } });
+  assert.match(r.content[0].text, /^Priorities set: crusader_tank 8\..*Ignored, your army has no such unit: raptor_jet\./);
+  assert.deepEqual(JSON.parse(r.content[1].text), { accepted: true, effect: 'priority_changed', unmatched: ['raptor_jet'], set: [{ unit: 'crusader_tank', priority: 8 }], teams_changed: 2 });
 }
 assert.equal(renderReport('attack', { accepted: true, target: 'enemy_start_1', teams_committed: 9, kept_home: 4 }),
   'Attack ordered to enemy_start_1 (9 units committed, 4 kept home).');

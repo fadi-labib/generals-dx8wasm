@@ -196,6 +196,7 @@ await page.evaluate(async () => {
   man.files = man.files.filter(f => f.group !== 'movies');
   const w = await fh.createWritable(); await w.write(JSON.stringify(man)); await w.close();
 });
+const strayAfterBoot = async () => {
 await page.goto(DEFAULT_URL, { waitUntil: 'load', timeout: 30000 });
 let stray = null;
 for (let t = 0; t < 60000 && !stray; t += 1000) {
@@ -211,7 +212,17 @@ for (let t = 0; t < 60000 && !stray; t += 1000) {
     return { mounted: has('/Data/English/Movies/EA_LOGO.bik'), stored };
   }).catch(() => null);
 }
+return stray;
+};
+// Another tab is importing: its files are not in the manifest yet, so they must stay.
+const other = await page.context().newPage();
+await other.goto(`http://127.0.0.1:${PORT}/__release`, { waitUntil: 'load' });
+await other.evaluate(() => new Promise((held) => navigator.locks.request('gx-byo-import', () => { held(); return new Promise(() => {}); })));
+const busy = await strayAfterBoot();
+await other.close();
+const stray = await strayAfterBoot();
 console.log('\ndeselected videos');
+check(!!busy && busy.stored, `a movie another tab may be importing is left alone (${JSON.stringify(busy)})`);
 check(!!stray && !stray.mounted && !stray.stored, `a movie missing from the manifest is removed and not mounted (${JSON.stringify(stray)})`);
 
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: BYO OPFS mount — ${failures.length} failing check(s)`);

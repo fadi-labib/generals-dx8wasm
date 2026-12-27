@@ -141,7 +141,7 @@ function renderWrite(toolName, result) {
         (result.dropped?.some((d) => d === 'supply_center' || d === 'defense_turret') ? ' Use build_now for supply_center and defense_turret.' : '');
     case 'set_team_priorities': {
       const set = (result.set ?? []).map((t) => `${t.unit} ${t.priority}`).join(', ');
-      return `Priorities set: ${set}. ${result.teams_changed ?? 0} of the AI's teams contain these units and now follow them. Check army.by_type later.`;
+      return `Priorities set: ${set}. ${result.teams_changed ?? 0} of the AI's teams contain these units and now follow them.${result.unmatched?.length ? ` Ignored, your army has no such unit: ${result.unmatched.join(', ')}.` : ''} Check army.by_type later.`;
     }
     case 'build_now':
       return `Requested ${result.template} now. Confirm: build_plan entry queued.`;

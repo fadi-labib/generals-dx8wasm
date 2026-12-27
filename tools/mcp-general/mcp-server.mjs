@@ -357,7 +357,8 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
     // to see its own request confirmed.
     if (name === 'set_team_priorities' && Array.isArray(result?.active_teams)) {
       const { active_teams, ...rest } = result;
-      result = { ...rest, set: args?.teams ?? [], teams_changed: active_teams.length };
+      const missed = result.unmatched ?? [];
+      result = { ...rest, set: (args?.teams ?? []).filter((t) => !missed.includes(t.unit)), teams_changed: active_teams.length };
     }
     let report;
     try {

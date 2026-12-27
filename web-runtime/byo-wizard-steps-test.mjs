@@ -236,6 +236,14 @@ const hostText = (p) => p.textContent('#gxw-host');
   });
   check(sel.movies === true && sel.music === true && sel.speech === false, 'the choice reaches the import');
   check(/1 video could not be read/.test(await hostText(p)), 'the last step says when a video was skipped');
+  // "Change what is installed" carries the videos over; this folder has none.
+  await p.evaluate(() => { const c = window.GXByoWizard.__ctx(); delete c.scan.groups.movies; c.selection.movies = true; c.skirmishOnly = false; c.goTo('review'); });
+  check(await p.isVisible('#gxw-movies-gone') && /Videoswill be removed/.test(await hostText(p)), 'the review warns that installed videos will be removed');
+  // What is stored already is replaced, so it counts as room.
+  const room = await p.evaluate(() => { const c = window.GXByoWizard.__ctx(); c.caps.freeBytes = 1; c.goTo('content');
+    const next = () => document.getElementById('gxw-next').disabled;
+    window.GXByoWizard.__refresh(); const without = next(); c.installedBytes = 1e12; window.GXByoWizard.__refresh(); return [without, next()]; });
+  check(room[0] === true && room[1] === false, 'files that are installed already count as free space: ' + room);
   await p.close();
 }
 

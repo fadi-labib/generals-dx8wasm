@@ -589,6 +589,15 @@
   // Videos stored but not in the manifest: deselected since, or left by an interrupted import. The
   // engine plays any movie it finds, so they are deleted before the mount. This happens at boot and
   // not when the player deselects them, because the running game still has the files open then.
+  // An import lists its files in the manifest only at the end, so until then a second tab that boots
+  // the game would take them for leftovers. Imports hold this lock; the clean-up skips when it is taken.
+  function withImportLock(skipIfBusy, work) {
+    if (!navigator.locks) return work();
+    return navigator.locks.request('gx-byo-import', { ifAvailable: skipIfBusy }, function (lock) {
+      return lock ? work() : undefined;
+    });
+  }
+
   async function removeStrayMovies(assetDir, manifest) {
     var known = {}, dirs = window.GXByoGroups.GROUPS.movies.loose;
     manifest.files.forEach(function (f) { known[f.path] = true; });
@@ -894,7 +903,7 @@
       Module.arguments.push('-skirmishonly');
     }
 
-    await removeStrayMovies(assetDir, manifest);
+    await withImportLock(true, function () { return removeStrayMovies(assetDir, manifest); });
     await mountToFS(Module);
     return true;
   }
@@ -936,8 +945,8 @@
     probeCapabilities: probeCapabilities,
     scanFolder: scanFolder,
     getAssetDir: getAssetDir,
-    ingest: ingest,
-    ingestPackage: ingestPackage,
+    ingest: function (dir, options) { return withImportLock(false, function () { return ingest(dir, options); }); },
+    ingestPackage: function (file, options) { return withImportLock(false, function () { return ingestPackage(file, options); }); },
     opfsRequested: opfsRequested,
     OPFS_DIR: OPFS_DIR,
     // Re-entry point from the game's options (not the boot-time wizard): change what is
