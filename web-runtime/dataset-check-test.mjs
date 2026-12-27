@@ -9,9 +9,12 @@
 //
 // Usage: node web-runtime/dataset-check-test.mjs
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { parseReplay, parseGameOptions, buildMismatch } from './dataset/lib.mjs';
 import { checkMatch, sabotageCases, decodeFog } from './dataset/check-dataset.mjs';
-import { normalizeC } from './dataset/sim-identity.mjs';
+import { engineDir, normalizeC } from './dataset/sim-identity.mjs';
 
 const EVERY = 30;
 const FRAMES = 3600;
@@ -133,6 +136,12 @@ assert.equal(parseReplay(real.replay.subarray(0, real.replay.length - 2)).trunca
   assert.notEqual(normalizeC(base), normalizeC(base.replace('"a // b /* c */"', '"a // b"')), 'an edit inside a string must change it'); checks++;
   assert.notEqual(normalizeC('#define A 1\nint b;'), normalizeC('#define A 1 int b;'), 'line structure of preprocessor lines must count'); checks++;
   assert.equal(normalizeC("int n = 1'000; // sep\nchar c = '\\'';"), "int n = 1'000;\nchar c = '\\'';", 'digit separators and escaped char literals survive'); checks++;
+  // a build made from another checkout must be labelled with that checkout, not with the submodule
+  const bd = mkdtempSync(join(tmpdir(), 'gx-build-'));
+  assert.match(engineDir(bd), /engine[\\/]GeneralsX$/, 'without a CMake cache the submodule is assumed'); checks++;
+  writeFileSync(join(bd, 'CMakeCache.txt'), 'CMAKE_GENERATOR:INTERNAL=Ninja\nCMAKE_HOME_DIRECTORY:INTERNAL=/some/other/engine\nX:STRING=1\n');
+  assert.equal(engineDir(bd), '/some/other/engine', 'the build tree names its own source'); checks++;
+  rmSync(bd, { recursive: true });
 }
 
 // The build-match rule: same source identity -> playable even with a different wasm; different -> refused.

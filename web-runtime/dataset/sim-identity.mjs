@@ -113,10 +113,18 @@ function toolchain(buildDir) {
   return { emcc, flags };
 }
 
+// The engine checkout `buildDir` was configured from. Not always the submodule: GX_ENGINE_DIR
+// (scripts/build-engine.sh) builds another checkout, such as an upstream sync, into its own tree.
+export function engineDir(buildDir) {
+  const cache = join(buildDir, 'CMakeCache.txt');
+  const home = existsSync(cache) ? readFileSync(cache, 'utf8').match(/^CMAKE_HOME_DIRECTORY:INTERNAL=(.+)$/m)?.[1] : null;
+  return home || join(ENG, 'engine', 'GeneralsX');
+}
+
 // The code half: what the wasm in `buildDir` was compiled from. Expensive (~38 MB of source);
 // computed once per build by build-engine.sh, not per extraction.
 export function codeIdentity(buildDir) {
-  const engine = hashTree(join(ENG, 'engine', 'GeneralsX'), ['Core', 'GeneralsMD', 'Dependencies', 'cmake', 'CMakeLists.txt', 'assets']);
+  const engine = hashTree(engineDir(buildDir), ['Core', 'GeneralsMD', 'Dependencies', 'cmake', 'CMakeLists.txt', 'assets']);
   const dxRoot = join(ENG, '..', 'dx8wasm');
   const dx8wasm = existsSync(dxRoot) ? hashTree(dxRoot, ['runtime', 'cmake', 'CMakeLists.txt']) : null;
   const tc = toolchain(buildDir);
