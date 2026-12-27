@@ -1,6 +1,12 @@
 # Status
 
-Status as of v0.6.1 (2026-12-27). Newest sections come first; older ones keep their original wording and dates.
+Status as of v0.6.2 (2026-12-27). Newest sections come first; older ones keep their original wording and dates.
+
+## v0.6.2 (2026-12-27)
+
+- **Three more upstream fixes:** a crash when some spawned projectiles hit something, a damaged shadow list, and the
+  engine's version number, which is now 1.4 instead of 1.0.
+- **Older replays are marked as another version** in the replay menu, because the version number is stored in the replay.
 
 ## v0.6.1 (2026-12-27)
 
