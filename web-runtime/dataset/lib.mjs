@@ -10,7 +10,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { simIdentity } from './sim-identity.mjs';
+import { engineDir, simIdentity } from './sim-identity.mjs';
 
 export const ENG = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -118,7 +118,7 @@ export function buildStamp() {
   const id = simIdentity(join(ENG, BUILD_DIR));
   return {
     game: repoStamp(ENG),
-    engine: repoStamp(join(ENG, 'engine', 'GeneralsX')),
+    engine: repoStamp(engineDir(join(ENG, BUILD_DIR))),
     dx8wasm: repoStamp(join(ENG, '..', 'dx8wasm')),
     build_dir: BUILD_DIR,
     wasm_sha256: createHash('sha256').update(readFileSync(wasm)).digest('hex'),
