@@ -21,10 +21,13 @@ cd "$(dirname "$0")/.."
 source scripts/emsdk-env.sh
 
 BUILD_TYPE="${BUILD_TYPE:-Debug}"
+# GX_ENGINE_DIR / GX_ENGINE_BUILD_DIR: build another engine checkout into its own tree (scripts/sync-upstream.sh).
+ENGINE_DIR="${GX_ENGINE_DIR:-engine/GeneralsX}"
 case "$BUILD_TYPE" in
   Debug) BD=build/wasm-engine ;;
   *)     BD="build/wasm-engine-$(echo "$BUILD_TYPE" | tr '[:upper:]' '[:lower:]')" ;;
 esac
+BD="${GX_ENGINE_BUILD_DIR:-$BD}"
 
 # SANITIZE=1 builds the same engine with AddressSanitizer + UndefinedBehaviorSanitizer and
 # Emscripten's runtime checks (ASSERTIONS=1, STACK_OVERFLOW_CHECK=2), in its own tree
@@ -57,7 +60,7 @@ embuilder build zlib freetype
 GX_WEB_CREDIT="${GX_WEB_CREDIT:-GeneralsX built for Web - generals.fadilabib.com}"
 GX_WEB_DEFAULT_PLAYER="${GX_WEB_DEFAULT_PLAYER:-Commander}"
 if [ ! -f "$BD/build.ninja" ]; then
-  emcmake cmake -G Ninja -S engine/GeneralsX -B "$BD" \
+  emcmake cmake -G Ninja -S "$ENGINE_DIR" -B "$BD" \
     -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
     -DDX8WASM_DIR="$PWD/../dx8wasm" \
     -DGX_WEB_CREDIT="$GX_WEB_CREDIT" -DGX_WEB_DEFAULT_PLAYER="$GX_WEB_DEFAULT_PLAYER" \
@@ -67,7 +70,7 @@ elif ! grep -qF "GX_WEB_CREDIT:STRING=$GX_WEB_CREDIT" "$BD/CMakeCache.txt" 2>/de
   # An existing tree keeps its CACHED strings through ninja's own reconfigures, so a changed value
   # must be pushed into the cache explicitly -- a cheap reconfigure, only when they differ.
   echo "updating GX_WEB_CREDIT / GX_WEB_DEFAULT_PLAYER in $BD"
-  emcmake cmake -S engine/GeneralsX -B "$BD" -DGX_WEB_CREDIT="$GX_WEB_CREDIT" -DGX_WEB_DEFAULT_PLAYER="$GX_WEB_DEFAULT_PLAYER"
+  emcmake cmake -S "$ENGINE_DIR" -B "$BD" -DGX_WEB_CREDIT="$GX_WEB_CREDIT" -DGX_WEB_DEFAULT_PLAYER="$GX_WEB_DEFAULT_PLAYER"
 fi
 echo "building $BUILD_TYPE in $BD"
 cmake --build "$BD" --target "${1:?usage: build-engine.sh <target>}"
