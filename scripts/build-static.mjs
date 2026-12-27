@@ -157,7 +157,7 @@ if (datasetRelayUrl && (process.env.DATASET_STREAMS || '').trim()) {
 
 // Static page: MP scripts under a copied mp/ dir, COI service worker, broker per the above.
 writeFileSync(join(out, 'index.html'),
-  gameHtml({ arguments: engineArgs, mpPrefix: 'mp/', localBroker: false, coiServiceWorker: true,
+  gameHtml({ arguments: engineArgs, preloadSides: true, mpPrefix: 'mp/', localBroker: false, coiServiceWorker: true,
     byoAssets: byo, brokerUrl, brokerOnly, build: buildStamp, datasetRelayUrl, datasetCeiling, ...ice }));
 console.log(`  build stamp: game ${buildStamp.game}, engine ${buildStamp.engine}, dx8wasm ${buildStamp.sdk}, ${buildStamp.date}`);
 

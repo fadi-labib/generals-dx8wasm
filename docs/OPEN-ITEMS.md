@@ -737,7 +737,7 @@ earlier run evidence. Also open from run 2, confirmed again by run
 4's report: **an unexplained windfall/vanishing** of 24 `ChinaArtilleryCannon` with no order and
 nothing in `changes` saying why, and **`attack`'s recall semantics** — whether `attack my_base`
 redirects units still moving toward an earlier `attack` target. New from run 4's final summary,
-open: `set_team_priorities`'s `active_teams` echoes dozens of unrelated internal skirmish-script
+fixed 2026-12-27 (the MCP reply now repeats the request and a count): `set_team_priorities`'s `active_teams` echoed dozens of unrelated internal skirmish-script
 team names (Garrison P1-P8, Hard Base Expanders, wave-tank teams, etc.) alongside the requested
 roles, making it hard to verify the requested composition actually took effect without cross-
 checking `army.by_type`; army composition drifts from the roles requested via
@@ -1088,7 +1088,7 @@ have been wired up yet.
 
 | Item | Where | How to verify | Risk |
 |---|---|---|---|
-| ⏸️ **Bink/FFmpeg cinematics** | `FFmpegVideoPlayer.cpp` (real); decode+render **verified headless** via `web-runtime/video-test.mjs` | Confirm in a live tab (headless already passed) | Parked — **user: "videos not important for now"** |
+| ⏸️ **Bink/FFmpeg cinematics** | `FFmpegVideoPlayer.cpp` (real); decode+render **verified headless** via `web-runtime/video-test.mjs` | Confirm in a live tab (headless already passed) | See "Cinematics" below |
 | ✅ **Options menu** | engine shell menus; `Options.ini` persists via `/gxuser` | `web-runtime/options-lod-test.mjs` (persistence), `web-runtime/options-roundtrip-test.mjs` (the menu click path itself, end to end) | Resolved — persistence verified; found and fixed the Detail=High blanking bug; the click path is now driven, not just seeded |
 | ✅ **Campaign / single-player missions** | `-campaign` flag; USA01 verified end-to-end | see the note below | Resolved — was a doubled map path, not campaign |
 | ✅ **Save / load UI** | storage fixed (`/gxuser` IDBFS, flush on save); the **UI** is now driven end to end in a real match by `web-runtime/save-load-test.mjs` | `MAP='Maps\Alpine Assault.map' GX_BUILD_DIR=build/shrunk-audio-only PORT=8195 node scripts/serve-game.mjs` then `CAPGPU=1 node web-runtime/save-load-test.mjs http://127.0.0.1:8195/ 480000` | Resolved (task D1) — save half asserted by a real `.sav` appearing (~1.34 MB, 5 consecutive runs); load half by **two** oracles: `Save/<map>.map` appearing *and* the `logic.frame` gauge stepping backwards (522 → 287) then resuming near the saved frame (~321), which the engine field added since now makes provable. Still does **not** diff the restored **world** (unit positions, resources) — no engine signal exposes that; `SESSION-RECORD-2026-08.md` §2 |
@@ -1395,47 +1395,13 @@ removed) under the limit. **Still open, parked:** actually loading a multi-chunk
 `assets_N.js`; only chunk 0 can use the one-copy prefetch). Not worth building while ~2 GB in RAM is
 itself the mobile blocker in §1c and `?opfs=1` is the better route for big sets.
 
-### Cinematics do not reach the player ❌ **found 2026-08-06**
-The intro never plays in a live tab even with the movies correctly packed — see
-[`VIDEO.md`](VIDEO.md) for the measurement and the two unexamined candidate causes. The decode
-path passes its headless test, so this is a "works in isolation, absent in the product" gap rather
-than a broken decoder. Consequence for distribution: the BYO onboarding wizard does **not** offer
-cinematics (decision D6 of the earlier design spec).
-
-#### Turning the movies back on once it plays — the exact recipe (written 2026-08-07)
-
-Recorded now, while the reasons are fresh, so whoever fixes the decoder does not have to
-re-derive the design. **Players will not need to re-import everything**: the wizard's Manage screen
-already offers "Change what is installed", and `ingest()` already merges into an existing manifest
-rather than replacing it (the repair path uses exactly that). So this can be a later, additive step.
-
-- [ ] **Do NOT simply add the movie directories to `LOOSE_DATA_DIRS`** in `web/byo-assets.js`. That
-      list is copied **unconditionally, on every run including every repair** — which is correct for
-      Cursors/WaterPlane/Scripts at ~700 KB combined, and would drag **282 MB through every repair**
-      for movies. This is the trap; it looks like a one-line change and is not.
-- [ ] Make cinematics a **selectable group** instead, alongside `music` and `speech`
-      (`web/byo-groups.js`). Groups currently list `.big` archive names and movies are loose
-      directories, so `GROUPS` needs a `loose: [...]` field (or equivalent) and `archivesFor()` a
-      matching accessor.
-- [ ] Gate the copy on the selection in `ingest()`, and extend `opts.only` to understand loose
-      entries — today it filters archive **names** only, which is why an incremental "just add the
-      movies" cannot be expressed yet.
-- [ ] The size arithmetic is already done: `scanFolder()` counts `bikCount` / `bikBytes` today
-      precisely "so a later step can tell the player what was found". Wire those into the content
-      step's total.
-- [ ] **Flip the assertion.** `web-runtime/byo-ingest-test.mjs` currently asserts
-      `Data/Movies` is **not** imported. That check is the thing that will notice if this is
-      half-done, so change it deliberately rather than deleting it.
-- [ ] `scripts/pack-assets.sh` needs nothing — `MOVIES=1` already preloads `Data/Movies` and
-      `Data/English/Movies`.
-- [ ] Re-check the size claim in the wizard copy: with cinematics the "Full game" preset grows by
-      ~282 MB, and [`ASSET-COMPLETENESS.md`](ASSET-COMPLETENESS.md) plus the design's honesty rules
-      (D6) both need updating in the same commit.
-
-**Why it was cut rather than shipped with a warning:** the wizard's whole proposition is that the
-size it quotes can be trusted. An option costing 282 MB that does nothing makes every other number
-on that screen less believable, so the group was removed rather than footnoted. That reasoning
-expires the moment the videos play.
+### Cinematics: intro, campaign and Challenge movies play (2026-12-27)
+The wizard has an optional "Videos" group, read from OPFS on demand ([`VIDEO.md`](VIDEO.md)). Intro, campaign (USA 1)
+and Challenge movies were checked with picture, sound and Esc. Open:
+- [ ] Release the engine that plays them; the released one skips the intro and has no campaign or Challenge picture.
+- [x] The Challenge screen's sound jumped by about 0.65 s when the portraits appeared. Fixed in the engine and
+      retested: no block lost, and no movie sound continues into the mission.
+- [ ] Have a person listen to and watch them in a normal browser window, including Esc in fullscreen.
 
 ### Mobile / touch controls (part of task #26)
 - ✅ **Built** — `web/touch-controls.js`, a port of the device-tuned iOS/Android translator
@@ -1834,6 +1800,9 @@ import actually needs. Two touchpoints: the probe (`byo-assets.js:311`) and the 
 ---
 
 ## 5. Known-rough — works, but not polished
+
+- **Stalls when a building type first appears**: fixed on the website 2026-12-27 with `-preloadsides`, except on touch
+  devices, which keep the stalls to save memory. Maverick's supply search still stalls about 7 times per game hour. Numbers: [`DATASET.md`](DATASET.md), "Stalls".
 
 - **Late-game slowdown** — per-frame logic scales with unit count (~2 ms → ~6 ms in the `-stress`
   repro; `generals-hud-missing` memory has the profile). Playable, dips in big battles. Real on GPU,

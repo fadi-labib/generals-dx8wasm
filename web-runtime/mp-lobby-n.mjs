@@ -44,12 +44,16 @@
 //
 // Usage: N=3 node web-runtime/mp-lobby-n.mjs
 //        LAUNCH=0 stops once the lobby is assembled (faster smoke run).
+//        MATCH_S=120 plays longer before the checks (default 15 s).
+//        PLAYER_EXTRA='-preloadsides|' extra engine flags per player, separated by '|'
+//        (EXTRA goes to every player). Here: a desktop against a phone.
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { clickAt } from '../scripts/cdp-input.mjs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseReplay } from './dataset/lib.mjs';
 
 // Repo root, resolved from this file -- never a hardcoded absolute path.
 // See docs/archive/RESULTS-2026-08-06-hardcoded-paths.md.
@@ -65,6 +69,9 @@ const OUT = process.env.OUT || '/tmp/mp-lobby-n';
 const SPREAD_MAX = Number(process.env.SPREAD_MAX || 90);
 const LOBBY_PORT = 8086;   // LAN game announce/discovery
 const GAME_PORT = 8088;    // in-match lockstep traffic
+const MATCH_S = Number(process.env.MATCH_S || 15);
+const PLAYER_EXTRA = (process.env.PLAYER_EXTRA || '').split('|').map((x) => x.split(' ').filter(Boolean));
+const MSG_LOGIC_CRC = 1095;
 
 const failures = [];
 const check = (ok, msg) => { console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${msg}`); if (!ok) failures.push(msg); };
@@ -99,8 +106,17 @@ async function boot(i) {
     }
     if (/desync|mismatch|out of sync/i.test(t)) st.bad.push(t);
   });
+  const extra = PLAYER_EXTRA[i] || [];
+  // The page does `var Module = {arguments: [...]}`; an accessor sees that assignment. (Rewriting the
+  // HTML through p.route() instead stops the room from forming.)
+  if (extra.length) await p.addInitScript((flags) => {
+    let mod;
+    Object.defineProperty(window, 'Module', { configurable: true, get: () => mod,
+      set(m) { mod = m; if (m && Array.isArray(m.arguments)) { m.arguments.push(...flags); window.__extraFlags = true; } } });
+  }, extra);
   await p.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'load', timeout: 60000 });
   await p.waitForFunction(() => window.gxNet && window.gxLobby && window.gxGenRoomKey, null, { timeout: 60000 });
+  if (extra.length) check(await p.evaluate(() => window.__extraFlags === true), `instance ${i} runs with ${extra.join(' ')}`);
   // Count outbound datagrams by destination port. Which port the engine is talking on says which
   // screen it is on, with no reference to pixels: 8086 = LAN lobby announces, 8088 = live match.
   await p.evaluate(() => {
@@ -241,7 +257,7 @@ console.log('\n6. is every instance really in the same match?');
 inst.forEach((s, k) => check(restarted[k],
   `instance ${k}: logic.frame reset from the shell value ${shellFrame[k]} — a new match started`));
 // Let the match run a little so lockstep has something to agree about.
-await sleep(15000);
+await sleep(MATCH_S * 1000);
 const gamePorts = await Promise.all(inst.map(ports));
 inst.forEach((s, k) => check((gamePorts[k][GAME_PORT] || 0) > 0,
   `instance ${k} is sending match traffic on port ${GAME_PORT} (${gamePorts[k][GAME_PORT] || 0} datagrams)`));
@@ -255,6 +271,31 @@ check(peers.every((c) => c === N - 1), `mesh intact in-game: [${peers}]`);
 const desyncs = inst.flatMap((s) => s.bad);
 check(desyncs.length === 0, `no desync/mismatch reports (${desyncs.length})`);
 if (desyncs.length) console.log('    ' + desyncs.slice(0, 3).join('\n    '));
+
+// The release engine reports a desync only as an in-game window, so silence on the console proves
+// little. Each engine records every player's state checksums in its replay: compare those.
+const crcs = [];
+for (const s of inst) {
+  const b64 = await s.p.evaluate(() => {
+    const dir = '/gxuser/Replays';
+    const f = Module.FS.readdir(dir).filter((n) => /\.rep$/i.test(n))
+      .map((n) => ({ n, t: +Module.FS.stat(`${dir}/${n}`).mtime })).sort((a, b) => b.t - a.t)[0];
+    if (!f) return null;
+    const d = Module.FS.readFile(`${dir}/${f.n}`);
+    let out = '';
+    for (let i = 0; i < d.length; i += 32768) out += String.fromCharCode(...d.subarray(i, i + 32768));
+    return btoa(out);
+  });
+  const buf = b64 ? Buffer.from(b64, 'base64') : null;
+  crcs.push(buf ? parseReplay(buf).commands.filter((c) => c.type === MSG_LOGIC_CRC)
+    .map((c) => ({ frame: c.frame, crc: buf.readUInt32LE(c.argOffset) })) : []);
+}
+const byFrame = new Map();
+crcs.flat().forEach((c) => byFrame.set(c.frame, (byFrame.get(c.frame) || new Set()).add(c.crc)));
+const split = [...byFrame].filter(([, v]) => v.size > 1).map(([f]) => f).sort((a, b) => a - b);
+console.log(`    state checksums per replay: [${crcs.map((c) => c.length)}], ${byFrame.size} different frames`);
+if (MATCH_S >= 60) check(crcs.every((c) => c.length > 0), 'every replay holds state checksums');
+check(split.length === 0, split.length ? `state checksums differ from frame ${split[0]}` : 'state checksums agree');
 
 // ---- 7. OPT-IN measurement: does one slow client drag everyone's simulation? (OPEN-ITEMS §0h)
 // THROTTLE=<rate> CPU-throttles the LAST instance via CDP and measures every instance's

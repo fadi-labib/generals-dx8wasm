@@ -25,24 +25,26 @@ think) — time passes whether or not you act.
 
 - **`set_build_priorities(order)`** — the ordered list of structures to build
   next (power_plant, supply_center, barracks, war_factory, airfield,
-  defense_turret, superweapon). Replaces the current plan. This is how you tech
-  up and expand your economy. Items your faction can't build are dropped from the
-  result's `applied_order` — read it back to see what actually took.
+  tech_center, superweapon). Items that are not in the plan come back under
+  `dropped`; supply_center and defense_turret usually are: use `build_now`.
 - **`set_team_priorities(teams)`** — which unit squads to train and their
   relative priority (higher = built first). The names are roles that map to
   your faction's equivalent: ranger (basic infantry), missile_defender
   (anti-tank infantry), crusader_tank (main battle tank), humvee (fast
   anti-infantry vehicle), tomahawk (artillery), raptor_jet (strike aircraft;
-  GLA has none). This composes your army — read `active_teams` back.
-- **`attack(target_region)`** — send idle attack-role teams to attack-move at a
-  region. You may attack into the fog (a valid pressure/timing play); the result
+  GLA has none). This composes your army — the reply repeats what you `set`.
+- **`attack(target_region, keep_home?)`** — send your combat units to attack-move at a
+  region. Everybody goes unless `keep_home` leaves that many, the ones nearest your
+  base, to defend it. You may attack into the fog (a valid pressure/timing play); the result
   carries a `warning` when you commit blind. Rejected when you have no
   attack-role teams to send (or the region name is unknown).
 - **`scout(region)`** — send a cheap unit to reveal a region. Results appear in
   the next snapshot (`wait`'s or `get_game_state`'s) under `enemy`. Scout before committing to an attack
   on unseen ground.
 - **`build_now(structure)`** — ask for one specific structure right now, ahead of the build
-  plan. Use when something is urgent (power is negative, you need a war factory now).
+  plan. Use when something is urgent (power is negative, you need a war factory now), to add a
+  supply_center (at the nearest free supplies: more income) or a defense_turret, and for the
+  tech_center that artillery needs.
 - **`train_now(unit)`** — train one squad of this unit role right now, ahead of team priorities.
 - **`wait(seconds)`** — pass time without new orders.
 
@@ -86,7 +88,8 @@ Be decisive. Issue the order, pass time, observe, adjust.
   full time you asked for (it hit the wall cap) — check the state and `wait` again if you
   still need more time.
 - if `interrupted` is true, the match restarted or stopped; call get_game_state before acting.
-- `match` is `ongoing`, `won` or `lost`. Stop when it is not `ongoing`.
+- `match` is `ongoing`, `won` or `lost`. Stop when it is not `ongoing`; the game then stops
+  answering, which is normal.
 - `production` is what your factories are building right now.
 
 ## Knowing what your orders did

@@ -1,6 +1,15 @@
 # Status
 
-Status as of v0.4.0 (2026-12-25). Newest sections come first; older ones keep their original wording and dates.
+Status as of v0.5.0 (2026-12-27). Newest sections come first; older ones keep their original wording and dates.
+
+## v0.5.0 (2026-12-27)
+
+- **Videos:** the import wizard can install the intro, campaign and Challenge movies (optional, off by default).
+- **Loading screens show their progress.** The browser used to show them black or frozen.
+- **Fewer stutters** when a building type first appears: faction models load with the match, except on touch devices.
+- **Playing against Claude:** `scripts/play-vs-claude.sh`; more orders, clearer replies, and it knows when a match ends.
+- **Maverick AI** searches less for supply places. Old replays with a Maverick player may play out differently.
+- **Still not verified:** Windows, macOS, Edge, and a match between two home networks.
 
 ## v0.4.0 (2026-12-25)
 
@@ -216,10 +225,9 @@ backend and runs a real, playable build.
   12 suites in CI. **[RESULTS-2026-08-06-byo-wizard-and-findings.md](archive/RESULTS-2026-08-06-byo-wizard-and-findings.md)**.
 
 **Not confirmed / parked (see [OPEN-ITEMS.md](OPEN-ITEMS.md) for the full backlog):**
-- **Video / Bink cinematics — they do NOT reach the player.** Corrected 2026-08-06: with the movies
-  correctly packed and nothing suppressing the intro, real-GPU captures at seven times from 7 s to
-  30 s all show the shell menu. The decode path still passes its headless test, so this is
-  "works in isolation, absent in the product". Cause unexamined. See **[VIDEO.md](VIDEO.md)**.
+- **Video / Bink cinematics:** optional in the import wizard since 2026-12-27. The intro, campaign
+  and Challenge movies play with picture and sound in headless Chrome, and their sound stops before the mission
+  starts. Nobody has watched them live yet. Needs an engine release. See **[VIDEO.md](VIDEO.md)**.
 - **A bundle over ~2 GB silently loses half its data** (found 2026-08-06) — `file_packager` splits it
   and the page injects only the first chunk, so the engine boots into missing data and dies. The
   shipped 1.27 GiB bundle is under the threshold; adding the full movie set crosses it.

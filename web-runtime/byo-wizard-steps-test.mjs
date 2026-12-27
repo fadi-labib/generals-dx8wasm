@@ -41,7 +41,7 @@ async function fresh(caps) {
           music: { id: 'music', label: 'Music and sound effects', required: false, found: ['AudioZH.big'], missing: [], bytes: 512 * 1048576 },
           speech: { id: 'speech', label: 'Voices', required: false, found: ['SpeechZH.big'], missing: [], bytes: 544 * 1048576 }
         },
-        hasBase: true, bikCount: 70, bikBytes: 617 * 1048576,
+        hasBase: true,
         totalRequiredBytes: (345 + 822) * 1048576
       }),
       ingest: async () => ({ files: [] })
@@ -187,6 +187,66 @@ check(await page.evaluate(() => document.querySelector('#gxw-next').textContent)
   'the review\'s action button says Install');
 await page.close();
 
+// --- the optional videos ---
+// The fixtures above have no movies: nothing about videos may show in that import.
+async function atContent(caps, movieBytes) {
+  const p = await fresh(caps);
+  const shown = await p.evaluate(async (bytes) => {
+    const ctx = window.GXByoWizard.__ctx();
+    ctx.dirHandle = {}; ctx.caps = await window.GXByo.probeCapabilities();
+    ctx.scan = await window.GXByo.scanFolder();
+    if (bytes !== null) ctx.scan.groups.movies = { id: 'movies', label: 'Videos', required: false,
+      found: bytes ? ['EA_LOGO.bik', 'VS_small.bik'] : [], missing: [], bytes };
+    ctx.goTo('folder');
+    const folder = document.querySelector('#gxw-host').textContent;
+    ctx.goTo('content');
+    return folder;
+  }, movieBytes);
+  return { p, folder: shown };
+}
+const total = (p) => p.textContent('#gxw-total');
+const hostText = (p) => p.textContent('#gxw-host');
+{
+  const { p, folder } = await atContent(GOOD, 0);
+  let all = folder + await hostText(p);
+  await p.click('#gxw-next'); await p.click('#gxw-next'); all += await hostText(p);
+  check(!/video/i.test(all), 'a folder without movies: no screen of the import mentions videos');
+  await p.close();
+}
+{
+  const { p, folder } = await atContent(GOOD, 512 * 1048576);
+  check(/Videos/.test(folder) && /512 MB/.test(folder), 'the folder step lists the videos it found');
+  check(await p.isChecked('#gxw-group-movies') === false, 'videos are off by default');
+  check(/\+ 512 MB/.test(await hostText(p)), 'the size the videos add comes from the scanned folder');
+  const off = await total(p);
+  await p.click('#gxw-group-movies');
+  check(Math.abs(parseFloat(await total(p)) - parseFloat(off) - 0.5) < 0.011, 'choosing videos adds their size to the total');
+  check(!await p.$('#gxw-movies-ram'), 'no memory warning when files are read from disk on demand');
+  await p.click('#gxw-preset-skirmish');
+  check(await p.isChecked('#gxw-group-movies'), 'changing the preset keeps the videos choice');
+  await p.evaluate(() => { window.GXByo.opfsRequested = () => false; window.GXByoWizard.__refresh(); });
+  check(/512 MB more memory/.test(await p.textContent('#gxw-movies-ram')), 'the in-memory fallback says how much memory videos take');
+  await p.click('#gxw-next'); await p.click('#gxw-next');
+  check(/Videosincluded/.test(await hostText(p)), 'the review lists the videos');
+  await p.evaluate(() => { window.GXByoWizard.__ctx().skirmishOnly = true; window.GXByoWizard.__refresh(); });
+  check(/never plays them/.test(await hostText(p)), 'the review says Skirmish only never plays videos');
+  const sel = await p.evaluate(async () => {
+    let got; window.GXByo.ingest = async (d, o) => { got = o.selection; return { files: [{ name: 'EA_LOGO.bik', group: 'movies' }] }; };
+    window.GXByoWizard.__ctx().goTo('install'); await new Promise(r => setTimeout(r, 100)); return got;
+  });
+  check(sel.movies === true && sel.music === true && sel.speech === false, 'the choice reaches the import');
+  check(/1 video could not be read/.test(await hostText(p)), 'the last step says when a video was skipped');
+  // "Change what is installed" carries the videos over; this folder has none.
+  await p.evaluate(() => { const c = window.GXByoWizard.__ctx(); delete c.scan.groups.movies; c.selection.movies = true; c.skirmishOnly = false; c.goTo('review'); });
+  check(await p.isVisible('#gxw-movies-gone') && /Videoswill be removed/.test(await hostText(p)), 'the review warns that installed videos will be removed');
+  // What is stored already is replaced, so it counts as room.
+  const room = await p.evaluate(() => { const c = window.GXByoWizard.__ctx(); c.caps.freeBytes = 1; c.goTo('content');
+    const next = () => document.getElementById('gxw-next').disabled;
+    window.GXByoWizard.__refresh(); const without = next(); c.installedBytes = 1e12; window.GXByoWizard.__refresh(); return [without, next()]; });
+  check(room[0] === true && room[1] === false, 'files that are installed already count as free space: ' + room);
+  await p.close();
+}
+
 // --- the content step reached WITHOUT compat having run (C1) ---
 // Manage's "Change what is installed" and "Start over" after a failed repair both switch to the
 // first-run flow and jump straight to 'folder', so 'compat' -- the only thing that used to fill
@@ -231,7 +291,7 @@ async function freshBare(caps) {
           music: { id: 'music', label: 'Music and sound effects', required: false, found: ['AudioZH.big'], missing: [], bytes: 512 * 1048576 },
           speech: { id: 'speech', label: 'Voices', required: false, found: ['SpeechZH.big'], missing: [], bytes: 544 * 1048576 }
         },
-        hasBase: true, bikCount: 70, bikBytes: 617 * 1048576,
+        hasBase: true,
         totalRequiredBytes: (345 + 822) * 1048576
       })
     };

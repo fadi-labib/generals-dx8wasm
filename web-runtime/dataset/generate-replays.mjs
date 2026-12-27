@@ -14,17 +14,18 @@
 //   CAPGPU=1 node web-runtime/dataset/generate-replays.mjs
 //   CAPGPU=1 N=5 OUT=build/dataset/sample MAX_FRAMES=18000 node web-runtime/dataset/generate-replays.mjs
 //
+// Env: AI_LOG=1 also writes <id>.decisions.ndjson, the AI's decisions (engine flag -ailog).
 // Env: GX_SAVE_PAGE_LOG=1 writes <id>.console.log (all page console lines) next to each match.
 // Env: N (default 1), OUT (default build/dataset/replays, gitignored), GEN_SEED (default 1),
 //      MAX_FRAMES (default 36000 = 20 game minutes; 0 = until a side is defeated),
 //      MAPS / FACTIONS / DIFFS (comma-separated pools; ';' separates MAPS because map names have
-//      spaces), PORT (default 8230), MATCH_TIMEOUT_MS, GX_BUILD_DIR (default the Release tree).
+//      spaces), LOGIC_BATCH (default 30, logic frames per drawn frame), PORT (default 8230), MATCH_TIMEOUT_MS, GX_BUILD_DIR (default the Release tree).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
 import { withSession } from '../../scripts/cdp-session.mjs';
 import {
   ENG, sleep, requireGpu, startServer, waitForServerUp, stopServer, withDeadline, evalValue,
-  readPageFile, buildStamp, sha256, parseReplay, parseGameOptions, REPLAY_PATH, FAST_CHROME_FLAGS,
+  readPageFile, buildStamp, sha256, parseReplay, parseGameOptions, REPLAY_PATH, DECISIONS_PATH, FAST_CHROME_FLAGS,
 } from './lib.mjs';
 
 const NAME = 'generate-replays.mjs';
@@ -39,7 +40,10 @@ export const DEFAULT_FACTIONS = [
   'FactionChinaTankGeneral', 'FactionChinaInfantryGeneral', 'FactionChinaNukeGeneral',
   'FactionGLAToxinGeneral', 'FactionGLADemolitionGeneral', 'FactionGLAStealthGeneral',
 ];
-export const DEFAULT_DIFFS = ['easy', 'medium', 'hard'];
+export const DEFAULT_DIFFS = ['easy', 'medium', 'hard'];   // 'maverick' is opt-in (DIFFS=...), so GEN_SEED plans stay what they were
+
+// Logic frames per drawn frame. The simulation does not depend on it (docs/DATASET.md), only speed does.
+const LOGIC_BATCH = Number(process.env.LOGIC_BATCH || 30);
 
 function mulberry32(a) {
   return () => {
@@ -65,6 +69,18 @@ export function planMatches({ n, genSeed, maps, factions, diffs }) {
   return plans;
 }
 
+// The engine's '[DATASET] <name> k=v k=v' summary lines (DatasetDump.cpp matchSummary) as objects.
+export function parseSummary(logs) {
+  const kv = (l) => Object.fromEntries(l.split(' ').slice(2).filter((t) => t.includes('=')).map((t) => {
+    const i = t.indexOf('='); const v = t.slice(i + 1);
+    return [t.slice(0, i), v === '' || isNaN(Number(v)) ? v : Number(v)];
+  }));
+  const of = (name) => logs.filter((l) => l.startsWith(`[DATASET] ${name} `)).map(kv);
+  return { players: of('dataset.player').sort((a, b) => a.slot - b.slot), speed: of('dataset.speed')[0] || null,
+    slowest: String(of('dataset.slowest')[0]?.list || '').split(',').filter(Boolean).map((x) => x.split(':').map(Number)),
+    slow_steps: of('dataset.slow'), preload_ms: of('dataset.preload')[0]?.ms ?? null };
+}
+
 const gxotel = (logs) => logs.filter((l) => l.startsWith('[gxotel] ')).map((l) => l.slice(9));
 
 function lastLogicFrame(logs) {
@@ -81,20 +97,24 @@ function lastLogicFrame(logs) {
 // finished, not a sleep.
 export async function generateOne(plan, { out, id, port, maxFrames, timeoutMs, gpu = !!process.env.CAPGPU }) {
   if (!process.env.GX_CHROME_FLAGS) process.env.GX_CHROME_FLAGS = FAST_CHROME_FLAGS;
+  const tune = plan.tune || ['', ''];
   const extra = ['-aivsai', '-factions', plan.factions.join(','), '-aidiffs', plan.diffs.join(','),
-    '-gameseed', String(plan.seed), '-maxframes', String(maxFrames)].join(' ');
+    '-gameseed', String(plan.seed), '-maxframes', String(maxFrames),
+    ...tune.flatMap((t, s) => (t ? ['-aitune', `${s}:${t}`] : [])), ...(plan.aiLog ? ['-ailog'] : []),
+    ...(LOGIC_BATCH > 1 ? ['-logicbatch', String(LOGIC_BATCH)] : []), ...(plan.flags || [])].join(' ');
   const stamp = buildStamp();
   const t0 = Date.now();
   const srv = startServer(port, { map: plan.map, extra });
   await waitForServerUp(srv);
-  let replay = null; let endLine = null; let logsCopy = []; let logsRef = null;
+  let replay = null; let decisions = null; let endLine = null; let logsCopy = []; let logsRef = null;
   try {
     await withDeadline(withSession(srv.url, async ({ send, sessionId, logs }) => {
       logsRef = logs;
       let lastReport = Date.now(); let lastFrameSeen = null;
       while (!endLine) {
         endLine = logs.find((l) => l.startsWith('[DATASET] dataset.match_end')) || null;
-        const bad = logs.find((l) => l.includes('[MAP] no objects') || l.startsWith('[DATASET] unknown faction'));
+        const bad = logs.find((l) => l.includes('[MAP] no objects') || l.startsWith('[DATASET] unknown faction')
+          || l.startsWith('[DATASET] dataset.tune_error') || l.startsWith('[EXCEPTION]') || l.includes('Aborted('));
         if (bad) throw new Error(`engine reported: ${bad}`);
         if (endLine) break;
         if (Date.now() - lastReport > 60000) {
@@ -120,6 +140,7 @@ export async function generateOne(plan, { out, id, port, maxFrames, timeoutMs, g
         if (fc > 0) { replay = await readPageFile(send, sessionId, REPLAY_PATH); break; }
         await sleep(500);
       }
+      if (plan.aiLog) decisions = await readPageFile(send, sessionId, DECISIONS_PATH);
       logsCopy = logs.slice();
     }, { gpu, windowSize: [800, 600] }), timeoutMs, `[${id}] match`);
   } finally {
@@ -141,10 +162,11 @@ export async function generateOne(plan, { out, id, port, maxFrames, timeoutMs, g
     created: new Date().toISOString(),
     build: stamp,
     map: plan.map,
-    slots: [0, 1].map((s) => ({ slot: s, faction: plan.factions[s], ai_difficulty: plan.diffs[s] })),
+    slots: [0, 1].map((s) => ({ slot: s, faction: plan.factions[s], ai_difficulty: plan.diffs[s], ...(tune[s] ? { ai_tune: tune[s] } : {}) })),
     seed: plan.seed,
     max_frames: maxFrames,
     end: { reason: end.reason, frame: end.frame, winner_player_index: end.winner },
+    summary: parseSummary(logsCopy),
     frame_count: parsed.header.frameCount,
     replay_commands: parsed.commands.length,
     wall_ms: wallMs,
@@ -154,6 +176,7 @@ export async function generateOne(plan, { out, id, port, maxFrames, timeoutMs, g
     telemetry_records: gxotel(logsCopy).length,
   };
   writeFileSync(join(out, `${id}.rep`), replay);
+  if (decisions) writeFileSync(join(out, `${id}.decisions.ndjson`), decisions);
   writeFileSync(join(out, `${id}.json`), JSON.stringify(sidecar, null, 2) + '\n');
   return sidecar;
 }
@@ -175,7 +198,7 @@ async function main() {
   let ok = 0;
   for (let i = 0; i < plans.length; i++) {
     const id = `m${String(genSeed).padStart(4, '0')}-${String(i).padStart(4, '0')}`;
-    const p = plans[i];
+    const p = { ...plans[i], aiLog: process.env.AI_LOG === '1' };
     console.error(`${NAME}: [${id}] ${p.map} ${p.factions.join(' vs ')} (${p.diffs.join('/')}) seed=${p.seed}`);
     try {
       const s = await generateOne(p, { out, id, port, maxFrames, timeoutMs });

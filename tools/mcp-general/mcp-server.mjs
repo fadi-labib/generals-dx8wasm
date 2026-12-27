@@ -43,8 +43,14 @@ import { renderReport } from './report.mjs';
 // original wire message kept at the end in parentheses for debugging; any
 // other control-channel error (e.g. "browser disconnected") keeps the old
 // plain shape.
-function explainControlError(message) {
+// `ended` is the last delivered snapshot when it said won or lost: the engine leaves the match a few
+// seconds after the end and then answers nothing, which must not read like a crash.
+function explainControlError(message, ended) {
   if (/reply timeout/.test(message)) {
+    if (ended) {
+      return `The match is over: you ${ended.match}. The game stops answering after the end of a match; that is ` +
+        `normal. Stop playing. To play again, the user reloads the game page. (${message})`;
+    }
     return 'The game tab is connected but the game did not answer within 10 s. The match may ' +
       'still be loading, may have ended (game-over screen), or the game may have stalled. Call ' +
       'get_game_state again in a few seconds; if it keeps timing out for a minute, stop and tell ' +
@@ -136,7 +142,8 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
   // current (newer) baseline -- that comparison runs backwards in time and
   // is not meaningful -- it is flagged `{stale: true}` instead, and the
   // baseline is left exactly where it was.
-  let lastLook = null;
+  let lastLook = null, lastLookTab;   // lastLookTab: control.connections at that look
+  const isOver = (o) => o?.match === 'won' || o?.match === 'lost';
   const isStaleLook = (raw) => !!(lastLook && raw.match_id === lastLook.match_id &&
     Number.isFinite(raw.frame) && Number.isFinite(lastLook.frame) && raw.frame < lastLook.frame);
   const isNewerLook = (raw) => !lastLook || raw.match_id !== lastLook.match_id ||
@@ -152,7 +159,7 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
     const changes = stale ? { stale: true } : computeChanges(lastLook, raw);
     const alerts = computeAlerts(raw);
     const losses_since_last_observe = deliveredLosses(raw);
-    if (isNewerLook(raw)) lastLook = raw;
+    if (isNewerLook(raw)) { lastLook = raw; lastLookTab = control.connections; }
     return shapeSnapshot({ ...raw, losses_since_last_observe, changes, alerts }).view;
   };
 
@@ -259,7 +266,8 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
           const start = obs.frame;
           let lastGood = obs; // last snapshot of THIS match
           let interrupted = null;
-          while (obs.frame - start < seconds * FPS && Date.now() - t0 < waitWallCapMs) {
+          // Nothing happens after the end, and the engine soon stops answering: return at once.
+          while (!isOver(obs) && obs.frame - start < seconds * FPS && Date.now() - t0 < waitWallCapMs) {
             if (signal?.aborted) return cancelledReply();
             await sleepAbortable(500, signal);
             if (signal?.aborted) return cancelledReply();
@@ -292,6 +300,7 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
             result = {
               accepted: true,
               completed,
+              ...(isOver(obs) ? { match_over: true } : {}),
               waited_game_seconds: (obs.frame - start) / FPS,
               wall_seconds: (Date.now() - t0) / 1000,
               frame: obs.frame,   // backward compat: top-level frame, mirrors state.frame
@@ -325,7 +334,9 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
       // baseline moves: the next delivered reply still covers its losses.
       return {
         isError: true,
-        content: [{ type: 'text', text: explainControlError(e && e.message ? e.message : String(e)) }],
+        content: [{ type: 'text', text: explainControlError(e && e.message ? e.message : String(e), 
+          // A reloaded page is loading a new match, whatever the last one ended with.
+          isOver(lastLook) && control.connections === lastLookTab ? lastLook : null) }],
       };
     }
     // The observation / apply reply is one JSON object; the first text block
@@ -342,6 +353,13 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
     // list_regions never anticipated, or any future renderer bug) still
     // must reach the model as a normal tool result -- the JSON block always
     // has the real data.
+    // The engine names every AI team it touched (60 and more): noise for the model, which only needs
+    // to see its own request confirmed.
+    if (name === 'set_team_priorities' && Array.isArray(result?.active_teams)) {
+      const { active_teams, ...rest } = result;
+      const missed = result.unmatched ?? [];
+      result = { ...rest, set: (args?.teams ?? []).filter((t) => !missed.includes(t.unit)), teams_changed: active_teams.length };
+    }
     let report;
     try {
       report = renderReport(name, result);

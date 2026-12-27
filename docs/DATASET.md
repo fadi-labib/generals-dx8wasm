@@ -88,7 +88,11 @@ flags the engine behaves exactly as before:
 |---|---|
 | `-aivsai` | With `-file <map>`: slot 0 becomes a computer player too, so both slots are AISkirmishPlayer and the local player is an observer. Logic runs once per render (no 30 fps cap), and the replay camera is not recorded. |
 | `-factions A,B` | Player templates for slots 0 and 1 (default USA and China). |
-| `-aidiffs a,b` | `easy`, `medium` or `hard` per slot. |
+| `-aidiffs a,b` | `easy`, `medium`, `hard` or `maverick` per slot. |
+| `-aitune S:Key=Value,...` | Override AI pacing values for slot S (0 or 1) only. See "Tuning the AI". |
+| `-ailog` | Write the AI's decisions to `/tmp/gxdataset/decisions.ndjson`. |
+| `-logicbatch N` | Run N logic frames per drawn frame. The generator uses 30 (`LOGIC_BATCH`). |
+| `-preloadsides` | On the loading screen, load the models of the factions in the match. Not limited to `-aivsai`. See "Stalls". |
 | `-gameseed N` | Game seed (default 1, as before). |
 | `-maxframes N` | End the match at logic frame N if nobody has won. |
 | `-statedump K` | During replay playback, write the state every K frames to `/tmp/gxdataset/states.ndjson` (MEMFS), fast-forwarded. |
@@ -124,6 +128,113 @@ real commands.
 
 `-aivsai` records the local slot as -1 (observer). The CRC comparator only checks CRCs from the
 recorded local slot, so this is what makes playback compare the observer's CRCs at all.
+
+### Match summary and decision log
+
+Before `dataset.match_end` the engine prints one `dataset.player` line per AI (money, units, structures,
+built, lost, killed, earned, spent) and one `dataset.speed` line (logic time per frame: mean, percentiles,
+the slowest frame and how many objects were alive). They land in the sidecar as `summary`.
+
+With `-ailog` (`AI_LOG=1`) the engine also writes one line per AI decision:
+`{"frame":2791,"slot":0,"text":"pick team ... from ..."}`. The texts are the messages the skirmish AI has
+always sent to EA's script debugger, plus `pick team X from <candidates>` and `build structure X`. `slot` is
+the AI that was updated last, so a map script's own message can carry the wrong slot.
+
+### Stalls
+
+`dataset.slowest` lists the ten slowest logic frames, and `dataset.slow` names the steps of an operation that took
+over 10 ms (AI building placement and Maverick's economy routine are instrumented). Both are in the sidecar summary.
+
+Measured 2026-12-26, Release build, Tournament Desert, 6000 frames, on a busy PC, so read the milliseconds as rough:
+
+- **The first building of each type stalled the game**, typically 20 to 110 ms and once 354 ms, nearly all of it while its
+  model loaded. `-preloadsides` moves that to the loading screen. USA vs GLA, two pairs of runs: 9 and 6 frames above
+  33 ms without it, 0 and 0 with it. It added 1.6 to 3.4 s of loading, and 42 MB of heap for two General factions.
+  Replay CRCs were identical with and without it (10 of 10, both faction pairs). The website turns it on, except on
+  touch devices (2026-12-27). There a match used about 180 MB more heap (593 against 410 MB). A player with it and one
+  without it played 4,150 frames together and their state checksums agreed. Only logic time was measured, so stalls in
+  drawing are not covered.
+- **Maverick stalls about every 15 s** (15 to 96 ms). The time is in the supply step of `doAdaptiveEconomy`: it looks for a
+  legal place for a supply centre by trying one position after another. Since 2026-12-27 a place where that failed is not
+  searched again for 2 minutes: 40 matches had 113 such stalls above 10 ms, about 7 per game hour (median 27 ms, worst
+  187 ms). The two measurements are not like for like. Replays recorded with a Maverick player before this change may
+  play out differently.
+
+### Does running faster change the match?
+
+No. Checked 2026-12-26 on one Tournament Desert match with the CRCs the game writes into the replay every 600
+frames: batch 1 and batch 30 were identical (Maverick vs Hard, 3600 frames, 6 CRCs, and the same decision log), and
+the live v0.4.0 engine and this one were identical (Hard vs Hard, 7200 frames, 12 CRCs).
+
+## AI tournament
+
+`tournament.mjs` answers "is AI A stronger than AI B?". It plays pairs: same map, factions, start positions and
+seed, with the two AIs swapped, so a strong faction cannot decide the result.
+
+```bash
+CAPGPU=1 A=maverick B=hard PAIRS=20 JOBS=3 node web-runtime/dataset/tournament.mjs
+```
+
+It prints the wins and a 95% range for A's share of the decided matches. If that range includes 50%, the
+tournament has not shown a difference. Re-running with the same `OUT` resumes; another build or setup is refused.
+
+### Result: Maverick vs Hard (2026-12-26)
+
+40 matches (20 side-swapped pairs, seed 2026, 60 game minutes at most): **Hard won 26, Maverick won 9, 5 had no
+winner.** That is 26% of the decided matches for Maverick (95% range 14% to 42%). Hard won both sides of 6 pairs,
+Maverick of none. Medians per match:
+
+| | Maverick | Hard |
+|---|---|---|
+| Money earned | 99,974 | 92,544 |
+| Units built | 211 | 207 |
+| Units killed | 177 | 202 |
+| Enemy buildings destroyed | 5 | 18 |
+
+It earns as much, but destroys far fewer buildings.
+
+### Why Maverick loses: too many supply centers, probably (2026-12-27)
+
+From minute 1 Maverick builds supply centers instead of its base. Same faction, place, map and seed, 40 comparisons:
+3.1 supply centers against Hard's 1.55 after 4 minutes, fewer other buildings (10.5 against 13.2) and fewer attack
+teams (3.4 against 4.4). It does not earn more for it.
+
+Parts of Maverick can be switched per slot with `-aitune`: `MavTactics`, `MavWaves`, `MavRetreats`, `MavEconomy`,
+`MavSupplySkip` (on by default), and two candidates that are off by default: `MavExpandPace` (one more supply center every
+4 minutes) and `MavExpandSide` (none closer to the enemy than to us). Against Hard, 40 matches each, seed 4001:
+
+| Maverick | Won | Lost | No winner | Same match better / worse than unchanged |
+|---|---|---|---|---|
+| unchanged | 8 | 28 | 4 | |
+| `MavExpandPace=1` | 11 | 22 | 7 | 11 / 4 |
+| `MavExpandPace=1,MavExpandSide=1` | 13 | 21 | 6 | 11 / 3 |
+| `MavEconomy=0` | 11 | 21 | 8 | 11 / 3 |
+
+All three point the same way, but they share one baseline and none is proven (sign test p 0.06 to 0.12). The switches
+stay off until 150 new matches each (seed 9001) decide. Even the best variant still loses more than it wins.
+
+## Tuning the AI
+
+`tune-ai.mjs` searches ten pacing values of `AIData.ini` (`SPACE` in the file). Random candidates play the stock AI
+of the same level, the better half goes on, and the winner is judged on matches no round has used. Only that final
+number counts.
+
+```bash
+CAPGPU=1 LEVEL=hard JOBS=3 node web-runtime/dataset/tune-ai.mjs
+```
+
+`AIData` is one object shared by all players, so `-aitune` gives one slot its own copy. A match recorded with it cannot
+be played back (`replay-to-states.mjs` refuses it). `StructureSeconds` is 0 in the stock file, so `StructuresWealthyRate` and
+`StructuresPoorRate` have no effect and are not searched.
+
+### Result: tuning Hard did not help (2026-12-27)
+
+12 candidates, 286 matches. The best one (`TeamSeconds=3.9,Wealthy=2816,Poor=540,TeamsWealthyRate=2.15,`
+`TeamsPoorRate=0.87,TeamResourcesToStart=0.36,RebuildDelayTimeSeconds=10,SupplyCenterSafeRadius=192,`
+`MaxRecruitRadius=865,SkirmishBaseDefenseExtraDistance=133`) won 22 to 16 on the tuner's unseen matches, which proves
+nothing. In a separate run of 150 new matches (75 pairs, seed 770001) it won 66, stock Hard won 61, and 23 had no winner:
+52% of the decided matches (95% range 43% to 60%). **Not adopted.** A gain of a few points is still possible, but this
+search found no large one.
 
 ## Formats
 

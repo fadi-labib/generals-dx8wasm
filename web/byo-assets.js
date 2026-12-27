@@ -61,6 +61,39 @@
     return file.size > 0 ? file : null;
   }
 
+  // The movies in the picked folder, as [{ name, dir, path, group, file }] under their stored
+  // names. Each directory is listed once and matched without regard to case. An absent directory,
+  // an absent movie, an empty one and an unknown extra file are all normal and simply not returned.
+  async function findMovies(dirHandle) {
+    var out = [], listed = {}, wanted = window.GXByoGroups.looseFor({ movies: true });
+    for (var i = 0; i < wanted.length; i++) {
+      var w = wanted[i];
+      if (!listed[w.dir]) {
+        var here = listed[w.dir] = {}, dir = dirHandle, parts = w.dir.split('/');
+        try {
+          for (var p = 0; dir && p < parts.length; p++) dir = await childDir(dir, parts[p]);
+          if (dir) for await (var e of dir.values()) {
+            if (e.kind === 'file') here[e.name.toLowerCase()] = e;
+          }
+        } catch (err) { console.warn('[byo] could not list ' + w.dir + ':', err); }
+      }
+      var fh = listed[w.dir][w.name.toLowerCase()];
+      if (!fh) continue;
+      try {
+        var file = await fh.getFile();
+        if (file.size > 0) out.push({ name: w.name, dir: w.dir, path: w.path, group: w.group, file: file });
+      } catch (err2) { console.warn('[byo] could not open ' + w.path + ' (skipping):', err2); }
+    }
+    return out;
+  }
+  async function childDir(dir, name) {
+    try { return await dir.getDirectoryHandle(name, { create: false }); } catch (e) {}
+    for await (var e2 of dir.values()) {
+      if (e2.kind === 'directory' && e2.name.toLowerCase() === name.toLowerCase()) return e2;
+    }
+    return null;
+  }
+
   // ---- errors the player can act on ----
   //
   // The raw DOMException names are what used to reach the install screen. Each of these has a
@@ -92,9 +125,24 @@
   //
   // Chunked through File.slice so nothing larger than one chunk is ever in memory: the biggest
   // archive is ~330 MB. Returns the hex digest for the manifest.
+  //
+  // A file that is already stored with the same bytes is not written again. That is what lets
+  // Manage add the videos to an existing install: the running game holds every archive open, so
+  // writing one fails, while reading it back to compare does not.
   var CHUNK = 8 * 1048576;
+  async function alreadyStored(assetDir, relPath, blob, label) {
+    var M = window.GXByoManifest, have;
+    try { have = await (await M.handleAt(assetDir, relPath)).getFile(); } catch (e) { return null; }
+    if (have.size !== blob.size) return null;
+    var got;
+    try { got = await M.hashBlob(have); } catch (e) { return null; }
+    try { return await M.hashBlob(blob) === got ? got : null; }
+    catch (e) { throw readError(e, label); }
+  }
   async function writeVerified(assetDir, relPath, blob, onBytes, label) {
     var M = window.GXByoManifest, name = label || relPath;
+    var same = await alreadyStored(assetDir, relPath, blob, name);
+    if (same) { if (onBytes) onBytes(blob.size); return same; }
     var parts = relPath.split('/');
     var dir = assetDir;
     for (var i = 0; i < parts.length - 1; i++) dir = await dir.getDirectoryHandle(parts[i], { create: true });
@@ -221,13 +269,25 @@
         else console.warn('[byo] not found (skipping):', wanted[i].name);
         continue;
       }
-      found.push({ name: wanted[i].name, group: wanted[i].group, file: file });
+      found.push({ name: wanted[i].name, path: wanted[i].name, group: wanted[i].group, file: file });
       total += file.size;
+    }
+    var archives = found.length;
+
+    // The videos, only when chosen (or when a repair names one). Never required.
+    var only = opts.only && opts.only.map(function (n) { return n.toLowerCase(); });
+    if (only ? only.some(function (n) { return /\.bik$/.test(n); }) : G.enabled('movies', selection)) {
+      status('Checking the videos');
+      (await findMovies(dirHandle)).forEach(function (m) {
+        if (only && only.indexOf(m.name.toLowerCase()) < 0) return;
+        found.push(m);
+        total += m.file.size;
+      });
     }
 
     // A first run that finds no archive at all has the wrong folder; say that plainly rather
     // than listing eight missing files.
-    if (found.length === 0 && !opts.only) {
+    if (archives === 0 && !opts.only) {
       throw new Error('No game files found here — pick the folder that contains INIZH.big.');
     }
 
@@ -247,7 +307,7 @@
     // so for repairs the emptiness check sits after the Data/Scripts pass below and fires only
     // if the run genuinely copies nothing.
 
-    await checkSpace(assetDir, found.map(function (f) { return { path: f.name, size: f.file.size }; }));
+    await checkSpace(assetDir, found.map(function (f) { return { path: f.path, size: f.file.size }; }));
 
     var GB = 1073741824, written = 0, entries = [];
     function tick(n) {
@@ -257,8 +317,15 @@
     }
     for (var j = 0; j < found.length; j++) {
       status('Copying ' + found[j].name + ' (' + (j + 1) + '/' + found.length + ')');
-      var sha = await writeVerified(assetDir, found[j].name, found[j].file, tick, found[j].name);
-      entries.push({ name: found[j].name, path: found[j].name,
+      var sha;
+      try { sha = await writeVerified(assetDir, found[j].path, found[j].file, tick, found[j].name); }
+      catch (e) {
+        // An unreadable video costs that video, not the install.
+        if (found[j].group !== 'movies' || !e || e.code !== 'source-unreadable') throw e;
+        console.warn('[byo] ' + e.message + ' (skipping this video)');
+        continue;
+      }
+      entries.push({ name: found[j].name, path: found[j].path,
         size: found[j].file.size, group: found[j].group, sha256: sha });
     }
 
@@ -275,10 +342,8 @@
     // WaterPlane - 32 .tga water textures, same story: absent means wrong-looking water, not a
     //              crash, so nothing automated would ever have noticed.
     //
-    // Data/Movies and Data/English are deliberately NOT here. They are ~282 MB of Bink video, and
-    // cinematics do not reach the player at all yet (RESULTS-2026-08-06-byo-wizard-and-findings.md
-    // §2b). Importing a quarter of a gigabyte to feed a path known to be broken would be a poor
-    // trade; revisit when that bug is fixed.
+    // Data/Movies and Data/English/Movies are deliberately NOT here: this list is copied on every
+    // run, repairs included, and they are ~282 MB. They are the optional 'movies' group above.
     var LOOSE_DATA_DIRS = ['Scripts', 'Cursors', 'WaterPlane'];
     for (var li = 0; li < LOOSE_DATA_DIRS.length; li++) {
       var sub = LOOSE_DATA_DIRS[li];
@@ -303,7 +368,8 @@
     // Nothing at all was copied -- no archive matched and no loose script file existed either.
     // This is the only condition that genuinely means "there is no game data here", and it is
     // checked after both passes so a scripts-only repair is not accused of it.
-    if (entries.length === 0) {
+    // A repair of videos alone may find none of them; they are optional, so that is not an error.
+    if (entries.length === 0 && !(only && only.every(function (n) { return /\.bik$/.test(n); }))) {
       throw new Error('No game files found here — pick the folder that contains INIZH.big.');
     }
 
@@ -312,7 +378,12 @@
     var files = entries;
     if (prev) {
       var byPath = {};
-      prev.files.forEach(function (f) { byPath[f.path] = f; });
+      prev.files.forEach(function (f) {
+        // A video this repair was asked for and did not find is dropped, not kept as damaged:
+        // otherwise the same repair would be offered on every boot.
+        if (/\.bik$/i.test(f.name) && only.indexOf(f.name.toLowerCase()) >= 0) return;
+        byPath[f.path] = f;
+      });
       entries.forEach(function (f) { byPath[f.path] = f; });
       files = Object.keys(byPath).map(function (k) { return byPath[k]; });
     }
@@ -320,7 +391,7 @@
     var manifest = {
       schema: 1,
       createdAt: new Date().toISOString(),
-      selection: selection,
+      selection: recordedSelection(selection, files),
       skirmishOnly: !!opts.skirmishOnly,
       files: files
     };
@@ -332,6 +403,14 @@
     if (window.GXByoHandle) await window.GXByoHandle.save(dirHandle);
 
     return manifest;
+  }
+
+  // What the manifest says is installed. `movies` is there only when a video really is: an install
+  // without them keeps the manifest it always had.
+  function recordedSelection(selection, files) {
+    var out = { music: !!selection.music, speech: !!selection.speech };
+    if (files.some(function (f) { return f.group === 'movies'; })) out.movies = true;
+    return out;
   }
 
   // Single-FILE import: a .gxpkg is a plain uncompressed ustar of the retail layout (made by
@@ -381,6 +460,7 @@
       var base = name.split('/').pop();
       var dest = null, group = 'core';
       if (/\.big$/i.test(base)) { dest = base; group = G.groupOf(base) || 'core'; }
+      else if (G.moviePath(name)) { dest = G.moviePath(name); base = dest.split('/').pop(); group = 'movies'; }
       else if (name.indexOf('Data/') === 0) dest = name;
       if (!dest || size === 0) continue;
       plan.push({ name: base, path: dest, size: size, group: group, off: dataOff });
@@ -414,7 +494,7 @@
       entries.push({ name: p.name, path: p.path, size: p.size, group: p.group, sha256: sha });
     }
     var manifest = { schema: 1, createdAt: new Date().toISOString(),
-      selection: { music: true, speech: true }, skirmishOnly: false, files: entries };
+      selection: recordedSelection({ music: true, speech: true }, entries), skirmishOnly: false, files: entries };
     await window.GXByoManifest.write(assetDir, manifest);
     progress(1, 'Done');
     // No folder handle to save: a package import has no repair source. The boot verifier
@@ -427,8 +507,8 @@
   // Without this, every archive is copied OPFS -> MEMFS at boot: ~1.3 GiB of the player's own
   // data, held in the wasm heap for the whole session, when it is already sitting in storage.
   // On the default path the archive list goes to an I/O worker instead and the engine reads
-  // ranges through it on demand (dx8wasm_opfs_read). Loose Data/Scripts files are kilobytes and
-  // are still written to MEMFS, so only the archives change.
+  // ranges through it on demand (dx8wasm_opfs_read). The videos go the same way. Loose Data/Scripts
+  // files are kilobytes and are still written to MEMFS.
   //
   // Default ON as of the wizard (spec D1). The wizard tells the player their game data lives on
   // their disk and is read as needed; that is only true on this path, so shipping it opt-in
@@ -497,8 +577,61 @@
     window.__gxOpfs = { on: true, sync: ready.sync, async: ready.async, addr: addr,
       files: entries.map(function (f) { return f.name; }) };
     console.log('[byo] OPFS on-demand reads active: ' + ready.sync + ' sync handle(s), ' +
-      ready.async + ' async fallback(s), ' + entries.length + ' archive(s) NOT copied to RAM');
+      ready.async + ' async fallback(s), ' + entries.length + ' file(s) NOT copied to RAM');
     return true;
+  }
+
+  // The engine's table of on-demand files (GX_OPFS_MAX in dx8wasm). It ignores entries past the
+  // end, so a file that does not fit must be copied to RAM instead of registered. 22 archives and
+  // 41 videos fit; a package with extra archives may not.
+  var ON_DEMAND_MAX = 64;
+
+  // Videos stored but not in the manifest: deselected since, or left by an interrupted import. The
+  // engine plays any movie it finds, so they are deleted before the mount. This happens at boot and
+  // not when the player deselects them, because the running game still has the files open then.
+  // An import lists its files in the manifest only at the end, so until then a second tab that boots
+  // the game would take them for leftovers. Imports hold this lock; the clean-up skips when it is taken.
+  function withImportLock(skipIfBusy, work) {
+    if (!navigator.locks) return work();
+    return navigator.locks.request('gx-byo-import', { ifAvailable: skipIfBusy }, function (lock) {
+      return lock ? work() : undefined;
+    });
+  }
+
+  async function removeStrayMovies(assetDir, manifest) {
+    var known = {}, dirs = window.GXByoGroups.GROUPS.movies.loose;
+    manifest.files.forEach(function (f) { known[f.path] = true; });
+    for (var i = 0; i < dirs.length; i++) {
+      var dir = assetDir, parts = dirs[i].dir.split('/'), names = [];
+      try {
+        for (var p = 0; p < parts.length; p++) dir = await dir.getDirectoryHandle(parts[p], { create: false });
+        for await (var e of dir.values()) {
+          if (e.kind === 'file' && /\.bik$/i.test(e.name) && !known[dirs[i].dir + '/' + e.name]) names.push(e.name);
+        }
+      } catch (err) { continue; }                       // no such directory: the normal case
+      for (var n = 0; n < names.length; n++) {
+        try { await dir.removeEntry(names[n]); }
+        catch (err2) { console.warn('[byo] could not remove ' + names[n] + ':', err2); }
+      }
+    }
+  }
+
+  // The stored videos, as { name, stored, path, size }: `stored` is where the file is in OPFS,
+  // `path` where the engine looks for it. English first, as the engine does; largest first after
+  // that, so if the on-demand table ever fills up only small ones are copied to RAM.
+  async function storedMovies(assetDir) {
+    var G = window.GXByoGroups, out = [];
+    async function walk(dir, prefix) {
+      for await (var e of dir.values()) {
+        if (e.kind === 'directory') { await walk(e, prefix + e.name + '/'); continue; }
+        var to = G.moviePath(prefix + e.name);
+        if (to) out.push({ name: to.split('/').pop(), stored: prefix + e.name, path: to, size: (await e.getFile()).size });
+      }
+    }
+    try { await walk(await assetDir.getDirectoryHandle('Data', { create: false }), 'Data/'); } catch (e2) {}
+    function rank(m) { return m.path.indexOf('Data/English/') === 0 ? 0 : 1; }
+    out.sort(function (a, b) { return rank(a) - rank(b) || b.size - a.size; });
+    return out;
   }
 
   // Recursively copy OPFS assets into the emscripten FS (MEMFS) at the root, matching the
@@ -509,7 +642,8 @@
     // With ?opfs=1, hand the top-level archives to the I/O worker and skip copying them. The
     // list is gathered before the walk so a worker failure can still fall back to copying
     // everything.
-    var served = {};
+    var served = {}, movies = await storedMovies(assetDir), engineName = {};
+    movies.forEach(function (m) { engineName[m.stored] = m.path; });
     if (opfsRequested()) {
       var entries = [];
       for await (var top of assetDir.values()) {
@@ -517,9 +651,19 @@
           entries.push({ name: top.name, path: OPFS_DIR + '/' + top.name, size: (await top.getFile()).size });
         }
       }
-      if (entries.length && await mountViaOpfs(Module, entries)) {
+      // The engine finds a registered file by its bare name, so one name can be registered once.
+      var taken = {};
+      if (entries.length) movies.forEach(function (m) {
+        if (taken[m.name] || entries.length >= ON_DEMAND_MAX) return;
+        taken[m.name] = true;
+        entries.push({ name: m.name, path: OPFS_DIR + '/' + m.stored, size: m.size, movie: m });
+      });
+      if (entries.length && await mountViaOpfs(Module, entries.map(function (e) {
+        return { name: e.name, path: e.path, size: e.size };
+      }))) {
         entries.forEach(function (e) {
-          served[e.name] = true;
+          served[e.movie ? e.movie.stored : e.name] = true;
+          if (e.movie) return;            // its placeholder is written by the walk below
           // A ZERO-BYTE placeholder still has to exist in MEMFS. The engine discovers archives
           // by globbing the filesystem — StdBIGFileSystem::loadBigFilesFromDirectory asks
           // TheLocalFileSystem for "*.big" — so an archive that is not listed there is never
@@ -541,9 +685,13 @@
           await walk(entry, path + '/');
         } else {
           if (prefix === '' && served[entry.name]) continue;   // served from OPFS on demand
+          // A video served on demand still needs an empty file in place: the engine asks whether
+          // EA_LOGO.BIK exists before it decides to play the intro.
           var file = await entry.getFile();
-          var buf = new Uint8Array(await file.arrayBuffer());
-          Module.FS.writeFile('/' + path, buf);
+          var buf = served[path] ? new Uint8Array(0) : new Uint8Array(await file.arrayBuffer());
+          var to = '/' + (engineName[path] || path);
+          if (engineName[path]) Module.FS.mkdirTree(to.slice(0, to.lastIndexOf('/')));
+          Module.FS.writeFile(to, buf);
         }
       }
     }
@@ -600,17 +748,6 @@
       catch (e) {}
     }
 
-    // Cinematics never reach the player in a browser tab, so they no longer feed a group — but
-    // the .bik count/size is still reported so a later step can tell the player what was found.
-    var bikCount = 0, bikBytes = 0;
-    try {
-      for await (var entry of dirHandle.values()) {
-        if (entry.kind === 'file' && /\.bik$/i.test(entry.name)) {
-          bikCount++; bikBytes += (await entry.getFile()).size;
-        }
-      }
-    } catch (e) {}
-
     var ids = Object.keys(G.GROUPS);
     for (var i = 0; i < ids.length; i++) {
       var def = G.GROUPS[ids[i]];
@@ -622,6 +759,12 @@
         if (!sf) { missing.push(wanted[j]); continue; }
         found.push(wanted[j]);
         bytes += sf.size;
+      }
+
+      if (def.loose) {
+        var loose = await findMovies(dirHandle), have = {};
+        loose.forEach(function (m) { have[m.path] = true; found.push(m.name); bytes += m.file.size; });
+        G.looseFor({ movies: true }).forEach(function (m) { if (!have[m.path]) missing.push(m.name); });
       }
 
       groups[def.id] = { id: def.id, label: def.label, required: def.required,
@@ -637,8 +780,8 @@
     });
     var langs = missingRequired.length ? await otherLanguages(dirHandle) : [];
 
-    return { groups: groups, hasBase: hasBase, bikCount: bikCount, bikBytes: bikBytes,
-      totalRequiredBytes: totalRequired, missingRequired: missingRequired,
+    return { groups: groups, hasBase: hasBase, totalRequiredBytes: totalRequired,
+      missingRequired: missingRequired,
       otherLanguages: langs,
       missingMessage: missingRequired.length ? missingMessage(missingRequired, langs) : null };
   }
@@ -760,6 +903,7 @@
       Module.arguments.push('-skirmishonly');
     }
 
+    await withImportLock(true, function () { return removeStrayMovies(assetDir, manifest); });
     await mountToFS(Module);
     return true;
   }
@@ -801,8 +945,8 @@
     probeCapabilities: probeCapabilities,
     scanFolder: scanFolder,
     getAssetDir: getAssetDir,
-    ingest: ingest,
-    ingestPackage: ingestPackage,
+    ingest: function (dir, options) { return withImportLock(false, function () { return ingest(dir, options); }); },
+    ingestPackage: function (file, options) { return withImportLock(false, function () { return ingestPackage(file, options); }); },
     opfsRequested: opfsRequested,
     OPFS_DIR: OPFS_DIR,
     // Re-entry point from the game's options (not the boot-time wizard): change what is

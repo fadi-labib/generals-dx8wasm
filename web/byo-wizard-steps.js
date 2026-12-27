@@ -24,6 +24,17 @@
     return e;
   }
   function gb(bytes) { return (bytes / 1073741824).toFixed(2) + ' GB'; }
+  // For the videos: "0.26 GB" says less than "270 MB".
+  function mb(bytes) { return Math.max(1, Math.round(bytes / 1048576)) + ' MB'; }
+  // The videos measured in the picked folder, or null when it has none. Then nothing about videos
+  // is shown anywhere in the import, the same as before the option existed.
+  function videosIn(ctx) {
+    var g = ctx.scan && ctx.scan.groups.movies;
+    return g && g.found.length ? g : null;
+  }
+  // Free space for a copy: what is stored already is replaced, not added (checkSpace() counts it
+  // exactly before anything is written).
+  function roomFor(ctx) { return ctx.caps ? ctx.caps.freeBytes + (ctx.installedBytes || 0) : 0; }
   // "3 file(s)" is how a form letter counts. Say "1 file" or "3 files" like a person would.
   function n(count, word) { return count + ' ' + word + (count === 1 ? '' : 's'); }
 
@@ -258,13 +269,14 @@
       var G = window.GXByoGroups, table = h('div', '');
       Object.keys(G.GROUPS).forEach(function (id) {
         var g = ctx.scan.groups[id];
+        if (id === 'movies' && !videosIn(ctx)) return;
         var ok = g.found.length > 0;
         table.appendChild(h('div', 'display:flex;justify-content:space-between;align-items:center;' +
           'padding:8px 0;border-bottom:1px solid #222b36',
           '<span style="display:flex;gap:10px;align-items:center">' +
           icon(ok ? I_CHECK : I_DASH, ok ? 'var(--gx-olive)' : '#5c6672') + g.label + '</span>' +
           '<span style="color:' + (ok ? 'var(--gx-sand)' : '#5c6672') + '">' +
-          (ok ? gb(g.bytes) : 'not found') + '</span>'));
+          (!ok ? 'not found' : id === 'movies' ? mb(g.bytes) + ', optional' : gb(g.bytes)) + '</span>'));
       });
       host.appendChild(table);
       // Every required Zero Hour archive, by name: "Core and UI: 1.2 GB" with INIZH.big absent
@@ -330,7 +342,8 @@
           gb(totalFor(ctx, G.PRESETS[p.id])) + '</span>', p.note);
         b.onclick = function () {
           ctx.preset = p.id;
-          ctx.selection = { music: G.PRESETS[p.id].music, speech: G.PRESETS[p.id].speech };
+          ctx.selection = { music: G.PRESETS[p.id].music, speech: G.PRESETS[p.id].speech,
+            movies: !!ctx.selection.movies };       // an add-on to either preset, so it survives
           ctx.refresh();
         };
         host.appendChild(b);
@@ -343,31 +356,51 @@
       toggle.onclick = function () { ctx.customising = !ctx.customising; ctx.refresh(); };
       host.appendChild(toggle);
 
+      function groupRow(id, label, size, onChange) {
+        var row = h('label', 'display:flex;align-items:center;gap:11px;padding:7px 0;' +
+          'cursor:pointer;border-bottom:1px solid #222b36');
+        var cb = document.createElement('input');
+        cb.type = 'checkbox'; cb.id = 'gxw-group-' + id; cb.checked = !!ctx.selection[id];
+        cb.style.cssText = 'accent-color:#f0a23c;width:16px;height:16px;cursor:pointer';
+        cb.onchange = function () {
+          ctx.selection[id] = cb.checked;
+          if (onChange) onChange();
+          ctx.refresh();
+        };
+        row.appendChild(cb);
+        row.appendChild(h('span', 'flex:1', label));
+        row.appendChild(h('span', 'color:var(--gx-sand)', size));
+        host.appendChild(row);
+      }
+
       if (ctx.customising) {
         ['music', 'speech'].forEach(function (id) {
           var g = ctx.scan.groups[id];
-          var row = h('label', 'display:flex;align-items:center;gap:11px;padding:7px 0;' +
-            'cursor:pointer;border-bottom:1px solid #222b36');
-          var cb = document.createElement('input');
-          cb.type = 'checkbox'; cb.id = 'gxw-group-' + id; cb.checked = !!ctx.selection[id];
-          cb.style.cssText = 'accent-color:#f0a23c;width:16px;height:16px;cursor:pointer';
-          cb.onchange = function () {
-            ctx.selection[id] = cb.checked; ctx.preset = 'custom'; ctx.refresh();
-          };
-          row.appendChild(cb);
-          row.appendChild(h('span', 'flex:1', g.label));
-          row.appendChild(h('span', 'color:var(--gx-sand)', gb(g.bytes)));
-          host.appendChild(row);
+          groupRow(id, g.label, gb(g.bytes), function () { ctx.preset = 'custom'; });
         });
       }
 
+      // Outside Customise and off by default: an extra for either preset, and nobody would find it
+      // inside a closed section. The size is what this folder's own movie files add.
+      var videos = videosIn(ctx);
+      if (videos) {
+        groupRow('movies', videos.label + '<span style="display:block;color:#9aa4b2;font-size:13px">' +
+          'Intro, campaign briefings and Generals Challenge. Optional. Esc skips one.</span>', '+ ' + mb(videos.bytes));
+        if (ctx.selection.movies && ctx.caps && !(ctx.caps.opfsReads && onDemandRequested())) {
+          var ram = callout('warn', I_WARN, 'This browser has to hold the game data in memory, so the ' +
+            'videos will use ' + mb(videos.bytes) + ' more memory the whole time you play.');
+          ram.id = 'gxw-movies-ram';
+          host.appendChild(ram);
+        }
+      }
+
       var total = totalFor(ctx, ctx.selection);
-      var over = ctx.caps && total > ctx.caps.freeBytes;
+      var over = ctx.caps && total > roomFor(ctx);
       var line = h('p', 'margin:18px 0 0;font-weight:600;font-size:16px;color:' +
         (over ? 'var(--gx-red)' : 'var(--gx-text)'));
       line.innerHTML = '<span id="gxw-total">' + gb(total) + '</span>' +
         '<span style="color:#9aa4b2;font-weight:400"> of ' +
-        gb(ctx.caps ? ctx.caps.freeBytes : 0) + ' free</span>';
+        gb(roomFor(ctx)) + ' free</span>';
       host.appendChild(line);
       if (over) {
         host.appendChild(callout('danger', I_WARN,
@@ -376,7 +409,7 @@
     },
     canAdvance: function (ctx) {
       if (!ctx.scan || !ctx.caps) return false;
-      return totalFor(ctx, ctx.selection) <= ctx.caps.freeBytes;
+      return totalFor(ctx, ctx.selection) <= roomFor(ctx);
     }
   };
 
@@ -408,10 +441,12 @@
         ['Game data', gb(totalFor(ctx, ctx.selection))],
         ['Voices', G.enabled('speech', ctx.selection) ? 'included' : 'skipped'],
         ['Music and sound', G.enabled('music', ctx.selection) ? 'included' : 'skipped'],
+        (videosIn(ctx) || ctx.selection.movies) && ['Videos', !videosIn(ctx) ? 'will be removed' : !ctx.selection.movies ? 'skipped'
+          : ctx.skirmishOnly ? 'included, but Skirmish only never plays them' : 'included'],
         ['Mode', ctx.skirmishOnly ? 'Skirmish only' : 'Full game'],
         ['Copied to', 'private storage on this PC'],
         ['Uploaded', 'nothing']
-      ];
+      ].filter(Boolean);
       var table = h('div', 'margin:0 0 18px');
       rows.forEach(function (r) {
         table.appendChild(h('div', 'display:flex;justify-content:space-between;padding:8px 0;' +
@@ -420,6 +455,14 @@
           '<span style="color:var(--gx-sand)">' + r[1] + '</span>'));
       });
       host.appendChild(table);
+
+      // Only "Change what is installed" gets here with videos selected and none in the folder.
+      if (ctx.selection.movies && !videosIn(ctx)) {
+        var gone = callout('warn', I_WARN, '<b>The folder you picked has no videos.</b> Installing from it ' +
+          'removes the videos you have now. To keep them, go back and pick a folder that has them.');
+        gone.id = 'gxw-movies-gone';
+        host.appendChild(gone);
+      }
 
       host.appendChild(callout('warn', I_WARN,
         '<b>Keep this tab open while it copies.</b> Closing it partway leaves an unfinished ' +
@@ -515,6 +558,13 @@
       var count = ctx.manifest ? ctx.manifest.files.length : 0;
       host.appendChild(callout('good', I_CHECK,
         '<b>Done.</b> ' + n(count, 'file') + ' now sit in private storage on this PC.'));
+      // A video that could not be read is skipped rather than failing the install, so say so here.
+      var picked = ctx.selection && ctx.selection.movies && !ctx.repairOnly && videosIn(ctx);
+      var got = ctx.manifest ? ctx.manifest.files.filter(function (f) { return f.group === 'movies'; }).length : 0;
+      if (picked && got < picked.found.length) {
+        host.appendChild(callout('warn', I_WARN, n(picked.found.length - got, 'video') +
+          ' could not be read and will not play. Everything else is installed.'));
+      }
       host.appendChild(h('p', MUTED, 'Nothing was uploaded. Next time you visit, the game starts ' +
         'straight away, and only the 3 MB engine loads from the server.'));
     },
@@ -636,7 +686,7 @@
 
       var G = window.GXByoGroups;
       var rows = h('div', 'margin:0 0 18px');
-      ['music', 'speech'].forEach(function (id) {
+      ['music', 'speech', 'movies'].forEach(function (id) {
         var on = !!m.selection[id];
         rows.appendChild(h('div', 'display:flex;justify-content:space-between;align-items:center;' +
           'padding:8px 0;border-bottom:1px solid #222b36',
@@ -656,8 +706,10 @@
         // Seed BOTH halves of what the manifest records, exactly as the repair step does: a
         // re-import writes manifest.skirmishOnly from the call's options, so carrying only the
         // selection across would silently flip a skirmish-only player back to the full game.
-        ctx.selection = { music: !!m.selection.music, speech: !!m.selection.speech };
+        ctx.selection = { music: !!m.selection.music, speech: !!m.selection.speech,
+          movies: !!m.selection.movies };
         ctx.skirmishOnly = !!m.skirmishOnly;
+        ctx.installedBytes = m.files.reduce(function (sum, f) { return sum + (f.size || 0); }, 0);
         ctx.preset = 'custom';
         ctx.repairOnly = null;          // nothing here is a repair; see the install step
         // Changing the selection means importing again, which needs the folder back.

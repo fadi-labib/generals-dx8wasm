@@ -16,6 +16,7 @@ export const ENG = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const BUILD_DIR = process.env.GX_BUILD_DIR || 'build/wasm-engine-release';
 export const REPLAY_PATH = '/gxuser/Replays/00000000.rep';   // RecorderClass::lastReplayFileName
+export const DECISIONS_PATH = '/tmp/gxdataset/decisions.ndjson';   // DatasetDump.cpp kDecisionPath
 export const STATE_PATH = '/tmp/gxdataset/states.ndjson';    // DatasetDump.cpp kDumpPath
 
 // Uncapped rendering: logic runs once per rendered frame under -aivsai and under replay

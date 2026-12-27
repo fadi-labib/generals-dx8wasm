@@ -2,7 +2,7 @@
 // Boot the real game headless for a wire test: serve-game in-process with the given flags, a
 // headless Chrome on the page over CDP, console capture, wait for the match and the bridge bind.
 import { spawn } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -20,11 +20,12 @@ export async function bootGame({ extra = '', port = 8140, map = 'Maps\\Alpine As
   const { control } = await import(pathToFileURL(join(repo, 'scripts', 'serve-game.mjs')).href);
 
   const cdpPort = 9300 + (port % 500);
+  const profile = mkdtempSync(join(tmpdir(), 'wire-'));
   const chrome = spawn('google-chrome', [
-    '--headless=new', '--no-sandbox', '--disable-dev-shm-usage',
+    '--headless=new', '--mute-audio', '--no-sandbox', '--disable-dev-shm-usage',
     '--use-gl=angle', '--use-angle=gl', '--ignore-gpu-blocklist', '--enable-gpu',
     '--autoplay-policy=no-user-gesture-required', '--window-size=1280,800',
-    `--remote-debugging-port=${cdpPort}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), 'wire-'))}`, 'about:blank',
+    `--remote-debugging-port=${cdpPort}`, `--user-data-dir=${profile}`, 'about:blank',
   ], { stdio: 'ignore' });
 
   const lines = [];
@@ -47,7 +48,7 @@ export async function bootGame({ extra = '', port = 8140, map = 'Maps\\Alpine As
   await cdp('Runtime.enable', {}, sessionId);
   await cdp('Page.navigate', { url: `http://127.0.0.1:${port}/` }, sessionId);
 
-  const close = async () => { try { ws.close(); } catch {} try { chrome.kill('SIGKILL'); } catch {} await sleep(300); };
+  const close = async () => { try { ws.close(); } catch {} try { chrome.kill('SIGKILL'); } catch {} await sleep(500); rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); };
   const waitLine = async (re, ms) => {
     const end = Date.now() + ms;
     while (Date.now() < end) { for (const l of lines) { const m = re.exec(l); if (m) return m; } await sleep(500); }
