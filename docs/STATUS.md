@@ -1,6 +1,12 @@
 # Status
 
-Status as of v0.6.0 (2026-12-27). Newest sections come first; older ones keep their original wording and dates.
+Status as of v0.6.1 (2026-12-27). Newest sections come first; older ones keep their original wording and dates.
+
+## v0.6.1 (2026-12-27)
+
+- **Maverick AI is stronger:** against Hard it now wins about as often as it loses (79 to 78 of 200 matches, 64 to 91
+  before, [`DATASET.md`](DATASET.md)). Old replays with a Maverick player may play out differently.
+- **Four more upstream fixes:** among them, the frame rate no longer stays at 30 after some cutscenes.
 
 ## v0.6.0 (2026-12-27)
 

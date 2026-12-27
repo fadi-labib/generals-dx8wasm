@@ -231,6 +231,19 @@ The last test was planned as the final one. Its limit was stricter because it wa
 on since v0.5.1.** Maverick now wins 42% of the decided matches against Hard (95% range 36% to 48%) instead of 28%, so
 **Hard is still the stronger opponent.** To get the old behaviour: `-aitune` with `MavExpandPace=0,MavExpandSide=0`.
 
+**Repeated on the engine after the upstream sync** (2026-12-27, 200 matches each against Hard, seed 80001, limit p < 0.05
+fixed before the run). Both switches stay on, and `MavRegroupPace` (order a lone support unit to regroup every 5 seconds,
+not every half second) is on since v0.6.1:
+
+| Compared | Won / lost / none | Same match better / worse | Sign test p |
+|---|---|---|---|
+| Upstream's expansion, then ours | 44 / 114 / 42, then 64 / 91 / 45 | 54 / 25 | 0.002 |
+| Ours, then ours with `MavRegroupPace=1` | 64 / 91 / 45, then 79 / 78 / 43 | 46 / 26 | 0.02 |
+
+The regroup orders had been tried twice on the old engine: 53 / 22 (rejected: it had been meant to cut slow frames by 15%
+and cut 9%) and 42 / 15 (199 pairs, one match did not start). Slow frames did not rise in any of the three runs. Maverick
+now wins about as often as it loses against Hard: 50% of the decided matches, 95% range 43% to 58%.
+
 **Attack waves and tactics are not what holds it back** (v0.5.1, 100 matches each against Hard, seed 30001). Switching
 either off made no clear difference, so both stay on. Limit fixed before the run for a closer look: p < 0.10.
 
