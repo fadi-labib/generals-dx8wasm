@@ -66,6 +66,7 @@ await page.waitForTimeout(300);
 
 let text = await page.textContent('#gxw-host');
 check(/300 bytes|0\.00 GB|installed/i.test(text), 'shows what is currently installed');
+check(/Videosnot installed/.test(text), 'says the optional videos are not installed');
 check(await page.evaluate(() => !!document.querySelector('#gxw-deep-check')), 'offers a deep check');
 check(await page.evaluate(() => !!document.querySelector('#gxw-change')), 'offers to change the selection');
 check(await page.evaluate(() => !!document.querySelector('#gxw-delete')), 'offers to delete everything');

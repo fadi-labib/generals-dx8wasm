@@ -135,11 +135,10 @@ for (const n of ['SkirmishScripts.scb', 'Scripts.scb', 'MultiplayerScripts.scb']
   makeFile(join(OUT, 'Data', 'Scripts', n), 8 * 1024); wrote++; bytes += 8 * 1024;
 }
 
-// .bik cinematics: not a group any more, but scanFolder still counts and reports them, and the
-// review screen quotes that count. Zero of them is a different screen from three.
-for (let i = 0; i < BIKS; i++) {
-  makeFile(join(OUT, `Movie${i + 1}.bik`), SCALE === 'real' ? 40 * MB : 32 * 1024);
-  wrote++; bytes += SCALE === 'real' ? 40 * MB : 32 * 1024;
+// The optional videos, at their retail paths. With --biks 0 the wizard must not mention videos.
+for (const { path } of win.GXByoGroups.looseFor({ movies: true }).slice(0, BIKS)) {
+  makeFile(join(OUT, path), SCALE === 'real' ? 7 * MB : 32 * 1024);
+  wrote++; bytes += SCALE === 'real' ? 7 * MB : 32 * 1024;
 }
 
 // ---- self-check against the real group definitions ----

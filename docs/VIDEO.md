@@ -1,14 +1,62 @@
 # Video / Bink cinematics on wasm
 
-> **2026-12-26: the movies play. They are switched off, not broken.** The web boot clears `PlayIntro` and
-> `PlaySizzle` on purpose (`GameEngine.cpp`, the `__EMSCRIPTEN__` block before the `-file` handling),
-> because the import copies no movie files. That is why the 2026-08-06 captures below showed only the menu
-> even with the files packed. With the skip lifted and the retail files in `/Data/English/Movies`, headless
-> Chrome on a real GPU showed the EA logo, then the sizzle reel; ESC skipped each, and the main menu
-> followed. Checked by screenshot. **Not checked:** movie sound, campaign and Challenge movies, memory use.
+> **2026-12-27: players can import the movies, and the intro plays from browser storage.** The import
+> wizard has an optional "Videos" choice (below). It needs an engine with the change on the engine branch
+> `feat/intro-movies` (skip the intro only when `EA_LOGO.BIK` is absent); without that engine the movies are
+> stored but the intro is still skipped.
 >
-> The engine change (skip only when `EA_LOGO.BIK` is absent) is on the engine branch `feat/intro-movies`,
-> not in a release. What is missing for players is the import: see OPEN-ITEMS.md "Cinematics".
+> **Broken: the picture of campaign and Challenge movies.** See "Checked on 2026-12-27". Fix the engine
+> before offering this choice on the public site.
+
+## The "Videos" choice in the import wizard
+
+- **Off by default**, no preset includes it. It is a checkbox under the presets, shown only when the chosen
+  folder has movies, with the size measured in that folder (282 MB for a full retail copy).
+- **Files.** The 41 names Zero Hour's `Video.ini` uses, from `Data/English/Movies` and `Data/Movies`
+  (`web/byo-groups.js`, group `movies`). Names and directories match in any case. Other files are ignored,
+  and an absent, empty or unreadable movie is skipped; none of them stops an install. The 29 base-game movies
+  in `ZH_Generals/Data/Movies` are not copied, because Zero Hour never plays them.
+- **Stored under the name the engine asks for** (`EA_LOGO.bik`, not the retail `EA_LOGO.BIK`). The on-demand
+  lookup is case-sensitive.
+- **Read on demand.** Movies are registered with the same I/O worker as the archives, so they are not in RAM;
+  the in-RAM filesystem holds empty placeholders. The engine table holds 64 files and a full install uses 63
+  (22 archives + 41 movies). If a package has more archives, the smallest movies are copied to RAM instead.
+- **In-RAM fallback** (`?opfs=0`, or no cross-origin isolation): all chosen movies are copied to RAM, 282 MB
+  for the full set. The wizard shows that number when it applies.
+- **Adding them later:** the `i` panel, Manage game data, Change what is installed. Files that are already stored
+  with the same contents are compared and not rewritten, so this works while the game is running.
+- **Removing them:** the same way. The next boot deletes movies the manifest does not list.
+- **Skirmish only** never plays movies; the review step says so.
+
+## Checked on 2026-12-27
+
+Headless Chrome on a real GPU, a retail install imported through the wizard, 1280x800. The machine was
+heavily loaded (load average about 100 on 32 threads), so the timing numbers are pessimistic. One run each.
+
+| Movie | Picture | Sound |
+|---|---|---|
+| EA logo | plays | complete |
+| Sizzle reel | plays, ESC skips | plays; 52 of about 1,500 blocks missing, up to 2 s late |
+| Campaign briefing (USA 1) | **black for the whole 64 s**, ESC skips | plays; 241 of about 1,470 blocks missing |
+| Challenge, General Granger | **frozen on the menu**, then the final "VS" picture | background sound plays; 20 of about 140 blocks missing |
+
+- **How sound was checked:** every audio block the page started was compared with the same movie decoded by
+  desktop FFmpeg. All audible blocks matched. That shows the right samples reach Web Audio; nobody has
+  listened to it. How much of the loss is this machine's load is not known.
+- **Why the campaign picture is probably black:** `LoadScreen.cpp` plays these movies in a loop that does not
+  return to the browser, and a canvas drawn from a worker is only shown when the worker does. The intro plays
+  from the normal frame loop and is fine. This is read from the code and fits what was seen; no fix was tried.
+- **Memory** (all Chrome processes, PSS, median):
+
+  | State | MB |
+  |---|---|
+  | Menu, videos not installed | 1,153 |
+  | Sizzle reel playing | 1,061 |
+  | Menu, videos installed, after the intro | 1,178 |
+  | Campaign movie playing (peak 1,944 while the mission loads) | 1,305 |
+
+  The wasm memory stayed at its fixed 3,584 MB reservation throughout. Installing the videos does not add their
+  282 MB.
 
 **Previously (2026-07-20, headless only).** The EA logo and the Zero Hour sizzle reel decode
 and render in the browser (full colour, multi-scene, letterboxed) before the shell
@@ -39,9 +87,9 @@ What was already in place:
 
 The only missing piece: `scripts/pack-assets.sh` never packed the loose `.bik` files.
 
-## Enabling movies
+## Enabling movies in a packed development build
 
-Movies are **opt-in** (the full reel is ~282 MB), via `pack-assets.sh`:
+Players use the import wizard (above). For a packed bundle, movies are **opt-in** (the full reel is ~282 MB), via `pack-assets.sh`:
 
 ```bash
 # Curated logo + sizzle only (~42 MB) from a custom directory:

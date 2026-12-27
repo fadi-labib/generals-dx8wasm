@@ -59,9 +59,9 @@ const r = await page.evaluate(async () => {
   await put(cursors, 'SCCEnter.ani', 320);
   const water = await dataDir.getDirectoryHandle('WaterPlane', { create: true });
   await put(water, 'wave256.tga', 640);
-  // Deliberately NOT imported: ~282 MB of Bink video for a path that does not reach the player.
+  // Optional: must NOT be imported unless the player chose it (~282 MB in a real install).
   const movies = await dataDir.getDirectoryHandle('Movies', { create: true });
-  await put(movies, 'intro.bik', 4096);
+  await put(movies, 'VS_small.bik', 4096);
 
   const listStored = async () => {
     const dir = await window.GXByo.getAssetDir(true);
@@ -123,7 +123,7 @@ const r = await page.evaluate(async () => {
     scriptsOnlyFiles: scriptsOnlyMan ? scriptsOnlyMan.files.map(f => f.path) : [],
     wrongFolderError, wrongFolderRepairError,
     stored, manFiles: man.files.map(f => f.name), manPaths: man.files.map(f => f.path),
-    skirmishOnly: man.skirmishOnly,
+    skirmishOnly: man.skirmishOnly, selection: man.selection,
     manifestOnDisk: !!reread, verdictOk: verdict.ok,
     progressMonotonic: progress.every((v, i) => i === 0 || v >= progress[i - 1]),
     progressEnds: progress.length ? progress[progress.length - 1] : -1,
@@ -149,7 +149,8 @@ check(r.manPaths.includes('Data/Cursors/SCCAttack.ani') &&
 check(r.manPaths.includes('Data/WaterPlane/wave256.tga'),
   'loose Data/WaterPlane is imported');
 check(!r.manPaths.some(p => /Data\/Movies\//.test(p)),
-  'Data/Movies is deliberately NOT imported (~282 MB of Bink for a path that does not play)');
+  'Data/Movies is NOT imported when the videos were not chosen');
+check(!('movies' in r.selection), 'without videos the manifest does not mention them');
 check(r.progressMonotonic, 'progress never goes backwards');
 check(r.progressEnds === 1, 'progress ends at exactly 1');
 check(r.storedAfter.includes('SpeechZH.big'), 'repair imports the requested archive');
@@ -292,6 +293,89 @@ check(h.pkgOk, 'a complete package imports with a hash per file');
 check(h.pkgNoTraversal, 'a package entry with ".." is ignored');
 check(JSON.stringify(h.pkgMissing) === '["INIZH.big"]', 'a package missing a required archive is refused');
 check(h.pkgTruncCode === 'package', 'a truncated package is refused as damaged');
+
+// ---- the optional videos ----
+const v = await page.evaluate(async () => {
+  const root = await navigator.storage.getDirectory();
+  await root.removeEntry('gx-assets', { recursive: true }).catch(() => {});
+  async function put(dir, name, bytes, fill) {
+    const fh = await dir.getFileHandle(name, { create: true });
+    const w = await fh.createWritable(); await w.write(new Uint8Array(bytes).fill(fill || 0)); await w.close();
+  }
+  const at = async (d, path) => { for (const p of path.split('/')) d = await d.getDirectoryHandle(p, { create: true }); return d; };
+  const REQ = ['INIZH.big', 'EnglishZH.big', 'W3DEnglishZH.big', 'WindowZH.big',
+               'TexturesZH.big', 'TerrainZH.big', 'W3DZH.big', 'MapsZH.big'];
+  const out = {}, base = { music: false, speech: false }, withMovies = { ...base, movies: true };
+  const run = (dir, o) => window.GXByo.ingest(dir, { selection: withMovies, ...o });
+  const paths = (m) => m.files.filter(f => /bik$/i.test(f.path)).map(f => f.path).sort();
+  const src = await root.getDirectoryHandle('v-src', { create: true });
+  for (const n of REQ) await put(src, n, 700, n.length);
+
+  // Chosen, but this folder has none: installs, and the manifest does not claim videos.
+  const none = await run(src);
+  out.none = { paths: paths(none), sel: none.selection };
+
+  // Added later to that install, with every archive held open the way the running game holds it.
+  const eng = await at(src, 'Data/English/movies');
+  await put(eng, 'EA_LOGO.BIK', 900, 1);
+  await put(eng, 'md_usa01_0.bik', 1100, 2);
+  await put(eng, 'MD_GLA01_0.bik', 0);
+  await put(eng, 'holiday.bik', 5000, 3);
+  const w = new Worker(URL.createObjectURL(new Blob([`onmessage = async (e) => {
+    try { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('gx-assets');
+      self.held = []; for (const n of e.data) held.push(await (await d.getFileHandle(n)).createSyncAccessHandle());
+      postMessage('held'); } catch (x) { postMessage(String(x)); } }`])));
+  out.held = await new Promise(r => { w.onmessage = (e) => r(e.data); w.postMessage(REQ); });
+  try { const m = await run(src); out.added = { paths: paths(m), sel: m.selection, files: m.files.length }; }
+  catch (e) { out.added = { err: String(e) }; }
+  w.terminate(); await new Promise(r => setTimeout(r, 200));
+
+  const dir = await window.GXByo.getAssetDir(true);
+  const verdict = async () => window.GXByoManifest.verify(dir, await window.GXByoManifest.read(dir));
+  out.verifyOk = (await verdict()).ok;
+
+  // One video lost: optional, repairable by name, and only that one is copied.
+  const movieDir = await at(dir, 'Data/English/Movies');
+  await movieDir.removeEntry('EA_LOGO.bik');
+  const lost = await verdict();
+  out.lost = { missing: lost.missing, required: lost.requiredAffected, groups: lost.groups };
+  const said = [];
+  const fixed = await run(src, { only: lost.missing, onStatus: (s) => said.push(s) });
+  out.fixed = { paths: paths(fixed), copied: said.filter(s => /^Copying.*bik/i.test(s)).length, ok: (await verdict()).ok };
+
+  // Lost again, and gone from the source folder too: the repair ends instead of coming back.
+  await movieDir.removeEntry('EA_LOGO.bik'); await eng.removeEntry('EA_LOGO.BIK');
+  const gone = await run(src, { only: ['EA_LOGO.bik'] });
+  out.gone = { paths: paths(gone), ok: (await verdict()).ok };
+
+  // A video that cannot be read costs only itself.
+  const realSlice = Blob.prototype.slice;
+  Blob.prototype.slice = function (...a) {
+    if (this.size === 1100) throw new DOMException('gone', 'NotReadableError');
+    return realSlice.apply(this, a);
+  };
+  await movieDir.removeEntry('MD_USA01_0.bik');
+  try { out.unreadable = { paths: paths(await run(src)) }; } catch (e) { out.unreadable = { err: String(e) }; }
+  Blob.prototype.slice = realSlice;
+
+  // A pre-wizard install that had movies is adopted with them as an optional group.
+  await put(movieDir, 'EA_LOGO.bik', 10); await put(dir, '.gx-complete', 1);
+  const ad = await window.GXByoManifest.adopt(dir);
+  out.adopted = { sel: ad.selection, group: ad.files.find(f => f.name === 'EA_LOGO.bik').group };
+  return out;
+});
+check(v.none.paths.length === 0 && !v.none.sel.movies, 'videos chosen but absent: installs, and no videos are recorded');
+check(v.held === 'held', `(setup) the archives are held open like a running game holds them: ${v.held}`);
+check(JSON.stringify(v.added.paths) === '["Data/English/Movies/EA_LOGO.bik","Data/English/Movies/MD_USA01_0.bik"]',
+  `videos can be added to an existing install while its archives are open, under the engine's names (${JSON.stringify(v.added)})`);
+check(v.added.sel && v.added.sel.movies === true && v.added.files === 10, 'the manifest records the videos beside the archives');
+check(v.verifyOk, 'the install with videos verifies clean');
+check(JSON.stringify(v.lost) === '{"missing":["EA_LOGO.bik"],"required":false,"groups":["movies"]}',
+  'a lost video is damage to an optional group, so the game can be played without it');
+check(v.fixed.paths.length === 2 && v.fixed.copied === 1 && v.fixed.ok, 'a repair copies just the lost video');
+check(v.gone.paths.length === 1 && v.gone.ok, 'a repair that cannot find the video drops it instead of asking again');
+check(v.unreadable.paths && v.unreadable.paths.length === 0, `an unreadable video does not fail the install (${JSON.stringify(v.unreadable)})`);
+check(v.adopted.sel.movies === true && v.adopted.group === 'movies', 'an adopted install keeps its movies as the optional group');
 
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: byo ingest — ${failures.length} failing check(s)`);
 await browser.close(); srv.close();

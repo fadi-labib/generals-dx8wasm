@@ -89,7 +89,8 @@ console.log(`serving ${DIST} on ${COPY_URL}`);
 await page.goto(COPY_URL, { waitUntil: 'load', timeout: 30000 });
 await page.waitForTimeout(2000);
 
-const FILES = { 'INIZH.big': 'fake-ini', 'MapsZH.big': 'fake-maps', 'Data/Scripts/probe.txt': 'fake-script' };
+const FILES = { 'INIZH.big': 'fake-ini', 'MapsZH.big': 'fake-maps', 'Data/Scripts/probe.txt': 'fake-script',
+  'Data/English/Movies/EA_LOGO.bik': 'fake-movie' };
 
 const seeded = await page.evaluate(async ({ files, marker }) => {
   const root = await navigator.storage.getDirectory();
@@ -159,7 +160,9 @@ for (let t = 0; t < 60000 && !onDemand; t += 1000) {
     const read = (p) => { try { return FS.readFile('/' + p); } catch (e) { return null; } };
     const big = read('INIZH.big'), loose = read('Data/Scripts/probe.txt');
     if (!big || !loose) return null;
+    const movie = read('Data/English/Movies/EA_LOGO.bik');
     return { on: window.__gxOpfs.on, reason: window.__gxOpfs.reason || null,
+      movieBytes: movie && movie.length, files: window.__gxOpfs.files,
       bigBytes: big.length, loose: new TextDecoder().decode(loose) };
   }).catch(() => null);
 }
@@ -179,7 +182,37 @@ if (!onDemand) {
     'under the default, an archive is a ZERO-BYTE placeholder in MEMFS (served from OPFS on demand)');
   check(onDemand.loose === 'fake-script',
     'under the default, a loose non-archive file still holds its real bytes');
+  check(onDemand.movieBytes === 0 && onDemand.files.includes('EA_LOGO.bik'),
+    'under the default, a movie is a zero-byte placeholder served from OPFS on demand, not a copy in RAM');
 }
+
+// Pass 4: a movie the manifest does not list (deselected, or a leftover) is deleted before the mount,
+// because the engine plays any intro file it finds. Pass 2 adopted the install, so a manifest exists.
+await page.goto(`http://127.0.0.1:${PORT}/__release`, { waitUntil: 'load' });
+await page.evaluate(async () => {
+  const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('gx-assets');
+  const fh = await dir.getFileHandle('.gx-manifest.json');
+  const man = JSON.parse(await (await fh.getFile()).text());
+  man.files = man.files.filter(f => f.group !== 'movies');
+  const w = await fh.createWritable(); await w.write(JSON.stringify(man)); await w.close();
+});
+await page.goto(DEFAULT_URL, { waitUntil: 'load', timeout: 30000 });
+let stray = null;
+for (let t = 0; t < 60000 && !stray; t += 1000) {
+  await page.waitForTimeout(1000);
+  stray = await page.evaluate(async () => {
+    const FS = window.Module && window.Module.FS;
+    if (!FS || !window.__gxOpfs) return null;
+    const has = (p) => { try { FS.stat(p); return true; } catch (e) { return false; } };
+    if (!has('/Data/Scripts/probe.txt')) return null;
+    let d = await (await navigator.storage.getDirectory()).getDirectoryHandle('gx-assets'), stored = true;
+    try { for (const p of ['Data', 'English', 'Movies']) d = await d.getDirectoryHandle(p); await d.getFileHandle('EA_LOGO.bik'); }
+    catch (e) { stored = false; }
+    return { mounted: has('/Data/English/Movies/EA_LOGO.bik'), stored };
+  }).catch(() => null);
+}
+console.log('\ndeselected videos');
+check(!!stray && !stray.mounted && !stray.stored, `a movie missing from the manifest is removed and not mounted (${JSON.stringify(stray)})`);
 
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'}: BYO OPFS mount — ${failures.length} failing check(s)`);
 await browser.close();

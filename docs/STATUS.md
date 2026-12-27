@@ -216,10 +216,9 @@ backend and runs a real, playable build.
   12 suites in CI. **[RESULTS-2026-08-06-byo-wizard-and-findings.md](archive/RESULTS-2026-08-06-byo-wizard-and-findings.md)**.
 
 **Not confirmed / parked (see [OPEN-ITEMS.md](OPEN-ITEMS.md) for the full backlog):**
-- **Video / Bink cinematics — they do NOT reach the player.** Corrected 2026-08-06: with the movies
-  correctly packed and nothing suppressing the intro, real-GPU captures at seven times from 7 s to
-  30 s all show the shell menu. The decode path still passes its headless test, so this is
-  "works in isolation, absent in the product". Cause unexamined. See **[VIDEO.md](VIDEO.md)**.
+- **Video / Bink cinematics:** optional in the import wizard since 2026-12-27. The intro plays with picture and
+  sound; campaign and Challenge movies have sound but no moving picture. Needs an engine that does not skip the
+  intro. See **[VIDEO.md](VIDEO.md)**.
 - **A bundle over ~2 GB silently loses half its data** (found 2026-08-06) — `file_packager` splits it
   and the page injects only the first chunk, so the engine boots into missing data and dies. The
   shipped 1.27 GiB bundle is under the threshold; adding the full movie set crosses it.
