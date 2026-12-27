@@ -1,12 +1,9 @@
 # Video / Bink cinematics on wasm
 
-> **2026-12-27: players can import the movies, and the intro plays from browser storage.** The import
-> wizard has an optional "Videos" choice (below). It needs an engine with the change on the engine branch
-> `feat/intro-movies` (skip the intro only when `EA_LOGO.BIK` is absent); without that engine the movies are
-> stored but the intro is still skipped.
->
-> **Broken: the picture of campaign and Challenge movies.** See "Checked on 2026-12-27". Fix the engine
-> before offering this choice on the public site.
+> **2026-12-27: players can import the movies, and all of them play.** The import wizard has an optional
+> "Videos" choice (below). The intro, the campaign briefings and the Challenge screen show a moving picture with
+> sound. This needs the engine this branch pins: older engines skip the intro and show no picture in the
+> campaign and Challenge movies.
 
 ## The "Videos" choice in the import wizard
 
@@ -30,33 +27,52 @@
 
 ## Checked on 2026-12-27
 
-Headless Chrome on a real GPU, a retail install imported through the wizard, 1280x800. The machine was
-heavily loaded (load average about 100 on 32 threads), so the timing numbers are pessimistic. One run each.
+Headless Chrome on a real GPU, a retail install imported through the wizard, release engine build, 1280x800. Load
+average was between 35 and 125 on 32 threads. One full run each, USA 1 twice.
 
-| Movie | Picture | Sound |
+| Movie | Picture | Sound: blocks missing |
 |---|---|---|
-| EA logo | plays | complete |
-| Sizzle reel | plays, ESC skips | plays; 52 of about 1,500 blocks missing, up to 2 s late |
-| Campaign briefing (USA 1) | **black for the whole 64 s**, ESC skips | plays; 241 of about 1,470 blocks missing |
-| Challenge, General Granger | **frozen on the menu**, then the final "VS" picture | background sound plays; 20 of about 140 blocks missing |
+| EA logo | plays | none of 70 audible |
+| Sizzle reel | plays | 2 of about 1,500 |
+| Campaign briefing, USA 1 (64 s) | plays, about 30 frames a second | 1 of 1,423 audible |
+| Challenge, Granger against Thrax (6 s) | plays: portraits, names and "VS" animate | **15 of 138 in one gap, see below** |
 
+- **Esc** skips each of them. The logo and the sizzle reel need one press each.
+- **After the movie** the overlay (`#gxblocking`) is removed, and a click in the mission selects a building (USA 1
+  and Challenge).
+- **Fullscreen** (`document.fullscreenElement` is the canvas), USA 1: the picture moves, the overlay is an open
+  popover of the canvas's size, it is gone in the mission, and a minimap click moves the camera. This ran at
+  800x600, the headless screen size. A physical Esc key in fullscreen was not tried: a browser may leave
+  fullscreen instead of skipping the movie.
 - **How sound was checked:** every audio block the page started was compared with the same movie decoded by
-  desktop FFmpeg. All audible blocks matched. That shows the right samples reach Web Audio; nobody has
-  listened to it. How much of the loss is this machine's load is not known.
-- **Why the campaign picture is probably black:** `LoadScreen.cpp` plays these movies in a loop that does not
-  return to the browser, and a canvas drawn from a worker is only shown when the worker does. The intro plays
-  from the normal frame loop and is fine. This is read from the code and fits what was seen; no fix was tried.
-- **Memory** (all Chrome processes, PSS, median):
+  desktop FFmpeg. That shows the right samples reach Web Audio at the right time; nobody has listened to it.
+- **Not checked:** the other campaign movies and Generals, browsers other than Chrome, real devices.
 
-  | State | MB |
-  |---|---|
-  | Menu, videos not installed | 1,153 |
-  | Sizzle reel playing | 1,061 |
-  | Menu, videos installed, after the intro | 1,178 |
-  | Campaign movie playing (peak 1,944 while the mission loads) | 1,305 |
+**How the picture works.** `LoadScreen.cpp` plays these movies in a loop that does not return to the browser, and a
+canvas drawn from a worker is shown only when the worker returns. The engine therefore sends each finished frame to
+the page (`wasm_present_blocking_frame`), which draws it on an overlay (`window.gxBlockingFrame` in
+`web/game-html.mjs`).
 
-  The wasm memory stayed at its fixed 3,584 MB reservation throughout. Installing the videos does not add their
-  282 MB.
+**Open: the Challenge sound jumps by about 0.65 s, 1.2 s in.** All videos share one sound stream, and the
+`FFmpegVideoStream` constructor always calls `reset()` on it, even for a video without sound. At frame 35 the
+Challenge screen opens the two portrait videos, which have none, so the background movie's queued sound is thrown
+away. The sound then runs about 0.7 s ahead of the picture. The missing blocks and the frame match; the fix is not
+tried: reset and restart the stream only when `m_ffmpegFile->hasAudio()`, in the constructor and the destructor. It
+is shared code, so desktop builds should have the same fault. It does not depend on machine speed.
+
+An earlier engine build lost 3% of the sizzle sound and 16% of the USA 1 sound on the same machine. The build
+tested here does not. The cause of that earlier loss was not found.
+
+**Memory** (all Chrome processes, PSS, median). The first three rows are from that earlier build.
+
+| State | MB |
+|---|---|
+| Menu, videos not installed | 1,153 |
+| Sizzle reel playing | 1,061 |
+| Menu, videos installed, after the intro | 1,178 |
+| USA 1 movie playing | 1,137 (fullscreen 1,185) |
+
+The wasm memory stays at its fixed 3,584 MB reservation. Installing the videos does not add their 282 MB.
 
 **Previously (2026-07-20, headless only).** The EA logo and the Zero Hour sizzle reel decode
 and render in the browser (full colour, multi-scene, letterboxed) before the shell

@@ -1395,15 +1395,13 @@ removed) under the limit. **Still open, parked:** actually loading a multi-chunk
 `assets_N.js`; only chunk 0 can use the one-copy prefetch). Not worth building while ~2 GB in RAM is
 itself the mobile blocker in §1c and `?opfs=1` is the better route for big sets.
 
-### Cinematics: the import offers them; campaign and Challenge movies have no picture ⚠️ (2026-12-27)
-The wizard has an optional "Videos" group, read from OPFS on demand ([`VIDEO.md`](VIDEO.md)). The EA logo and the
-sizzle reel play with picture and sound. Open:
-- [ ] **Blocks release of the option:** the campaign briefing is black for its full 64 s (sound plays, ESC skips) and
-      the Challenge background is frozen until its last frame. Likely cause: the movie loops in `LoadScreen.cpp` do not
-      return to the browser between frames. Engine work.
-- [ ] Ship the engine change (engine branch `feat/intro-movies`); the released engine still skips the intro.
-- [ ] Movie sound loses blocks (3% in the sizzle reel, 16% in a campaign movie) on a heavily loaded machine. Measure
-      on a quiet one, and have a person listen.
+### Cinematics: intro, campaign and Challenge movies play (2026-12-27)
+The wizard has an optional "Videos" group, read from OPFS on demand ([`VIDEO.md`](VIDEO.md)). Intro, campaign (USA 1)
+and Challenge movies were checked with picture, sound and Esc. Open:
+- [ ] Release the engine that plays them; the released one skips the intro and has no campaign or Challenge picture.
+- [ ] The Challenge screen's sound jumps by about 0.65 s when the portraits appear: opening a video without sound
+      resets the shared sound stream (`FFmpegVideoStream` constructor). Proposed fix in `VIDEO.md`. Engine work.
+- [ ] Have a person listen to and watch them in a normal browser window, including Esc in fullscreen.
 
 ### Mobile / touch controls (part of task #26)
 - ✅ **Built** — `web/touch-controls.js`, a port of the device-tuned iOS/Android translator
