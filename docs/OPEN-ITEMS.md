@@ -1804,7 +1804,7 @@ import actually needs. Two touchpoints: the probe (`byo-assets.js:311`) and the 
 - **Stalls when a building type first appears**: fixed on the website 2026-12-27 with `-preloadsides`, except on touch
   devices, which keep the stalls to save memory. Maverick's supply search stalls about once every 2 game hours since v0.5.1. Numbers: [`DATASET.md`](DATASET.md), "Stalls".
 
-- **Late-game slowdown** — per-frame logic scales with unit count (~2 ms → ~6 ms in the `-stress`
+- **Late-game slowdown** (path searches and square roots are faster since v0.5.2, the remaining profile is flat) — per-frame logic scales with unit count (~2 ms → ~6 ms in the `-stress`
   repro; `generals-hud-missing` memory has the profile). Playable, dips in big battles. Real on GPU,
   render-masked in SwiftShader. Optimization deferred.
 

@@ -1,6 +1,11 @@
 # Status
 
-Status as of v0.5.1 (2026-12-27). Newest sections come first; older ones keep their original wording and dates.
+Status as of v0.5.2 (2026-12-27). Newest sections come first; older ones keep their original wording and dates.
+
+## v0.5.2 (2026-12-27)
+
+- **Faster game logic, same simulation:** path searches and square roots ([`DATASET.md`](DATASET.md), "Stalls").
+- **Movie sound has no more gaps** when the page is briefly busy ([`VIDEO.md`](VIDEO.md)).
 
 ## v0.5.1 (2026-12-27)
 
