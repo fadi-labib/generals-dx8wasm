@@ -193,15 +193,16 @@ Maverick of none. Medians per match:
 
 It earns as much, but destroys far fewer buildings.
 
-### Why Maverick loses: too many supply centers, probably (2026-12-27)
+### Why Maverick lost so often: too many supply centers (2026-12-27)
 
-From minute 1 Maverick builds supply centers instead of its base. Same faction, place, map and seed, 40 comparisons:
-3.1 supply centers against Hard's 1.55 after 4 minutes, fewer other buildings (10.5 against 13.2) and fewer attack
-teams (3.4 against 4.4). It does not earn more for it.
+Up to v0.5.0 Maverick built supply centers from minute 1 instead of its base. Same faction, place, map and seed, 40
+comparisons: 3.1 supply centers against Hard's 1.55 after 4 minutes, fewer other buildings (10.5 against 13.2) and fewer attack
+teams (3.4 against 4.4). It did not earn more for it.
 
 Parts of Maverick can be switched per slot with `-aitune`: `MavTactics`, `MavWaves`, `MavRetreats`, `MavEconomy`,
-`MavSupplySkip` (on by default), and two candidates that are off by default: `MavExpandPace` (one more supply center every
-4 minutes) and `MavExpandSide` (none closer to the enemy than to us). Against Hard, 40 matches each, seed 4001:
+`MavSupplySkip`, `MavExpandPace` (one more supply center every 4 minutes) and `MavExpandSide` (none closer to the enemy
+than to us). All are on by default, the last two since v0.5.1. First look, against Hard, 40 matches each, seed 4001, with
+the last two off in "unchanged":
 
 | Maverick | Won | Lost | No winner | Same match better / worse than unchanged |
 |---|---|---|---|---|
@@ -210,8 +211,17 @@ Parts of Maverick can be switched per slot with `-aitune`: `MavTactics`, `MavWav
 | `MavExpandPace=1,MavExpandSide=1` | 13 | 21 | 6 | 11 / 3 |
 | `MavEconomy=0` | 11 | 21 | 8 | 11 / 3 |
 
-All three point the same way, but they share one baseline and none is proven (sign test p 0.06 to 0.12). The switches
-stay off until 150 new matches each (seed 9001) decide. Even the best variant still loses more than it wins.
+All three point the same way, but none is proven (sign test p 0.06 to 0.12). So `MavExpandPace=1,MavExpandSide=1` was
+tested twice more on new seeds, each time judged alone against a limit fixed before the run:
+
+| Test | Unchanged: won / lost / none | Both switches: won / lost / none | Same match better / worse | Sign test p | Limit |
+|---|---|---|---|---|---|
+| 150 matches each, seed 9001 | 31 / 92 / 27 | 46 / 78 / 26 | 39 / 23 | 0.06 | 0.05, missed |
+| 300 matches each, seed 20001 | 70 / 178 / 52 | 105 / 147 / 48 | 87 / 43 | 0.00014 | 0.025, passed |
+
+The last test was planned as the final one. Its limit was stricter because it was the second attempt. **Both switches are
+on since v0.5.1.** Maverick now wins 42% of the decided matches against Hard (95% range 36% to 48%) instead of 28%, so
+**Hard is still the stronger opponent.** To get the old behaviour: `-aitune` with `MavExpandPace=0,MavExpandSide=0`.
 
 ## Tuning the AI
 
