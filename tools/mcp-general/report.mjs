@@ -140,9 +140,8 @@ function renderWrite(toolName, result) {
         (result.dropped?.length ? ` No (further) entry in the plan, ignored: ${[...new Set(result.dropped)].join(', ')}.` : '') +
         (result.dropped?.some((d) => d === 'supply_center' || d === 'defense_turret') ? ' Use build_now for supply_center and defense_turret.' : '');
     case 'set_team_priorities': {
-      // One role can touch 60 teams; the full list is in the JSON block.
-      const names = (result.active_teams ?? []).map((t) => t.name);
-      return `Team priorities set for ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more teams` : ''}.`;
+      const set = (result.set ?? []).map((t) => `${t.unit} ${t.priority}`).join(', ');
+      return `Priorities set: ${set}. ${result.teams_changed ?? 0} of the AI's teams contain these units and now follow them. Check army.by_type later.`;
     }
     case 'build_now':
       return `Requested ${result.template} now. Confirm: build_plan entry queued.`;

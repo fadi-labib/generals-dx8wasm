@@ -437,7 +437,7 @@ claude mcp add generals -s user -e PORT=8100 -e 'MAP=Maps\Alpine Assault.map' \
 | `get_game_state` | The fog-limited snapshot: economy, base, army, combat state, production, build plan, team queue, scouted enemies, `changes`, `alerts` | — |
 | `list_regions` | The full raw waypoint/trigger name list (not in the snapshot) | — |
 | `set_build_priorities` | Reorders the structures China builds next | `applied_order` in the reply; `structures` 20–30 game seconds later |
-| `set_team_priorities` | Which unit roles China trains, by priority | `active_teams` in the reply; `production` later |
+| `set_team_priorities` | Which unit roles China trains, by priority | `set` in the reply; `production` later |
 | `build_now` | One structure now, ahead of the plan | `build_plan` entry `queued:true` |
 | `train_now` | One squad of a role now | `team_queue` entry for the named team with `priority:true` |
 | `attack` | Send all combat units to a region; `keep_home` leaves some at the base | Units move; `teams_committed` in the reply counts units, not teams (despite the name); `warning` if the target is in fog |

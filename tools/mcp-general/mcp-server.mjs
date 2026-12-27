@@ -353,6 +353,12 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
     // list_regions never anticipated, or any future renderer bug) still
     // must reach the model as a normal tool result -- the JSON block always
     // has the real data.
+    // The engine names every AI team it touched (60 and more): noise for the model, which only needs
+    // to see its own request confirmed.
+    if (name === 'set_team_priorities' && Array.isArray(result?.active_teams)) {
+      const { active_teams, ...rest } = result;
+      result = { ...rest, set: args?.teams ?? [], teams_changed: active_teams.length };
+    }
     let report;
     try {
       report = renderReport(name, result);

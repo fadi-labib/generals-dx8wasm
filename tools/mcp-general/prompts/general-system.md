@@ -32,7 +32,7 @@ think) — time passes whether or not you act.
   your faction's equivalent: ranger (basic infantry), missile_defender
   (anti-tank infantry), crusader_tank (main battle tank), humvee (fast
   anti-infantry vehicle), tomahawk (artillery), raptor_jet (strike aircraft;
-  GLA has none). This composes your army — read `active_teams` back.
+  GLA has none). This composes your army — the reply repeats what you `set`.
 - **`attack(target_region, keep_home?)`** — send your combat units to attack-move at a
   region. Everybody goes unless `keep_home` leaves that many, the ones nearest your
   base, to defend it. You may attack into the fog (a valid pressure/timing play); the result

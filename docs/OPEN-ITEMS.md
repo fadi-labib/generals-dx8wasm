@@ -737,7 +737,7 @@ earlier run evidence. Also open from run 2, confirmed again by run
 4's report: **an unexplained windfall/vanishing** of 24 `ChinaArtilleryCannon` with no order and
 nothing in `changes` saying why, and **`attack`'s recall semantics** — whether `attack my_base`
 redirects units still moving toward an earlier `attack` target. New from run 4's final summary,
-open: `set_team_priorities`'s `active_teams` echoes dozens of unrelated internal skirmish-script
+fixed 2026-12-27 (the MCP reply now repeats the request and a count): `set_team_priorities`'s `active_teams` echoed dozens of unrelated internal skirmish-script
 team names (Garrison P1-P8, Hard Base Expanders, wave-tank teams, etc.) alongside the requested
 roles, making it hard to verify the requested composition actually took effect without cross-
 checking `army.by_type`; army composition drifts from the roles requested via

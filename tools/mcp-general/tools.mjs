@@ -95,8 +95,8 @@ export const TOOLS = [
       'Sets which unit squads (roles mapped to your faction, e.g. crusader_tank = main battle ' +
       'tank) to train and their priority, replacing losses by priority. Use to compose your ' +
       'army; this is a priority, so the AI acts on it on its own schedule (use train_now for ' +
-      '"now"). Confirm via active_teams in the reply, then team_queue later. Example reply: ' +
-      '"Team priorities set for China Big Base Expanders1."',
+      '"now"). Confirm via `set` in the reply, then army.by_type later. Example reply: ' +
+      '"Priorities set: crusader_tank 8."',
     inputSchema: {
       type: 'object',
       properties: {
