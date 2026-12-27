@@ -10,6 +10,15 @@ how the feature works inside, the full tool contract and the snapshot fields in 
 supports tool use can connect: Claude Code, Claude Desktop, Cursor, Cline, or your own. This manual
 uses Claude Code; [section 9](#9-using-another-mcp-client) has the generic config.
 
+**In a hurry?** With the setup of [section 3](#3-one-time-setup) done, this plays a match against Claude without
+registering anything (you are USA; `easy`, `medium` or `hard`):
+
+```bash
+scripts/play-vs-claude.sh medium
+```
+
+Then open `http://127.0.0.1:8100/` in one Chrome tab on the same machine.
+
 Contents:
 
 1. [What you are about to do](#1-what-you-are-about-to-do)
@@ -247,7 +256,7 @@ means less game time passed than it asked for.
 good model reacts with `train_now` counters, `build_now` defenses, or `attack my_base` to pull its
 army home. Reactions arrive with a delay of one model turn plus the wait it chose.
 
-**Attacks.** `attack` sends every idle combat team to a region at once (see the limitations). Expect
+**Attacks.** `attack` sends every combat unit to a region at once, unless the model keeps some at home. Expect
 China to move out in one wave toward your base (`enemy_start_1` or similar), not in small groups.
 
 **Scouting.** `scout` sends one unit. What it reveals appears in the next snapshot under `enemy`.
@@ -273,8 +282,6 @@ the Step 4 prompt again.
 | **Reloading the tab restarts the match** | The engine restarts from scratch. The model sees a new `match_id` and, if a `wait` was running, an `interrupted` result. | Avoid reloading mid-match. If you must, tell the model a new match started; it should re-read the state. |
 | **No reconnect after an MCP server restart** | If Claude Code restarts the server, the open tab does not reconnect by itself. Every call fails. | Reload the tab (this restarts the match). |
 | **No authentication on `/control`** | Any program on your machine could send orders to the game. The server listens on `127.0.0.1` only. | Do not set `HOST=0.0.0.0`. |
-| **`attack` commits every idle combat team** | No "send half". The `commit` argument was removed; a call that still passes it is rejected with `invalid arguments`. | Expect all-in waves. Judge the model on timing and target, not group size. |
-| **`scout` picks the first mobile unit**, not the cheapest | It may send a tank or a dozer to scout. | Note it if it happens; it is a known gap. |
 | ~~**`enemy_start_N` may point at an empty or allied start**~~ **Fixed** | `enemy_start_N` now names only enemy players' starts (found from each enemy's command center; `map.alias_owners` says which player). Other starts are `start_N` (the waypoint number: `start_3` = `Player_3_Start`): empty, allied, or an enemy never found. | On a 4-start map with two players the model sees `my_base`, `enemy_start_1`, `start_3`, `start_4`. |
 | **`under_attack` also reacts to allied or self damage** | Friendly fire or a unit hurting itself can light it up for a moment. | Trust `threats_near_me` for what is really at the base. |
 | **`attackers_this_match` is history, not now** | It lists everyone who ever attacked China this match. | For what is happening now, use `under_attack` and `threats_near_me`. |
@@ -283,7 +290,6 @@ the Step 4 prompt again.
 | **Model's AI defaults to Easy** | Without `-aidifficulty`, China's own AI is Easy, which also sets its economy handicap. | Keep `-aidifficulty medium` (as registered above) or use `hard`. |
 | ~~**`won` has never been seen live**~~ **Fixed** | Both terminal states are now seen live: in headless model-driven matches (2026-09-28) `match` flipped to `lost` in one run and to `won` in another (run 4), and the model stopped by itself both times. | Nothing to do; if you want to watch it happen, [section 10](#10-the-human-watched-validation-match) still asks for one human-watched match. |
 | **The game once stopped answering mid-match** | In one headless match (run 1) every call timed out from about 9 minutes in, while China was clearly winning; the tab was alive and showed no error. A later run (run 4) reached a real `won` and kept answering, so reaching the win state is not the cause. Cause still unknown; the page's JS heap was ~2.1 GB at the time, the remaining suspect but unconfirmed. The timeout error tells the model the match may have ended or stalled, and to stop and tell you if it lasts a minute. | Look at the tab: game-over screen, or frozen? Note the time and what you saw. |
-| **Units can appear with no explanation** | In one match 24 artillery units appeared with no order and nothing in the snapshot saying why. | Note it if it happens. |
 | **Does `attack my_base` recall units already on the way?** | Not known: an earlier attack's units may keep going. | Watch the screen when the model pulls back. |
 | **`-bridge` has no spectator view** | You watch the USA AI's raw view. | Use `-control` to see a real match. |
 | **Real-time lag under `-control`** | The model reacts one turn late to fast events. | Expected. Use `-bridge` with slow motion if you want to judge pure decision quality. |
@@ -434,7 +440,7 @@ claude mcp add generals -s user -e PORT=8100 -e 'MAP=Maps\Alpine Assault.map' \
 | `set_team_priorities` | Which unit roles China trains, by priority | `active_teams` in the reply; `production` later |
 | `build_now` | One structure now, ahead of the plan | `build_plan` entry `queued:true` |
 | `train_now` | One squad of a role now | `team_queue` entry for the named team with `priority:true` |
-| `attack` | Send all idle combat teams to a region | Units move; `teams_committed` in the reply counts units, not teams (despite the name); `warning` if the target is in fog |
+| `attack` | Send all combat units to a region; `keep_home` leaves some at the base | Units move; `teams_committed` in the reply counts units, not teams (despite the name); `warning` if the target is in fog |
 | `scout` | Send one unit to reveal a region | New entries under `enemy` next turn |
 | `wait` | Let 1–30 game seconds pass and return the state at the end | `completed`; `interrupted` if the match reset |
 

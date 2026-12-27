@@ -43,8 +43,14 @@ import { renderReport } from './report.mjs';
 // original wire message kept at the end in parentheses for debugging; any
 // other control-channel error (e.g. "browser disconnected") keeps the old
 // plain shape.
-function explainControlError(message) {
+// `ended` is the last delivered snapshot when it said won or lost: the engine leaves the match a few
+// seconds after the end and then answers nothing, which must not read like a crash.
+function explainControlError(message, ended) {
   if (/reply timeout/.test(message)) {
+    if (ended) {
+      return `The match is over: you ${ended.match}. The game stops answering after the end of a match; that is ` +
+        `normal. Stop playing. To play again, the user reloads the game page. (${message})`;
+    }
     return 'The game tab is connected but the game did not answer within 10 s. The match may ' +
       'still be loading, may have ended (game-over screen), or the game may have stalled. Call ' +
       'get_game_state again in a few seconds; if it keeps timing out for a minute, stop and tell ' +
@@ -137,6 +143,7 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
   // is not meaningful -- it is flagged `{stale: true}` instead, and the
   // baseline is left exactly where it was.
   let lastLook = null;
+  const isOver = (o) => o?.match === 'won' || o?.match === 'lost';
   const isStaleLook = (raw) => !!(lastLook && raw.match_id === lastLook.match_id &&
     Number.isFinite(raw.frame) && Number.isFinite(lastLook.frame) && raw.frame < lastLook.frame);
   const isNewerLook = (raw) => !lastLook || raw.match_id !== lastLook.match_id ||
@@ -259,7 +266,8 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
           const start = obs.frame;
           let lastGood = obs; // last snapshot of THIS match
           let interrupted = null;
-          while (obs.frame - start < seconds * FPS && Date.now() - t0 < waitWallCapMs) {
+          // Nothing happens after the end, and the engine soon stops answering: return at once.
+          while (!isOver(obs) && obs.frame - start < seconds * FPS && Date.now() - t0 < waitWallCapMs) {
             if (signal?.aborted) return cancelledReply();
             await sleepAbortable(500, signal);
             if (signal?.aborted) return cancelledReply();
@@ -292,6 +300,7 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
             result = {
               accepted: true,
               completed,
+              ...(isOver(obs) ? { match_over: true } : {}),
               waited_game_seconds: (obs.frame - start) / FPS,
               wall_seconds: (Date.now() - t0) / 1000,
               frame: obs.frame,   // backward compat: top-level frame, mirrors state.frame
@@ -325,7 +334,7 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
       // baseline moves: the next delivered reply still covers its losses.
       return {
         isError: true,
-        content: [{ type: 'text', text: explainControlError(e && e.message ? e.message : String(e)) }],
+        content: [{ type: 'text', text: explainControlError(e && e.message ? e.message : String(e), isOver(lastLook) ? lastLook : null) }],
       };
     }
     // The observation / apply reply is one JSON object; the first text block

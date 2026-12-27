@@ -27,6 +27,7 @@ const STRUCTURES = [
   'war_factory',
   'airfield',
   'defense_turret',
+  'tech_center',
   'superweapon',
 ];
 
@@ -68,10 +69,9 @@ export const TOOLS = [
     name: 'set_build_priorities',
     op: 'set_build_list',
     description:
-      'Sets the ordered list of structures to build next, replacing the current plan. Use to ' +
-      'tech up or expand economy/defense; this is a priority, so the AI acts on it on its own ' +
-      'schedule (use build_now for "now"). Confirm via applied_order in the reply, then ' +
-      'build_plan later. Example reply: "Build order set: power_plant, war_factory. The AI ' +
+      'Sets the order in which to build structures, as a priority the AI follows on its own ' +
+      'schedule (use build_now for "now"). supply_center and defense_turret are not in the plan and ' +
+      'come back as dropped: use build_now. Confirm via applied_order, then build_plan. Example reply: "Build order set: power_plant, war_factory. The AI ' +
       'builds in this order on its own schedule."',
     inputSchema: {
       type: 'object',
@@ -125,15 +125,15 @@ export const TOOLS = [
     name: 'attack',
     op: 'attack',
     description:
-      'Orders idle attack-role teams to attack-move to a target region; the executor handles ' +
-      'pathing and engagement. Use once you have a force ready to commit, including into fog ' +
-      'you have not scouted (fog never blocks the order, but the reply carries a warning). ' +
-      'Confirm via teams_committed (it counts units, not teams). Example reply: "Attack ordered ' +
-      'to enemy_start_1 (4 units committed)."',
+      'Orders combat units to attack-move to a region. Everybody goes unless keep_home leaves that ' +
+      'many, the ones nearest your base, to defend it. Use once you have a force ready; fog never ' +
+      'blocks the order, but the reply carries a warning. Confirm via teams_committed (it counts ' +
+      'units). Example reply: "Attack ordered to enemy_start_1 (4 units committed)."',
     inputSchema: {
       type: 'object',
       properties: {
         target_region: { type: 'string' },
+        keep_home: { type: 'integer', minimum: 0, maximum: 100 },
       },
       required: ['target_region'],
       additionalProperties: false,
@@ -159,9 +159,9 @@ export const TOOLS = [
     name: 'build_now',
     op: 'build_now',
     description:
-      'Tells builders to start one structure now, ahead of the build plan. Use when something ' +
-      'specific is urgent (power negative, need a war factory). Confirm via build_plan in the ' +
-      'next snapshot (queued turns true, then built/under_construction); requested is not ' +
+      'Starts one structure now, ahead of the build plan. Each call for supply_center (placed at the ' +
+      'nearest free supplies) or defense_turret (at your base\'s front) adds one. tech_center unlocks ' +
+      'artillery. Confirm via build_plan (queued, then built/under_construction); requested is not ' +
       'yet built. Example reply: "Requested ChinaWarFactory now. Confirm: build_plan entry queued."',
     inputSchema: { type: 'object', properties: { structure: { type: 'string', enum: STRUCTURES } }, required: ['structure'], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },

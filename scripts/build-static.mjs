@@ -64,7 +64,9 @@ const byo = !!process.env.BYO;
 // Skirmish, Multiplayer (LAN), Options, Credits and Exit. Nothing a player can click leads
 // somewhere unfinished. See parseSkirmishOnly in CommandLine.cpp for what each part covers.
 //   SKIRMISH_ONLY=1 GX_BUILD_DIR=build/wasm-engine-release BYO=1 node scripts/build-static.mjs
-const engineArgs = process.env.SKIRMISH_ONLY ? ['-skirmishonly'] : [];
+// -preloadsides: load the match's factions on the loading screen instead of stalling the game the first
+// time each building appears (docs/DATASET.md "Stalls").
+const engineArgs = ['-preloadsides', ...(process.env.SKIRMISH_ONLY ? ['-skirmishonly'] : [])];
 if (engineArgs.length) console.log(`engine args: ${engineArgs.join(' ')}`);
 
 if (process.env.DIST_DIR) { rmSync(out, { recursive: true, force: true }); rmSync(join(distRoot, 'index.html'), { force: true }); }

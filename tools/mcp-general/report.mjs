@@ -121,7 +121,8 @@ function renderWait(result) {
   if (result.refused) return `REFUSED: ${result.reason ?? 'no reason given'}`;
   if (result.interrupted) return `Wait interrupted: ${result.reason}. Call get_game_state before acting.`;
   if (!result.accepted) return `Wait did not start: ${result.reason}.`;
-  const headline = `Waited ${roundGameSeconds(result.waited_game_seconds)} game s (${result.completed ? 'completed' : 'cut short by the wall cap'})`;
+  const how = result.completed ? 'completed' : result.match_over ? 'the match ended' : 'cut short by the wall cap';
+  const headline = `Waited ${roundGameSeconds(result.waited_game_seconds)} game s (${how})`;
   return `${headline}\n${renderObservation('wait', result.state)}`;
 }
 
@@ -135,9 +136,13 @@ function renderWrite(toolName, result) {
   if (!result.accepted) return `REFUSED: ${result.reason}${refusalHint(result.reason)}`;
   switch (toolName) {
     case 'set_build_priorities':
-      return `Build order set: ${(result.applied_order ?? []).join(', ')}. The AI builds in this order on its own schedule.`;
-    case 'set_team_priorities':
-      return `Team priorities set for ${(result.active_teams ?? []).map((t) => t.name).join(', ')}.`;
+      return `Build order set: ${(result.applied_order ?? []).join(', ')}. The AI builds in this order on its own schedule.` +
+        (result.dropped?.length ? ` NOT in the build plan, ignored: ${[...new Set(result.dropped)].join(', ')}. Use build_now for those.` : '');
+    case 'set_team_priorities': {
+      // One role can touch 60 teams; the full list is in the JSON block.
+      const names = (result.active_teams ?? []).map((t) => t.name);
+      return `Team priorities set for ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more teams` : ''}.`;
+    }
     case 'build_now':
       return `Requested ${result.template} now. Confirm: build_plan entry queued.`;
     case 'train_now':
@@ -147,7 +152,7 @@ function renderWrite(toolName, result) {
       // `target_region` (that name is only the request arg). Despite its name, `teams_committed`
       // is incremented once per unit ordered (ControlBridge.cpp:1303-1309,1324), so the report
       // says "units", not "teams".
-      let r = `Attack ordered to ${result.target} (${result.teams_committed} units committed).`;
+      let r = `Attack ordered to ${result.target} (${result.teams_committed} units committed${result.kept_home ? `, ${result.kept_home} kept home` : ''}).`;
       if (result.warning) r += ` Warning: ${result.warning}`;
       return r;
     }
