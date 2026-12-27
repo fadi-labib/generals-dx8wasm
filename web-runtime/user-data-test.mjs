@@ -74,6 +74,13 @@ const wrote = await page.evaluate(async ({ probe, token }) => {
     FS.mkdirTree ? FS.mkdirTree('/gxuser/Save') : FS.mkdir('/gxuser/Save');
   } catch (e) { /* exists */ }
   FS.writeFile(probe, token);
+  // What a tab closed during a loaded game leaves behind, and the same with a file of the player's in it.
+  for (const [dir, extra] of [['.gx-map-1', false], ['.gx-map-2', true]]) {
+    FS.mkdirTree('/gxuser/Save/' + dir);
+    FS.writeFile(`/gxuser/Save/${dir}/.gx-owner`, 'alpine assault.map');
+    FS.writeFile(`/gxuser/Save/${dir}/alpine assault.map`, 'map');
+    if (extra) FS.writeFile(`/gxuser/Save/${dir}/mine.map`, 'mine');
+  }
   // Wait for the flush to actually reach IndexedDB rather than assuming the callback ran.
   await new Promise((resolve, reject) =>
     FS.syncfs(false, err => (err ? reject(err) : resolve())));
@@ -96,6 +103,14 @@ const readBack = await page.evaluate(({ probe }) => {
 }, { probe: PROBE });
 
 if (readBack !== token) fail(`after reload, ${PROBE} = ${JSON.stringify(readBack)} (expected ${token})`);
+
+const left = await page.evaluate(() => {
+  const ls = (d) => { try { return window.Module.FS.readdir(d).filter((n) => n !== '.' && n !== '..').sort().join('|'); } catch { return 'gone'; } };
+  return [ls('/gxuser/Save/.gx-map-1'), ls('/gxuser/Save/.gx-map-2')];
+});
+if (left[0] !== 'gone') fail(`the engine's old map copy was not removed: ${left[0]}`);
+if (left[1] !== '.gx-owner|alpine assault.map|mine.map') fail(`a folder with a file of the player's was touched: ${left[1]}`);
+console.log('old map copies are removed; a folder with other files in it is left alone');
 
 console.log(`\nPASS: ${PROBE} survived the reload (${readBack})`);
 console.log('      -> saved games, replays and options.ini now persist on wasm.');

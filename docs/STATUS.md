@@ -1,6 +1,15 @@
 # Status
 
-Status as of v0.5.2 (2026-12-27). Newest sections come first; older ones keep their original wording and dates.
+Status as of v0.6.0 (2026-12-27). Newest sections come first; older ones keep their original wording and dates.
+
+## v0.6.0 (2026-12-27)
+
+- **The engine has everything from upstream GeneralsX** up to 2026-12-27, 113 changes. What the web build does not use is
+  listed in [`UPSTREAM-SYNC.md`](UPSTREAM-SYNC.md); a daily job watches for new changes.
+- **Replays from v0.5.x do not play back correctly**, because upstream changed the simulation. Saved games from v0.5.2 load.
+- **Speed is about the same or a little better:** 24 paired matches, 0.70 against 0.73 ms of game logic per frame.
+- **Checked:** the first mission of each campaign and a Challenge match start and run; nobody played them to the end.
+- **Still not verified:** Windows, macOS, Edge, and a match between two home networks.
 
 ## v0.5.2 (2026-12-27)
 
