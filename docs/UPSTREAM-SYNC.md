@@ -55,11 +55,13 @@ list again at each larger sync.
 | MiniAudio | OpenAL | Our audio memory and movie sound fixes were made and tested there. Worth a try |
 | SDL3_image, splash screen, extra fonts, ICU | Page loader and the player's own files | Smaller download |
 | Online play and update checker | Direct browser-to-browser matches | They need servers and sockets a page does not have |
-| Maverick opens supply centers fast, anywhere on the map | `MavExpandPace`, `MavExpandSide` | Ours won more on the engine before this sync (105 against 70 of 300, [`DATASET.md`](DATASET.md)). To be repeated |
+| Maverick opens supply centers fast, anywhere on the map | `MavExpandPace`, `MavExpandSide` | Ours wins more: 64 against 44 of 200 ([`DATASET.md`](DATASET.md)) |
 
 ## Measured: ours or theirs
 
 - **Path search list** (2026-12-27): ours (one list per cost) against upstream's heap, same engine, 24 pairs of identical
   matches: 0.1% difference. We keep upstream's.
-- **To compare next:** Maverick's supply center pace, its regroup orders, `MavSupplySkip`, and square roots in hardware
+- **Maverick's supply center pace and regroup orders** (2026-12-27): ours win more matches ([`DATASET.md`](DATASET.md)). We
+  keep ours; to be offered to upstream.
+- **To compare next:** `MavSupplySkip`, and square roots in hardware
   instead of software.
