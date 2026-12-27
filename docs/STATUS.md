@@ -217,8 +217,8 @@ backend and runs a real, playable build.
 
 **Not confirmed / parked (see [OPEN-ITEMS.md](OPEN-ITEMS.md) for the full backlog):**
 - **Video / Bink cinematics:** optional in the import wizard since 2026-12-27. The intro, campaign
-  and Challenge movies play with picture and sound in headless Chrome; nobody has watched them live yet. Needs an
-  engine release. See **[VIDEO.md](VIDEO.md)**.
+  and Challenge movies play with picture and sound in headless Chrome, and their sound stops before the mission
+  starts. Nobody has watched them live yet. Needs an engine release. See **[VIDEO.md](VIDEO.md)**.
 - **A bundle over ~2 GB silently loses half its data** (found 2026-08-06) — `file_packager` splits it
   and the page injects only the first chunk, so the engine boots into missing data and dies. The
   shipped 1.27 GiB bundle is under the threshold; adding the full movie set crosses it.

@@ -1399,8 +1399,8 @@ itself the mobile blocker in §1c and `?opfs=1` is the better route for big sets
 The wizard has an optional "Videos" group, read from OPFS on demand ([`VIDEO.md`](VIDEO.md)). Intro, campaign (USA 1)
 and Challenge movies were checked with picture, sound and Esc. Open:
 - [ ] Release the engine that plays them; the released one skips the intro and has no campaign or Challenge picture.
-- [ ] The Challenge screen's sound jumps by about 0.65 s when the portraits appear: opening a video without sound
-      resets the shared sound stream (`FFmpegVideoStream` constructor). Proposed fix in `VIDEO.md`. Engine work.
+- [x] The Challenge screen's sound jumped by about 0.65 s when the portraits appeared. Fixed in the engine and
+      retested: no block lost, and no movie sound continues into the mission.
 - [ ] Have a person listen to and watch them in a normal browser window, including Esc in fullscreen.
 
 ### Mobile / touch controls (part of task #26)
