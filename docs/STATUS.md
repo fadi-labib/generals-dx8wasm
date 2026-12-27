@@ -1,6 +1,12 @@
 # Status
 
-Status as of v0.5.0 (2026-12-27). Newest sections come first; older ones keep their original wording and dates.
+Status as of v0.5.1 (2026-12-27). Newest sections come first; older ones keep their original wording and dates.
+
+## v0.5.1 (2026-12-27)
+
+- **Maverick AI is stronger:** it no longer spends its opening on too many supply centers. Against Hard it wins 42% of the
+  decided matches instead of 28% (300 matches each, [`DATASET.md`](DATASET.md)). Hard is still stronger. Old replays with
+  a Maverick player may play out differently.
 
 ## v0.5.0 (2026-12-27)
 
