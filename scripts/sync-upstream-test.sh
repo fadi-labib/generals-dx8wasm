@@ -28,18 +28,21 @@ has() { git -C "$T/origin.git" merge-base --is-ancestor "$(U rev-parse HEAD)" "$
 
 run; ok "nothing new: nothing is opened" 'grep -q "up to date" "$T/out" && ! grep -qE "create|edit" "$GH/log"'
 upc a "two" "change a (#12) for @someone"
-export GX_SYNC_BUILD="test -f web"; run
+run
 ok "clean merge: pull request opened" 'grep -q "pr create" "$GH/log" && has sync/upstream'
 ok "our own branch is not touched" '! has wasm-build'
 ok "our files survive" 'git -C "$T/origin.git" show sync/upstream:web | grep -q web'
-ok "build result is reported" 'grep -q "Build check: passed" "$GH/body"'
+ok "the pull request says it is untested" 'grep -q "Not built or tested yet" "$GH/body"'
 ok "commit titles sit in a code block" 'awk "/^\`\`\`/{c=!c} /#12/{if(!c) exit 1}" "$GH/body"'
 run; ok "second run changes nothing" 'grep -q "already current" "$T/out" && ! grep -qE "create|edit" "$GH/log"'
 O fetch -q; O checkout -q sync/upstream; echo fix > "$T/ours/fix"; O add -A; O commit -q -m "manual fix"; O push -q origin sync/upstream
-upc b "two" "change b"; export GX_SYNC_BUILD=false; run
+upc b "two" "change b"; run
 ok "newer upstream is added to the same pull request" 'grep -q "pr edit" "$GH/log" && has sync/upstream'
 ok "work added to the pull request is kept" 'git -C "$T/origin.git" show sync/upstream:fix | grep -q fix'
-ok "a failing build is reported" 'grep -q "FAILED" "$GH/body"'
+mkdir -p "$T/up/.github/workflows"; upc .github/workflows/x.yml "on: push" "new workflow"; run
+ok "changed workflow files are held back" 'grep -q "issue create" "$GH/log" && grep -q "workflows/x.yml" "$GH/body" && ! has sync/upstream'
+GX_SYNC_WORKFLOWS_OK="$(U rev-parse HEAD)" run
+ok "after reading them: pushed and the issue closed" 'has sync/upstream && [ ! -f "$GH/issue" ]'
 O fetch -q; O checkout -q wasm-build; O merge -q --no-ff -m m origin/sync/upstream; O push -q origin wasm-build; rm "$GH/pr"
 run; ok "after merging: up to date" 'grep -q "up to date" "$T/out"'
 echo ours > "$T/ours/a"; O commit -q -am "our a"; O push -q origin wasm-build; upc a "three" "conflicting a"
