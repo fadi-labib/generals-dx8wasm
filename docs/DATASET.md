@@ -203,6 +203,15 @@ CAPGPU=1 LEVEL=hard JOBS=3 node web-runtime/dataset/tune-ai.mjs
 be played back (`replay-to-states.mjs` refuses it). `StructureSeconds` is 0 in the stock file, so `StructuresWealthyRate` and
 `StructuresPoorRate` have no effect and are not searched.
 
+### Result: tuning Hard did not help (2026-12-27)
+
+12 candidates, 286 matches. The best one (`TeamSeconds=3.9,Wealthy=2816,Poor=540,TeamsWealthyRate=2.15,`
+`TeamsPoorRate=0.87,TeamResourcesToStart=0.36,RebuildDelayTimeSeconds=10,SupplyCenterSafeRadius=192,`
+`MaxRecruitRadius=865,SkirmishBaseDefenseExtraDistance=133`) won 22 to 16 on the tuner's unseen matches, which proves
+nothing. In a separate run of 150 new matches (75 pairs, seed 770001) it won 66, stock Hard won 61, and 23 had no winner:
+52% of the decided matches (95% range 43% to 60%). **Not adopted.** A gain of a few points is still possible, but this
+search found no large one.
+
 ## Formats
 
 ### Sidecar `<id>.json`
