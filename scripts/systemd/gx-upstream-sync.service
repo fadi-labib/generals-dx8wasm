@@ -5,13 +5,10 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-# GX_WEB_REPO (this repository's checkout) and optional overrides live in this file; see docs/UPSTREAM-SYNC.md.
-EnvironmentFile=%h/.config/gx-upstream-sync.env
 # Installed copy of scripts/sync-upstream.sh, so the job does not depend on the branch checked out here.
 ExecStart=%h/.local/bin/gx-upstream-sync
 Nice=15
 IOSchedulingClass=idle
 CPUWeight=20
-MemoryMax=24G
-TimeoutStartSec=3h
+TimeoutStartSec=1h
 NoNewPrivileges=yes
