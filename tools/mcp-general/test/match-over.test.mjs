@@ -9,7 +9,7 @@ import { renderReport } from '../report.mjs';
 import { parseResult } from './lib/result.mjs';
 
 let reply; let observes = 0;
-const control = { send: async () => {
+const control = { connections: 1, send: async () => {
   observes += 1;
   const r = reply(observes);
   if (r instanceof Error) throw r;
@@ -49,7 +49,13 @@ for (const [name, args] of [['get_game_state', {}], ['wait', { seconds: 5 }], ['
   assert.match(text(r), /match is over: you won/, name);
 }
 
-// A new match (page reload) clears it.
+// A reloaded page is still loading: that is not "the match is over".
+control.connections = 2;
+assert.match(text(await call('get_game_state')), /may still be loading/);
+
+// So does a new match without a reload.
+control.connections = 1;
+assert.match(text(await call('get_game_state')), /match is over/);
 reply = () => snap(10, 'ongoing', 2);
 await call('get_game_state');
 reply = () => timeout;
@@ -57,7 +63,7 @@ assert.match(text(await call('get_game_state')), /may still be loading/);
 
 // Report lines for the other replies this match exposed.
 assert.equal(renderReport('set_build_priorities', { accepted: true, applied_order: ['barracks'], dropped: ['supply_center', 'defense_turret', 'supply_center'] }),
-  'Build order set: barracks. The AI builds in this order on its own schedule. NOT in the build plan, ignored: supply_center, defense_turret. Use build_now for those.');
+  'Build order set: barracks. The AI builds in this order on its own schedule. No (further) entry in the plan, ignored: supply_center, defense_turret. Use build_now for supply_center and defense_turret.');
 assert.equal(renderReport('set_team_priorities', { accepted: true, active_teams: ['A', 'B', 'C', 'D', 'E'].map((name) => ({ name })) }),
   'Team priorities set for A, B, C and 2 more teams.');
 assert.equal(renderReport('attack', { accepted: true, target: 'enemy_start_1', teams_committed: 9, kept_home: 4 }),

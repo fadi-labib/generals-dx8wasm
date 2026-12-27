@@ -179,6 +179,7 @@ function defaultDatasetCeiling() {
 export function gameHtml(opts = {}) {
   const {
     arguments: argList = [],
+    preloadSides = false, // -preloadsides, except on touch devices
     mpPrefix = '/mp/',
     localBroker = true,
     coiServiceWorker = false,
@@ -205,7 +206,10 @@ export function gameHtml(opts = {}) {
     throw new Error(`brokerUrl must be a ws:// or wss:// URL, got ${JSON.stringify(brokerUrl)}`);
   if (brokerOnly && !brokerUrl)
     throw new Error('brokerOnly needs a brokerUrl — otherwise the page would have no broker at all');
-  const mapArg = JSON.stringify(argList);
+  // -preloadsides loads the match's factions on the loading screen, instead of stalling the game the first time
+  // each building appears (docs/DATASET.md "Stalls"). It costs memory (42 MB for two factions), and a phone
+  // browser kills a tab that uses too much, so touch devices keep loading on demand.
+  const mapArg = JSON.stringify(argList) + (preloadSides ? ".concat(matchMedia('(pointer: coarse)').matches ? [] : ['-preloadsides'])" : '');
   if (!logTags.every((t) => /^[A-Za-z0-9_-]+$/.test(t)))
     throw new Error(`logTags must be plain words, got ${JSON.stringify(logTags)}`);
   // Tags match only as a literal, case-sensitive "[TAG]", never as a substring: 'BRIDGE' under

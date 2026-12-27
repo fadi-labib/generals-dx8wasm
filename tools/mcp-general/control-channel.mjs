@@ -59,6 +59,7 @@ export function attachControlChannel(server, opts = {}) {
 
   let socket = null;             // the one connected browser (game tab) socket
   let nextId = 1;
+  let connections = 0;           // tabs that ever connected: a new one is a reloaded page, so a new match
   const pending = new Map();     // id -> { resolve, reject, timer }
 
   server.on('upgrade', (req, sock) => {
@@ -76,6 +77,7 @@ export function attachControlChannel(server, opts = {}) {
     ].join('\r\n') + '\r\n\r\n');
 
     socket = sock;
+    connections += 1;
     log('browser connected');
 
     let wsBuf = Buffer.alloc(0);
@@ -148,5 +150,5 @@ export function attachControlChannel(server, opts = {}) {
     });
   }
 
-  return { send };
+  return { send, get connections() { return connections; } };
 }

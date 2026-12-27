@@ -142,7 +142,7 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
   // current (newer) baseline -- that comparison runs backwards in time and
   // is not meaningful -- it is flagged `{stale: true}` instead, and the
   // baseline is left exactly where it was.
-  let lastLook = null;
+  let lastLook = null, lastLookTab;   // lastLookTab: control.connections at that look
   const isOver = (o) => o?.match === 'won' || o?.match === 'lost';
   const isStaleLook = (raw) => !!(lastLook && raw.match_id === lastLook.match_id &&
     Number.isFinite(raw.frame) && Number.isFinite(lastLook.frame) && raw.frame < lastLook.frame);
@@ -159,7 +159,7 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
     const changes = stale ? { stale: true } : computeChanges(lastLook, raw);
     const alerts = computeAlerts(raw);
     const losses_since_last_observe = deliveredLosses(raw);
-    if (isNewerLook(raw)) lastLook = raw;
+    if (isNewerLook(raw)) { lastLook = raw; lastLookTab = control.connections; }
     return shapeSnapshot({ ...raw, losses_since_last_observe, changes, alerts }).view;
   };
 
@@ -334,7 +334,9 @@ export function createMcpServer({ control, tracer, waitWallCapMs = 50_000 } = {}
       // baseline moves: the next delivered reply still covers its losses.
       return {
         isError: true,
-        content: [{ type: 'text', text: explainControlError(e && e.message ? e.message : String(e), isOver(lastLook) ? lastLook : null) }],
+        content: [{ type: 'text', text: explainControlError(e && e.message ? e.message : String(e), 
+          // A reloaded page is loading a new match, whatever the last one ended with.
+          isOver(lastLook) && control.connections === lastLookTab ? lastLook : null) }],
       };
     }
     // The observation / apply reply is one JSON object; the first text block

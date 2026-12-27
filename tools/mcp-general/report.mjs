@@ -137,7 +137,8 @@ function renderWrite(toolName, result) {
   switch (toolName) {
     case 'set_build_priorities':
       return `Build order set: ${(result.applied_order ?? []).join(', ')}. The AI builds in this order on its own schedule.` +
-        (result.dropped?.length ? ` NOT in the build plan, ignored: ${[...new Set(result.dropped)].join(', ')}. Use build_now for those.` : '');
+        (result.dropped?.length ? ` No (further) entry in the plan, ignored: ${[...new Set(result.dropped)].join(', ')}.` : '') +
+        (result.dropped?.some((d) => d === 'supply_center' || d === 'defense_turret') ? ' Use build_now for supply_center and defense_turret.' : '');
     case 'set_team_priorities': {
       // One role can touch 60 teams; the full list is in the JSON block.
       const names = (result.active_teams ?? []).map((t) => t.name);
