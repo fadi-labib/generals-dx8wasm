@@ -63,10 +63,11 @@ blocks of the background movie were thrown away. Now a video without sound leave
 mission appeared and 9 s before the Challenge one, and no movie block started later. Skipping with Esc was not part of
 this sound check.
 
-**A stalled page can still drop a few blocks.** Emscripten's OpenAL queues sound only 100 ms ahead from the page's main
-thread and skips what came due during a longer stall. In the USA 1 retest a 251 ms stall cost 3 blocks (0.13 s); the
-machine was busy with other work. An earlier engine build lost 3% of the sizzle sound and 16% of the USA 1 sound on
-the same machine; the cause of that was not found.
+**Fixed: a stalled page dropped short pieces of sound.** Emscripten's OpenAL schedules sound only 100 ms ahead from the
+page's main thread and skips what came due during a longer stall. The engine now sets that to 500 ms
+(`OpenALAudioManager.cpp`). Intro movie with a 250 ms stall every 1.5 s: 2.5 to 2.7 s of silence in 30 s before, 0 to 0.2 s
+after (4 pairs of runs). Esc still cancels all queued sound within 0.1 s. On an overloaded computer the engine itself
+produces the sound too late, and gaps remain.
 
 **Memory** (all Chrome processes, PSS, median). The first three rows are from that earlier build.
 

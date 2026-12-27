@@ -158,7 +158,14 @@ Measured 2026-12-26, Release build, Tournament Desert, 6000 frames, on a busy PC
   legal place for a supply centre by trying one position after another. Since 2026-12-27 a place where that failed is not
   searched again for 2 minutes: 40 matches had 113 such stalls above 10 ms, about 7 per game hour (median 27 ms, worst
   187 ms). Since v0.5.1 Maverick builds fewer supply centers, and in the same 300 matches such stalls fell from
-  4.8 to 0.5 per game hour. The two measurements are not like for like. Replays recorded with a Maverick player before this change may
+  4.8 to 0.5 per game hour.
+- **Repeated path searches over the whole map stall some matches** (100 to 370 ms each, often every 15 frames for a few
+  seconds). Traced cases: Maverick orders units that cannot attack, such as spy drones, to regroup every 15 frames even
+  if they cannot get there; and the stock tunnel-network guard repeats its return search. Since v0.5.2 each search is
+  cheaper: old and new build side by side, 2 matches, 3 rounds, gave 8 to 26% less mean logic time in all 6 pairs, and
+  in the worst match the longest stall was 103 to 134 ms instead of 229 to 372 ms. The searches themselves still
+  happen. The simulation is unchanged: 385 of 385 replay CRCs in 7 matches, and 20 of 20 tournament matches with the
+  same result. The two measurements are not like for like. Replays recorded with a Maverick player before this change may
   play out differently.
 
 ### Does running faster change the match?
