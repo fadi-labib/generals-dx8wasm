@@ -796,7 +796,7 @@ Before moving to a later version:
   removed." `web/user-data.js` reaches IDBFS through `FS.filesystems.IDBFS`; on 6.0.13 it would
   log "IDBFS unavailable" and carry on, so saves, replays and options stop surviving a reload with
   no error. Export IDBFS from the engine link (`EXPORTED_RUNTIME_METHODS` in
-  `engine/GeneralsX/cmake/emscripten.cmake`) and read that first; `user-data-test.mjs` is the gate.
+  `engine/GeneralsX/cmake/dx8wasm.cmake`) and read that first; `user-data-test.mjs` is the gate.
 - **7.0.0 moves to libc++ 23**, which drops many transitive includes. Expect missing-include build
   errors across the engine (stopgap `-D_LIBCPP_KEEP_TRANSITIVE_INCLUDES_LLVM23`), a rebuild of the
   from-source FFmpeg. (The `std::__libcpp_atomic_wait` stub this list used to name is gone: it only
