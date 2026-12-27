@@ -28,14 +28,15 @@
 ## Checked on 2026-12-27
 
 Headless Chrome on a real GPU, a retail install imported through the wizard, release engine build, 1280x800. Load
-average was between 35 and 125 on 32 threads. One full run each, USA 1 twice.
+average was between 30 and 125 on 32 threads. One full run each, USA 1 three times (one fullscreen). The Challenge
+row and the last USA 1 run use the engine with the sound fix below.
 
 | Movie | Picture | Sound: blocks missing |
 |---|---|---|
 | EA logo | plays | none of 70 audible |
 | Sizzle reel | plays | 2 of about 1,500 |
-| Campaign briefing, USA 1 (64 s) | plays, about 30 frames a second | 1 of 1,423 audible |
-| Challenge, Granger against Thrax (6 s) | plays: portraits, names and "VS" animate | **15 of 138 in one gap, see below** |
+| Campaign briefing, USA 1 (64 s) | plays, about 30 frames a second | 1 of 1,423 audible, twice; 3 in the last run, see below |
+| Challenge, Granger against Thrax (6 s) | plays: portraits, names and "VS" animate | none of 138 |
 
 - **Esc** skips each of them. The logo and the sizzle reel need one press each.
 - **After the movie** the overlay (`#gxblocking`) is removed, and a click in the mission selects a building (USA 1
@@ -53,15 +54,19 @@ canvas drawn from a worker is shown only when the worker returns. The engine the
 the page (`wasm_present_blocking_frame`), which draws it on an overlay (`window.gxBlockingFrame` in
 `web/game-html.mjs`).
 
-**Open: the Challenge sound jumps by about 0.65 s, 1.2 s in.** All videos share one sound stream, and the
-`FFmpegVideoStream` constructor always calls `reset()` on it, even for a video without sound. At frame 35 the
-Challenge screen opens the two portrait videos, which have none, so the background movie's queued sound is thrown
-away. The sound then runs about 0.7 s ahead of the picture. The missing blocks and the frame match; the fix is not
-tried: reset and restart the stream only when `m_ffmpegFile->hasAudio()`, in the constructor and the destructor. It
-is shared code, so desktop builds should have the same fault. It does not depend on machine speed.
+**Fixed: the Challenge sound jumped by about 0.65 s, 1.2 s in.** All videos share one sound stream, and opening any
+video reset it. At frame 35 the Challenge screen opens the two portrait videos, which have no sound, so 15 queued
+blocks of the background movie were thrown away. Now a video without sound leaves the stream alone
+(`FFmpegVideoStream` constructor and destructor). Retested: all 138 blocks play and stay in time with the picture.
 
-An earlier engine build lost 3% of the sizzle sound and 16% of the USA 1 sound on the same machine. The build
-tested here does not. The cause of that earlier loss was not found.
+**No movie sound continues into the mission.** Retested with that fix. The last movie block ended 17 s before the USA 1
+mission appeared and 9 s before the Challenge one, and no movie block started later. Skipping with Esc was not part of
+this sound check.
+
+**A stalled page can still drop a few blocks.** Emscripten's OpenAL queues sound only 100 ms ahead from the page's main
+thread and skips what came due during a longer stall. In the USA 1 retest a 251 ms stall cost 3 blocks (0.13 s); the
+machine was busy with other work. An earlier engine build lost 3% of the sizzle sound and 16% of the USA 1 sound on
+the same machine; the cause of that was not found.
 
 **Memory** (all Chrome processes, PSS, median). The first three rows are from that earlier build.
 

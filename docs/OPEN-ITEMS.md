@@ -1399,8 +1399,8 @@ itself the mobile blocker in §1c and `?opfs=1` is the better route for big sets
 The wizard has an optional "Videos" group, read from OPFS on demand ([`VIDEO.md`](VIDEO.md)). Intro, campaign (USA 1)
 and Challenge movies were checked with picture, sound and Esc. Open:
 - [ ] Release the engine that plays them; the released one skips the intro and has no campaign or Challenge picture.
-- [ ] The Challenge screen's sound jumps by about 0.65 s when the portraits appear: opening a video without sound
-      resets the shared sound stream (`FFmpegVideoStream` constructor). Proposed fix in `VIDEO.md`. Engine work.
+- [x] The Challenge screen's sound jumped by about 0.65 s when the portraits appeared. Fixed in the engine and
+      retested: no block lost, and no movie sound continues into the mission.
 - [ ] Have a person listen to and watch them in a normal browser window, including Esc in fullscreen.
 
 ### Mobile / touch controls (part of task #26)
@@ -1801,9 +1801,8 @@ import actually needs. Two touchpoints: the probe (`byo-assets.js:311`) and the 
 
 ## 5. Known-rough — works, but not polished
 
-- **Stalls when a building type first appears** ⚠️ (found 2026-12-26). Fix exists as `-preloadsides`, off by default: decide
-  whether the web page turns it on (longer loading, about 42 MB more heap). Maverick's supply search also stalls about
-  every 15 s; not fixed. Numbers: [`DATASET.md`](DATASET.md), "Stalls".
+- **Stalls when a building type first appears**: fixed on the website 2026-12-27 with `-preloadsides`, except on touch
+  devices, which keep the stalls to save memory. Maverick's supply search still stalls about 7 times per game hour. Numbers: [`DATASET.md`](DATASET.md), "Stalls".
 
 - **Late-game slowdown** — per-frame logic scales with unit count (~2 ms → ~6 ms in the `-stress`
   repro; `generals-hud-missing` memory has the profile). Playable, dips in big battles. Real on GPU,

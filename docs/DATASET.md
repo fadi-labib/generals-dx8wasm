@@ -150,10 +150,15 @@ Measured 2026-12-26, Release build, Tournament Desert, 6000 frames, on a busy PC
 - **The first building of each type stalled the game**, typically 20 to 110 ms and once 354 ms, nearly all of it while its
   model loaded. `-preloadsides` moves that to the loading screen. USA vs GLA, two pairs of runs: 9 and 6 frames above
   33 ms without it, 0 and 0 with it. It added 1.6 to 3.4 s of loading, and 42 MB of heap for two General factions.
-  Replay CRCs were identical with and without it (10 of 10, both faction pairs). It is off by default. Only logic time was
-  measured, so stalls in drawing are not covered.
+  Replay CRCs were identical with and without it (10 of 10, both faction pairs). The website turns it on, except on
+  touch devices (2026-12-27). There a match used about 180 MB more heap (593 against 410 MB). A player with it and one
+  without it played 4,150 frames together and their state checksums agreed. Only logic time was measured, so stalls in
+  drawing are not covered.
 - **Maverick stalls about every 15 s** (15 to 96 ms). The time is in the supply step of `doAdaptiveEconomy`: it looks for a
-  legal place for a supply centre by trying one position after another. Not fixed.
+  legal place for a supply centre by trying one position after another. Since 2026-12-27 a place where that failed is not
+  searched again for 2 minutes: 40 matches had 113 such stalls above 10 ms, about 7 per game hour (median 27 ms, worst
+  187 ms). The two measurements are not like for like. Replays recorded with a Maverick player before this change may
+  play out differently.
 
 ### Does running faster change the match?
 
@@ -186,8 +191,27 @@ Maverick of none. Medians per match:
 | Units killed | 177 | 202 |
 | Enemy buildings destroyed | 5 | 18 |
 
-So its economy is not the weak point; it destroys far fewer buildings. Why has not been investigated. Its log also has
-more "Dozer unable to build" messages than Hard's, which may be a cause or just a result of losing.
+It earns as much, but destroys far fewer buildings.
+
+### Why Maverick loses: too many supply centers, probably (2026-12-27)
+
+From minute 1 Maverick builds supply centers instead of its base. Same faction, place, map and seed, 40 comparisons:
+3.1 supply centers against Hard's 1.55 after 4 minutes, fewer other buildings (10.5 against 13.2) and fewer attack
+teams (3.4 against 4.4). It does not earn more for it.
+
+Parts of Maverick can be switched per slot with `-aitune`: `MavTactics`, `MavWaves`, `MavRetreats`, `MavEconomy`,
+`MavSupplySkip` (on by default), and two candidates that are off by default: `MavExpandPace` (one more supply center every
+4 minutes) and `MavExpandSide` (none closer to the enemy than to us). Against Hard, 40 matches each, seed 4001:
+
+| Maverick | Won | Lost | No winner | Same match better / worse than unchanged |
+|---|---|---|---|---|
+| unchanged | 8 | 28 | 4 | |
+| `MavExpandPace=1` | 11 | 22 | 7 | 11 / 4 |
+| `MavExpandPace=1,MavExpandSide=1` | 13 | 21 | 6 | 11 / 3 |
+| `MavEconomy=0` | 11 | 21 | 8 | 11 / 3 |
+
+All three point the same way, but they share one baseline and none is proven (sign test p 0.06 to 0.12). The switches
+stay off until 150 new matches each (seed 9001) decide. Even the best variant still loses more than it wins.
 
 ## Tuning the AI
 

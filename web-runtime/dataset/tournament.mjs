@@ -13,7 +13,7 @@
 //
 // Env: A, B, PAIRS (default 10), JOBS (matches at once, default 2), GEN_SEED (default 1),
 //      MAX_FRAMES (default 72000 = 40 game minutes), MAPS / FACTIONS (as generate-replays.mjs),
-//      AI_LOG=1 (save decisions), OUT (default build/dataset/tournament), PORT (default 8240).
+//      AI_LOG=1 (save decisions), OUT (default build/dataset/tournament), PORT (default 8640; clear of the ports ci.sh uses).
 // Finished matches are kept and skipped on a re-run with the same OUT, so an interrupted run resumes.
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
@@ -97,7 +97,7 @@ async function main() {
   const outArg = env.OUT || 'build/dataset/tournament';
   const out = isAbsolute(outArg) ? outArg : join(ENG, outArg);
   const maxFrames = Number(env.MAX_FRAMES ?? 72000);
-  const port = Number(env.PORT || 8240);
+  const port = Number(env.PORT || 8640);
   const jobs = Math.max(1, Number(env.JOBS || 2));
   const plans = planPairs({ pairs: Number(env.PAIRS || 10), genSeed: Number(env.GEN_SEED || 1), a, b,
     maps: env.MAPS ? env.MAPS.split(';').filter(Boolean) : DEFAULT_MAPS,

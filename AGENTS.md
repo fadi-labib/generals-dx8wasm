@@ -113,5 +113,5 @@ reads are the **default** (`?opfs=0` opts out). Full record:
 [`docs/archive/RESULTS-2026-08-06-byo-wizard-and-findings.md`](docs/archive/RESULTS-2026-08-06-byo-wizard-and-findings.md).
 
 **Bink cinematics (2026-12-27):** an optional "Videos" group in the wizard. The intro, campaign
-and Challenge movies play, see [`docs/VIDEO.md`](docs/VIDEO.md) for one open sound fault. Remaining
+and Challenge movies play, see [`docs/VIDEO.md`](docs/VIDEO.md). Remaining
 work: self-hosted TURN, offline engine precaching, and expanding dx8wasm coverage as gaps surface.
