@@ -1738,64 +1738,24 @@ else was still in the middle of creating.**
 
 ---
 
-## 4f. Firefox / Safari — one hard blocker by vendor policy, everything else merely untested ⚠️ (2026-08-07)
+## 4f. Firefox works, Safari is untested (2026-12-28)
 
-**Known limitation, accepted.** The README says "Chrome or Edge required", but that sentence
-bundles two very different facts, and only one of them is structural. Recorded here so the next
-person doesn't either (a) assume the whole engine is Chrome-locked, or (b) burn a session
-discovering the picker can never work.
+**Firefox: done.** The import wizard uses `<input type="file" webkitdirectory>` where `showDirectoryPicker` is missing.
+Checked on Linux with Firefox 159 and a real 2.8 GB install: import, main menu, sound, a skirmish, a save, and a return
+visit (`web-runtime/new-visitor-test.mjs`, needs the game). `byo-folder-input-test.mjs` checks the import in every CI run,
+`firefox-smoke-test.mjs` the drawing in the heavy suite.
 
-**The hard blocker: the BYO import wizard, and nothing else.** The wizard's folder-selection
-step calls `showDirectoryPicker` (`web/byo-wizard-steps.js:167`), and the capability probe
-refuses to proceed without it (`web/byo-assets.js:311`, surfaced as "Use Chrome or Edge on a
-computer"). That API — the local-disk half of the File System Access API — is absent in Firefox
-and Safari **by explicit vendor decision, not by lag**: Mozilla and WebKit have both published
-negative standards positions on letting a web page open local directories, on security grounds.
-This is a "won't", not a "not yet". No amount of waiting fixes it.
+Differences from Chrome:
 
-**Everything else is ⚠️ untested, not blocked.** Worth spelling out because the two get
-conflated:
+- Firefox calls the folder choice an upload. The wizard explains that nothing leaves the computer.
+- There is no folder handle to keep, so a repair asks for the folder again.
+- Private windows cannot open the private storage. The first screen says so.
 
-- **`SharedArrayBuffer` + pthreads** (the engine itself) — supported by Firefox 79+ and
-  Safari 15.2+ when the page is cross-origin isolated, which `web/coi-serviceworker.js`
-  provides client-side and which is browser-neutral (a service worker over HTTPS/localhost).
-- **OPFS + `createSyncAccessHandle`** (on-demand archive reads) — supported by Firefox 111+
-  and Safari 15.2+. The I/O worker even anticipates the one engine-difference that matters:
-  if a sync handle refuses to read into a SAB-backed view it falls back to a scratch buffer
-  and one memcpy (`web/opfs-io-worker.js:28-34`). OPFS itself is origin-private browser
-  storage — it never needed the picker; the picker is only how bytes get *into* it.
-- **WebGL2, Web Audio, IndexedDB** — standard everywhere.
+**Still open:**
 
-So the **packed-bundle path (Option A) has no known reason not to boot in Firefox** — it is a
-plain HTTP fetch plus the above. **Tried 2026-11-16 ✅:** Playwright Firefox 153 (headless, real GPU)
-is crossOriginIsolated, has WebGL2 on the page and on an OffscreenCanvas, boots the Release build
-into a skirmish in ~15 s and runs it at 30 logic frames/s with terrain, base and HUD drawn. The only
-Gecko-specific console line is one `beginQuery: Bad target 0x88bf`: dx8wasm's GPU-timer probe
-asking for `EXT_disjoint_timer_query_webgl2`, which Firefox does not expose; the probe takes that one
-error and turns itself off, by design. Gate: `web-runtime/firefox-smoke-test.mjs` (CI_HEAVY). That is
-a boot-and-render gate, not the full matrix: audio, input, saves and multiplayer in Firefox are still
-untested, and the BYO folder import above is still Chromium-only.
-
-**Why this stays parked rather than fixed.** The import step is one API call away from
-portable — `<input type="file" webkitdirectory>` (which Firefox and Safari support despite the
-prefix) or drag-and-drop (`DataTransferItem.webkitGetAsEntry`) yields the same file list, and
-since the wizard copies everything into OPFS anyway, a one-shot read-only listing is all the
-import actually needs. Two touchpoints: the probe (`byo-assets.js:311`) and the pick step
-(`byo-wizard-steps.js:167`). What it would cost, and why it hasn't been paid:
-
-- **The repair flow degrades.** Chrome's picker hands back a durable handle, so the boot-time
-  manifest check can re-read damaged files after one permission click. A `webkitdirectory`
-  import has no handle to keep — every repair means asking the player to re-pick the folder.
-- **Safari brings a real storage hazard.** Its origin quota is tighter, and WebKit's
-  ~7-days-unused eviction can silently delete a ~2 GB OPFS install. The manifest verifier
-  would *detect* the loss, but "reinstall the game because you went on holiday" is a support
-  burden Chrome users don't have.
-- **The actual cost is the test matrix, not the code.** Two more engines' worth of rendering,
-  audio, input and storage behaviour to keep honest — against a repo whose harnesses have been
-  burned by oracle drift six times (`HARNESS-TRAPS.md`). Adopting a browser is a commitment,
-  not a patch.
-
-- [x] Cheap first step: does the engine even boot in Firefox? Yes (above, 2026-11-16).
+- [ ] Multiplayer in Firefox.
+- [ ] Firefox on Windows and macOS.
+- [ ] Safari: nothing is tested. It can delete the roughly 2 GB install after about 7 days without a visit.
 
 ---
 

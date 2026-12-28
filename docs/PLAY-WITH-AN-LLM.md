@@ -127,7 +127,7 @@ GENERALS_DATA="$HOME/GeneralsX/GeneralsZH" IN_GAME=1 GX_OUT_DIR=build/wasm-engin
 
 Re-run the check above; both files must now exist.
 
-You also need **Chrome or another Chromium**. Firefox and Safari do not run the game.
+You also need **Chrome or another Chromium**. The tool drives the browser in a way that only Chromium offers.
 
 ## 4. Register the MCP server
 

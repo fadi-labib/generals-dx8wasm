@@ -22,5 +22,5 @@ body:
   - type: markdown
     attributes:
       value: |
-        Known gaps are listed in docs/OPEN-ITEMS.md. Support for Firefox or Safari import, phones, and
+        Known gaps are listed in docs/OPEN-ITEMS.md. Support for Safari, phones, and
         cinematics are already tracked there with the reasons they are parked.

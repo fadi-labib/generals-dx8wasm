@@ -78,8 +78,8 @@ async function landedClick(label, x, y) {
 console.log(`pass 1: seeding /gxuser/Skirmish.ini with "UserName = emscripten" (${BUILD})`);
 await page.goto(url, { waitUntil: 'load', timeout: 60000 });
 { let mounted = false; const dl = Date.now() + BOOT_MS;
-  while (Date.now() < dl) { if (await page.evaluate(() => typeof window.gxFlushUserData === 'function' && !!(window.Module && Module.FS)).catch(() => false)) { mounted = true; break; } await sleep(1000); }
-  if (!check(mounted, '/gxuser mounted (gxFlushUserData + Module.FS present)')) { await browser.close(); process.exit(1); } }
+  while (Date.now() < dl) { if (await page.evaluate(() => window.gxUserDataState === 'ready').catch(() => false)) { mounted = true; break; } await sleep(1000); }
+  if (!check(mounted, '/gxuser mounted (gxUserDataState ready)')) { await browser.close(); process.exit(1); } }
 const seedLine = `UserName = ${qpEncode('emscripten')}\n`;
 const seeded = await page.evaluate((line) => { Module.FS.writeFile('/gxuser/Skirmish.ini', line); return new TextDecoder().decode(Module.FS.readFile('/gxuser/Skirmish.ini')); }, seedLine);
 check(savedUserName(seeded) === 'emscripten', `seed written in the engine's encoding (${seedLine.trim()})`, JSON.stringify(seeded));

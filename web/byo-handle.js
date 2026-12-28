@@ -36,6 +36,9 @@
   }
 
   async function save(dirHandle) {
+    // A folder from <input webkitdirectory> (Firefox, Safari) cannot be stored. Forget any older
+    // one too, so a repair does not offer a folder this install did not come from.
+    if (dirHandle && dirHandle.gxFileList) { await clear(); return false; }
     try { await tx('readwrite', function (s) { return s.put(dirHandle, KEY); }); return true; }
     catch (e) { console.warn('[byo] could not persist the folder handle:', e); return false; }
   }

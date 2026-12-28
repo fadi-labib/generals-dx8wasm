@@ -11,8 +11,7 @@
 // to take that one GL error and switch itself off, so it is expected, not a defect.
 //
 // Oracles: the logic.frame gauge (values, not arrival times -- HARNESS-TRAPS.md §1), the sim rate
-// over a 5 s window, a luma-stddev of a real screenshot (decoded in the page, so no image library
-// and no reliance on reading back a WebGL canvas), and the absence of aborts/page errors.
+// over a 5 s window, the luma-stddev of the canvas, and the absence of aborts/page errors.
 //
 // Needs: a built engine (GX_BUILD_DIR, default the Release tree), the game data the server packs,
 // and Playwright's Firefox:  (cd web-runtime && npx playwright install firefox)
@@ -26,7 +25,6 @@ const ENG = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 8361);
 const BUILD = process.env.GX_BUILD_DIR || 'build/wasm-engine-release';
 const BOOT_MS = Number(process.env.BOOT_MS || 240000);
-const SHOT = process.env.SHOT || '/tmp/firefox-smoke.png';
 
 const failures = [];
 const check = (ok, msg) => { console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${msg}`); if (!ok) failures.push(msg); };
@@ -92,30 +90,26 @@ if (frames.length >= 30) {
 }
 
 console.log('\n3. it draws');
-// Polled, not one shot: a skirmish opens on a fade from black, and the first sample can land in
-// it (seen: stddev 1.1 at 19 s, the same build drawing the base at 20 s in another run). A
-// Firefox screenshot can take several seconds, so 30 s gave as few as 3 samples, and runs on both
-// the v0.3.2 and the R7 engine drew only at the 3rd sample (2026-12-13: 1 fail in 10 under a
-// full CI_HEAVY run). The gate is "it draws at all", so allow 60 s.
-const lumaOf = (b64) => page.evaluate(async (b64) => {
-  const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+// Judged on the canvas, copied inside the page. Headless Firefox often leaves a canvas that a worker
+// draws out of its screenshots: under load all of them were black for 60 s while a real window showed
+// the game at 60 fps (2026-12-28). A single copy can also fall between two frames, or into the fade
+// from black at the start of a match, so it is repeated for up to 60 s. The gate is "it draws at all".
+const samples = await page.evaluate(async () => {
   const c = document.createElement('canvas'); c.width = 160; c.height = 100;
-  const g = c.getContext('2d'); g.drawImage(img, 0, 0, 160, 100);
-  const d = g.getImageData(0, 0, 160, 100).data;
-  let n = 0, s = 0, s2 = 0;
-  for (let i = 0; i < d.length; i += 4) { const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; n++; s += y; s2 += y * y; }
-  return Math.sqrt(Math.max(0, s2 / n - (s / n) ** 2));
-}, b64);
-let luma = 0;
-const lumas = [];
-for (const end = Date.now() + 60000; luma <= 20 && Date.now() < end && !fatal.length; ) {
-  const png = await page.screenshot({ path: SHOT });
-  luma = await lumaOf(png.toString('base64'));
-  lumas.push(luma.toFixed(1));
-  if (luma <= 20) await sleep(3000);
-}
-console.log(`    luma stddev samples: ${lumas.join(' ')}`);
-check(luma > 20, `the frame is not blank (luma stddev ${luma.toFixed(1)}; screenshot ${SHOT})`);
+  const g = c.getContext('2d', { willReadFrequently: true }), out = [];
+  for (const end = performance.now() + 60000; performance.now() < end; await new Promise((r) => setTimeout(r, 200))) {
+    g.clearRect(0, 0, 160, 100); g.drawImage(document.querySelector('#canvas'), 0, 0, 160, 100);
+    const d = g.getImageData(0, 0, 160, 100).data;
+    let n = 0, s = 0, s2 = 0;
+    for (let i = 0; i < d.length; i += 4) { const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; n++; s += y; s2 += y * y; }
+    out.push(Math.sqrt(Math.max(0, s2 / n - (s / n) ** 2)));
+    if (out.at(-1) > 20) break;
+  }
+  return out;
+});
+const luma = samples.at(-1) || 0;
+console.log(`    luma stddev samples: ${samples.map((x) => x.toFixed(1)).join(' ')}`);
+check(luma > 20, `the frame is not blank (luma stddev ${luma.toFixed(1)})`);
 
 console.log('\n4. nothing fatal');
 check(fatal.length === 0, `no aborts / page errors${fatal.length ? ': ' + fatal.slice(0, 5).join(' | ') : ''}`);

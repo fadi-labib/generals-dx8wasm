@@ -140,7 +140,7 @@ level the field; see [§13](#13-known-limitations-and-open-items).
    own retail data; never committed). `IN_GAME=1` is required — without it only the menu loads.
 3. `cd tools/mcp-general && npm ci` — installs the MCP SDK, the OpenTelemetry SDK and (for chat
    mode only) the Anthropic SDK.
-4. Chrome or any Chromium. Firefox and Safari do not run the game (see the BYO capability check).
+4. Chrome or any Chromium. The tool drives the browser in a way that only Chromium offers.
 
 ### Step 1 — register the MCP server
 

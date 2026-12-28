@@ -86,12 +86,7 @@ same paths the bundle would have used. Nothing is uploaded; the data never leave
   back to the old in-RAM mount and boots exactly as before. Verified by
   `web-runtime/opfs-archive-test.mjs`, which asserts on read counters rather than on the game
   booting, precisely because the fallback boots too. Not yet tried on a phone or on iOS Safari.
-- Requires a Chromium browser — but the hard dependency is narrower than that sounds: only the
-  *import step* needs `showDirectoryPicker`, which Firefox and Safari refuse to implement by
-  published vendor position (security stance on pages opening local folders). OPFS itself, the
-  sync-handle reads, and the engine's `SharedArrayBuffer` are all supported there; the bundled
-  path (Option A) is untested in those browsers rather than blocked. Known limitation, accepted —
-  the why and the cost of lifting it are in [`OPEN-ITEMS.md`](OPEN-ITEMS.md) §4f. ~2.1GB of OPFS
+- Works in Chrome, Edge and Firefox on a computer. Safari is untested ([`OPEN-ITEMS.md`](OPEN-ITEMS.md) §4f). ~2.1GB of OPFS
   quota (desktop).
 - The folder must contain the Zero Hour archives (`INIZH.big`, `MapsZH.big`, …); the base
   Generals archives (`maps.big`, `W3D.big`, …) are found in a `ZH_Generals/` or `Generals/`

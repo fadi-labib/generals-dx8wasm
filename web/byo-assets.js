@@ -700,13 +700,15 @@
 
   // ---- capability probe (wizard step 1) ----
   //
-  // Every dead-end this feature has is detectable before the player invests any effort: no
-  // picker (Firefox/Safari), no secure context (an http:// LAN address on a phone), no
-  // cross-origin isolation (so no SharedArrayBuffer, so no on-demand reads), or not enough
-  // storage. Today they surface at the picker or, worse, as a silent fallback to the in-RAM
-  // mount that boots identically. Step 1 asks all of them up front.
+  // Every dead-end this feature has is detectable before the player invests any effort: no way to
+  // pick a folder (a phone), no secure context (an http:// LAN address), no browser storage this
+  // page may write to, no cross-origin isolation (so no SharedArrayBuffer, so no on-demand
+  // reads), or not enough room. Unasked, they surface at the picker or, worse, as a silent
+  // fallback to the in-RAM mount that boots identically. Step 1 asks all of them up front.
   async function probeCapabilities() {
-    var picker = typeof window.showDirectoryPicker === 'function';
+    // Firefox and Safari have no showDirectoryPicker; the wizard uses a folder input there.
+    var picker = typeof window.showDirectoryPicker === 'function' ||
+      'webkitdirectory' in HTMLInputElement.prototype;
     var secure = !!window.isSecureContext;
     var isolated = !!self.crossOriginIsolated;
     var shared = typeof SharedArrayBuffer !== 'undefined';
@@ -717,9 +719,16 @@
       quota = est.quota || 0; usage = est.usage || 0;
     } catch (e) {}
 
+    // OPFS must open (Firefox refuses it in a private window) and be writable from the page.
+    var storage = typeof FileSystemFileHandle !== 'undefined' && 'createWritable' in FileSystemFileHandle.prototype;
+    var opened = false;
+    if (storage) { try { await opfsRoot(); opened = true; } catch (e) {} }
+
     var blocking = null;
     if (!secure) blocking = 'This page is not a secure context. Use https:// or localhost.';
-    else if (!picker) blocking = 'This browser cannot open a folder picker. Use Chrome or Edge on a computer.';
+    else if (!picker) blocking = 'This browser cannot open a folder. Use Chrome, Edge or Firefox on a computer.';
+    else if (!storage) blocking = 'This browser cannot store the game files. Update it, or use Chrome, Edge or Firefox on a computer.';
+    else if (!opened) blocking = 'This browser does not let the page store files here. If this is a private window, open the page in a normal one.';
     else if (quota && quota < 1200 * 1048576) blocking = 'Not enough browser storage available.';
 
     return {

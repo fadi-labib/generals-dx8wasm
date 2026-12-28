@@ -93,7 +93,7 @@ async function main() {
     let mounted = false;
     for (let i = 0; i < 240; i++) {
       const r = await evalJs(
-        "(typeof window.gxFlushUserData === 'function' && !!(window.Module && Module.FS))");
+        "window.gxUserDataState === 'ready'");
       if (r.value === true) { mounted = true; break; }
       await sleep(1000);
     }

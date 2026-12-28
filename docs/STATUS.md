@@ -345,7 +345,7 @@ limitation — see [RESULTS-hud-and-slowdown.md](archive/RESULTS-hud-and-slowdow
   by invite link, or by room key + a 10-character **host code**, in one box, with display names.
   Hand-typed keys alone still work and are marked unverified. Details:
   [`SECURITY-MP.md`](SECURITY-MP.md).
-- **Firefox boots and plays** the packed build, gated in CI. BYO import is still Chromium-only.
+- **Firefox boots and plays** the packed build, gated in CI. BYO import was still Chromium-only (until v0.7.0).
 - **Fixed:** the `-stress` heap corruption (§HEAP), the dx8wasm pixel-shader vtable order, the libc++
   link mismatch, the 1-in-3 replay-gate flake, and build scripts that failed silently without
   `emcc` on PATH.
