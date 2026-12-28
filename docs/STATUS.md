@@ -1,6 +1,13 @@
 # Status
 
-Status as of v0.6.2 (2026-12-27). Newest sections come first; older ones keep their original wording and dates.
+Status as of v0.7.0 (2026-12-28). Newest sections come first; older ones keep their original wording and dates.
+
+## v0.7.0 (2026-12-28)
+
+- **Firefox works:** import, sound, a skirmish, saving and loading, checked in a real window on Linux. Multiplayer in Firefox
+  is untested ([`OPEN-ITEMS.md`](OPEN-ITEMS.md) §4f).
+- **A repair can ask for the game folder again** and then copies only the damaged files.
+- **Engine synced with upstream** (4 changes).
 
 ## v0.6.2 (2026-12-27)
 
