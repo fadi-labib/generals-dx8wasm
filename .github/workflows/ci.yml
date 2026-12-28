@@ -41,8 +41,8 @@ jobs:
       - name: Install web-runtime deps
         run: npm --prefix web-runtime ci
 
-      - name: Install headless Chromium
-        run: npx --prefix web-runtime playwright install --with-deps chromium
+      - name: Install headless Chromium and Firefox
+        run: npx --prefix web-runtime playwright install --with-deps chromium firefox
 
       # Secret scan of the whole history (this repo, not the engine submodule) with the default
       # gitleaks rules + .gitleaks.toml. Pinned release, checksum-verified.

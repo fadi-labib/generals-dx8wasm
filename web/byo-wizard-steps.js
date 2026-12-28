@@ -105,6 +105,74 @@
     });
   }
 
+  // ---- picking the folder or the package ----
+  //
+  // Chrome and Edge have showDirectoryPicker/showOpenFilePicker. Firefox and Safari refuse to add
+  // them, but <input type="file" webkitdirectory> hands over the same files, and the import only
+  // has to read them once. folderFromFiles() wraps that flat list in the few directory-handle
+  // calls the scan and the import use. What it cannot do is come back later without the player:
+  // a list has no permission to renew, so a repair has to ask for the folder again.
+  var hasDirPicker = typeof window.showDirectoryPicker === 'function';
+  var hasFilePicker = typeof window.showOpenFilePicker === 'function';
+
+  // Settles only when files are chosen. Not every browser reports a cancelled dialog, so nothing
+  // waits for that: after a cancel the player just clicks the button again (see busy() below).
+  function pickWithInput(setup) {
+    return new Promise(function (resolve) {
+      var old = document.getElementById('gxw-file-input'); if (old) old.remove();
+      var inp = document.createElement('input');
+      inp.type = 'file'; inp.id = 'gxw-file-input'; inp.style.display = 'none';
+      setup(inp);
+      inp.onchange = function () { if (inp.files.length) { inp.remove(); resolve(inp.files); } };
+      document.body.appendChild(inp);            // Safari ignores click() on a detached input
+      inp.click();
+    });
+  }
+
+  function notFound(name) { var e = new Error(name + ' not found'); e.name = 'NotFoundError'; return e; }
+  function dirHandle(name) {
+    var dirs = new Map(), files = new Map();
+    return {
+      kind: 'directory', name: name, gxFileList: true, _dirs: dirs, _files: files,
+      getDirectoryHandle: async function (n) { if (!dirs.has(n)) throw notFound(n); return dirs.get(n); },
+      getFileHandle: async function (n) { if (!files.has(n)) throw notFound(n); return files.get(n); },
+      values: async function* () { yield* dirs.values(); yield* files.values(); }
+    };
+  }
+  function folderFromFiles(list) {
+    // webkitRelativePath starts with the picked folder's own name: "Zero Hour/Data/Scripts/x.scb".
+    var root = dirHandle(list[0].webkitRelativePath.split('/')[0]);
+    Array.prototype.forEach.call(list, function (file) {
+      var parts = file.webkitRelativePath.split('/').slice(1), dir = root;
+      for (var i = 0; i < parts.length - 1; i++) {
+        if (!dir._dirs.has(parts[i])) dir._dirs.set(parts[i], dirHandle(parts[i]));
+        dir = dir._dirs.get(parts[i]);
+      }
+      dir._files.set(file.name, { kind: 'file', name: file.name, getFile: async function () { return file; } });
+    });
+    return root;
+  }
+
+  function pickFolder() {
+    if (hasDirPicker) return window.showDirectoryPicker({ id: 'gx-zh', mode: 'read' });
+    return pickWithInput(function (inp) { inp.webkitdirectory = true; }).then(folderFromFiles);
+  }
+  function pickPackage() {
+    if (hasFilePicker) {
+      return window.showOpenFilePicker({ id: 'gx-zh-pkg',
+        types: [{ description: 'GeneralsX asset package', accept: { 'application/x-tar': ['.gxpkg'] } }] })
+        .then(function (handles) { return handles[0].getFile(); });
+    }
+    return pickWithInput(function (inp) { inp.accept = '.gxpkg'; }).then(function (files) { return files[0]; });
+  }
+  // The browser's own question calls it an upload, right after this page promised there is none.
+  function uploadWordingNote() {
+    var p = h('p', MUTED, 'Your browser may ask if you want to <b>upload</b> the files. That is only its ' +
+      'wording: they are copied inside this browser and never leave this PC.');
+    p.id = 'gxw-upload-note';
+    return p;
+  }
+
   var welcome = {
     id: 'welcome', title: 'GeneralsX for Web',
     nextLabel: 'Get started',
@@ -169,6 +237,7 @@
       host.appendChild(h('p', P, 'Pick your Zero Hour install folder. It is the one with ' +
         '<code style="color:var(--gx-sand)">INIZH.big</code> inside, usually called ' +
         '<i>Command &amp; Conquer Generals Zero Hour</i>.'));
+      if (!hasDirPicker) host.appendChild(uploadWordingNote());
 
       var btn = h('button', 'display:inline-flex;align-items:center;gap:9px;padding:11px 18px;' +
         'border-radius:9px;border:1px solid var(--gx-amber);background:transparent;' +
@@ -182,8 +251,8 @@
       if (ctx.scanning) { btn.style.opacity = '.45'; btn.style.cursor = 'default'; }
       btn.onclick = function () {
         if (busy()) return;
-        ctx.picking = true;
-        window.showDirectoryPicker({ id: 'gx-zh', mode: 'read' }).then(function (dir) {
+        ctx.picking = hasDirPicker;
+        pickFolder().then(function (dir) {
           ctx.picking = false;
           ctx.pkgStatus = null;
           ctx.dirHandle = dir;
@@ -215,14 +284,11 @@
       if (ctx.scanning) { pkgBtn.style.opacity = '.45'; pkgBtn.style.cursor = 'default'; }
       pkgBtn.onclick = function () {
         if (busy()) return;
-        ctx.picking = true;
+        ctx.picking = hasFilePicker;
         // Same warning the folder install gives: closing the tab now leaves half an install.
         function guard(e) { e.preventDefault(); e.returnValue = ''; return ''; }
         function unguard() { window.removeEventListener('beforeunload', guard); }
-        window.showOpenFilePicker({ id: 'gx-zh-pkg',
-          types: [{ description: 'GeneralsX asset package', accept: { 'application/x-tar': ['.gxpkg'] } }] })
-        .then(function (handles) { return handles[0].getFile(); })
-        .then(function (file) {
+        pickPackage().then(function (file) {
           ctx.picking = false; ctx.pkgStatus = 'Reading package…';
           ctx.scanning = true; ctx.scanError = null; ctx.refresh();
           window.addEventListener('beforeunload', guard);
@@ -484,10 +550,11 @@
 
       // Ask the browser not to evict a multi-GB import. Best-effort: a refusal is not fatal, it
       // only means the data may be reclaimed under storage pressure -- which the boot-time
-      // verifier is there to notice.
-      var persist = navigator.storage && navigator.storage.persist
-        ? navigator.storage.persist().catch(function () { return false; })
-        : Promise.resolve(false);
+      // verifier is there to notice. Not waited for: Firefox asks the player, and an unanswered
+      // question would leave this screen at "Starting…" for good.
+      if (navigator.storage && navigator.storage.persist) {
+        navigator.storage.persist().catch(function () { return false; });
+      }
 
       // Closing the tab mid-copy leaves an unfinished install; the callout says so, and this
       // makes the browser ask before it happens. Removed on success and on failure alike.
@@ -495,7 +562,7 @@
       window.addEventListener('beforeunload', guard);
       function unguard() { window.removeEventListener('beforeunload', guard); }
 
-      persist.then(function () {
+      Promise.resolve().then(function () {
         return window.GXByo.ingest(ctx.dirHandle, {
           selection: ctx.selection,
           skirmishOnly: ctx.skirmishOnly,
@@ -635,13 +702,30 @@
         };
         host.appendChild(btn);
       } else {
-        host.appendChild(h('p', MUTED, 'The folder you installed from cannot be reached any more, ' +
-          'so choose it again to reinstall.'));
+        host.appendChild(h('p', MUTED, 'To repair this, choose your Zero Hour folder again. Only the ' +
+          'damaged files are copied.'));
+        if (!hasDirPicker) host.appendChild(uploadWordingNote());
+        var pick = h('button', 'padding:11px 20px;border-radius:9px;border:0;background:var(--gx-amber);' +
+          'color:#241703;font-weight:700;cursor:pointer;margin:0 8px 8px 0',
+          'Choose folder and repair ' + n(damaged.length, 'file'));
+        pick.id = 'gxw-repair-pick';
+        pick.onclick = function () {
+          if (ctx.picking) return;
+          ctx.picking = hasDirPicker;
+          pickFolder().then(function (dir) {
+            ctx.picking = false; ctx.dirHandle = dir; ctx.repairOnly = damaged;
+            ctx.goTo('install');
+          }).catch(function (e) {
+            ctx.picking = false;
+            if (!e || e.name !== 'AbortError') console.warn('[byo] could not open the folder:', e);
+          });
+        };
+        host.appendChild(pick);
       }
 
       var re = h('button', 'padding:11px 20px;border-radius:9px;border:1px solid var(--gx-line);' +
         'background:transparent;color:var(--gx-text);cursor:pointer;margin:0 8px 8px 0',
-        'Choose folder again');
+        'Reinstall everything');
       re.id = 'gxw-reinstall';
       re.onclick = function () {
         ctx.mode = 'first-run';

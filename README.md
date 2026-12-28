@@ -77,8 +77,8 @@ You need:
 | Browser | Status |
 |---|---|
 | Chrome, Edge (desktop) | Supported: data import, play, multiplayer |
-| Firefox (desktop) | Boots and plays a packed build (a local test gate, not run on GitHub). It cannot import game data, so **the public site does not work in Firefox**. Audio, input, saves and multiplayer there are untested |
-| Safari | Untested. It has no folder picker either, so the import wizard cannot work |
+| Firefox (desktop) | Works since v0.7.0 on Linux: data import, a skirmish with sound, saving and loading. Private windows do not work. Multiplayer there is untested |
+| Safari | Untested |
 | Phones and tablets | Unsupported. Touch controls exist but no phone has run the game. The wizard asks for a computer |
 
 The reasons are in [Troubleshooting](#troubleshooting) and
@@ -188,7 +188,7 @@ everything into memory, and no phone has run either yet.
 | **Emscripten SDK** | **pinned to the version in [`.emscripten-version` in dx8wasm](https://github.com/fadi-labib/dx8wasm/blob/main/.emscripten-version)** — `scripts/ci.sh` hard-fails on any other. See below |
 | **CMake + Ninja** | |
 | **Node.js** | 20+ (dev server and test harnesses) |
-| **Chrome or Edge** | recommended — the folder picker for browser-side asset import is Chromium-only. Firefox boots and plays the packed build (gated by `firefox-smoke-test.mjs` in the `CI_HEAVY=1` suite since 2026-11-16, not by the GitHub workflow) |
+| **Chrome or Edge** | recommended. Firefox works too (`firefox-smoke-test.mjs` in the `CI_HEAVY=1` suite, `byo-folder-input-test.mjs` in every run) |
 | **dx8wasm SDK** | [fadi-labib/dx8wasm](https://github.com/fadi-labib/dx8wasm) checked out as a sibling directory (`../dx8wasm`), or point `-DDX8WASM_DIR=` at it |
 | **Your Zero Hour install** | the `.big` archives — see below |
 
@@ -309,10 +309,8 @@ cd dist && python3 -m http.server 8200
 # open http://127.0.0.1:8200/GeneralsMD/ and select your Zero Hour folder
 ```
 
-Chrome or Edge only — the File System Access API this relies on is absent in Firefox and Safari
-by deliberate vendor policy, not lag (see [Troubleshooting](#troubleshooting) and
-[`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md) §4f). The page detects that and says so rather than
-failing silently.
+Chrome and Edge remember the folder, so a later repair needs one click. Firefox asks for the folder
+again (see [Troubleshooting](#troubleshooting)).
 
 ---
 
@@ -615,14 +613,12 @@ long-standing wrong diagnosis (a 256 MB heap runs the game fine). Two real cause
 **A rebuild seems not to apply.** The dev server sends `no-store` for `.js`/`.wasm` so this
 shouldn't happen — check you're serving the tree you actually built (`GX_BUILD_DIR`).
 
-**Firefox or Safari.** Two different facts hide in "Chrome or Edge required". The browser asset
-import (Option B) calls `showDirectoryPicker`, which Firefox and Safari lack **by vendor
-decision** — both have published standards positions against letting a page open local folders —
-so the import wizard can never work there and says so up front. Everything else the game needs
-(`SharedArrayBuffer`, OPFS, WebGL2) those browsers do have. **Firefox, measured 2026-11-16:** the
-packed build boots into a skirmish and runs it at full speed, gated by
-`web-runtime/firefox-smoke-test.mjs`; audio, input, saves and multiplayer there are still untested.
-Safari is untested. Why it stays this way — and what a fix would cost — is in
+**Firefox.** The import uses the ordinary folder upload field, because Firefox has no
+`showDirectoryPicker`. Firefox therefore asks if you want to "upload" the files. They are copied into
+the browser's storage on your computer and go nowhere else. Firefox does not remember the folder: a
+repair asks for it again. Private windows have no such storage, so use a normal window.
+
+**Safari** is untested. It may delete the installed game after about 7 days without a visit. See
 [`docs/OPEN-ITEMS.md`](docs/OPEN-ITEMS.md) §4f.
 
 ---

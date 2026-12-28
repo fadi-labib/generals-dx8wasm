@@ -108,6 +108,8 @@ node web-runtime/byo-groups-test.mjs
 node web-runtime/byo-manifest-test.mjs
 node web-runtime/byo-probe-test.mjs
 node web-runtime/byo-scan-test.mjs
+# Firefox and Chromium without the native picker. The Firefox half needs `npx playwright install firefox`.
+node web-runtime/byo-folder-input-test.mjs
 node web-runtime/byo-ingest-test.mjs
 node web-runtime/byo-handle-test.mjs
 node web-runtime/byo-wizard-nav-test.mjs
