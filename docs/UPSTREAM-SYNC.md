@@ -45,7 +45,7 @@ systemctl --user disable --now gx-upstream-sync.timer  # stop it
 
 ## What upstream has and the web build does not use
 
-Everything below is in our tree, unchanged. Checked with the sync of 2026-12-27 (upstream `47f7e3a3c`); go through the
+Everything below is in our tree, unchanged. Checked with the sync of 2026-12-28 (upstream `cd9f1fc49`); go through the
 list again at each larger sync.
 
 | Upstream | What we do instead | Why |
