@@ -255,6 +255,20 @@ either off made no clear difference, so both stay on. Limit fixed before the run
 
 100 matches can miss a small effect. The unchanged v0.5.1 again won 42% of the decided matches, on new seeds.
 
+**Two attempts to use "idle" units did not help** (v0.6.2 engine, 2026-12-28, 200 matches each against Hard, a new seed
+per test, limit p < 0.05 fixed before the run). Neither is in the engine.
+
+| Change | Won / lost / none without | With | Same match better / worse | Sign test p |
+|---|---|---|---|---|
+| Idle units go and meet enemies near any building (seed 100001) | 79 / 83 / 38 | 84 / 86 / 30 | 33 / 30 | 0.80 |
+| Most idle units attack once a minute while the army is worth 1.5 times the enemy's (seed 110001) | 79 / 91 / 30 | 77 / 91 / 32 | 10 / 12 | 0.83 |
+
+The second change left 79 of 200 matches exactly the same, because it rarely found a unit to send. The idea came from
+state files in which about 60% of the army had the state `IDLE`. That count was misleading: 45% of those units were the
+crews of Stinger Sites (`*InfantryStingerSoldier`), which cannot leave their building. A log in six matches showed that almost
+all other idle units were damaged, anti-air support, or not able to attack. **Before counting idle units in state files, leave
+out Stinger Site crews and units inside a building** (the files do not say which units are inside one).
+
 ## Tuning the AI
 
 `tune-ai.mjs` searches ten pacing values of `AIData.ini` (`SPACE` in the file). Random candidates play the stock AI
