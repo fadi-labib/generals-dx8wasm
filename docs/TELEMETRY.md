@@ -170,7 +170,7 @@ playback comparison actually runs.
 ## The live-tab one-command capture (`gxPlatformCapture`)
 
 For a human at a real machine (the Windows/Android runs in `OPEN-ITEMS.md` section 0d, recipe
-in `MANUAL-TESTS.md` T9), `web/platform-capture.js` defines `gxPlatformCapture()`: run
+in `MANUAL-TESTS.md` T10), `web/platform-capture.js` defines `gxPlatformCapture()`: run
 `await gxPlatformCapture()` in DevTools during a skirmish and it summarizes a sampled window
 of `window.gxTelemetryBuffer` plus `window.__gxGL`, the About-panel build stamp and the
 browser/OS fields into one pasteable block. It encodes the rules in this file: fps from the

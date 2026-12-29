@@ -276,7 +276,7 @@ Load any build, click the canvas, then — with at least two tabs open so a swit
       real hardware, since headless Chromium cannot genuinely grow the viewport on fullscreen — and
       real hardware found two defects in one day (2026-08-28) that synthetic screenshots had missed.
 
-## T9 — Windows (and Android) platform capture ★ settles OPEN-ITEMS section 0d
+## T10 — Windows (and Android) platform capture ★ settles OPEN-ITEMS section 0d
 
 **Decides:** a prediction that has been repeated as fact-shaped prose without ever being run:
 that on Windows Chrome/Edge's ANGLE defaults to Direct3D 11 and the frame cost is healthy

@@ -132,7 +132,7 @@ await gxPlatformCapture()
 
 It prints the ANGLE backend (`window.__gxGL`), build stamp, browser, steady `frame.client`
 (boot spans excluded), fps, buffer-upload gauges and `tel.dropped` — see
-[`MANUAL-TESTS.md`](MANUAL-TESTS.md) T9. **Correction (2026-12-13):** the snippet that stood
+[`MANUAL-TESTS.md`](MANUAL-TESTS.md) T10. **Correction (2026-12-13):** the snippet that stood
 here derived fps as `1000/frame.client`. That formula is wrong for this port (IM-15: it
 overstated the rate roughly 3x once `frame.client` became a minority of the wall-clock frame);
 fps must come from the `client.frames` gauge or a span count over a timed window, which is
