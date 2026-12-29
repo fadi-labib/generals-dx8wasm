@@ -135,7 +135,17 @@ try {
   check(!!repA.peers[0].path && repA.peers[0].path.relayed === false, 'loopback path needed no TURN relay on the host side');
   check(repA.peers[0].connectMs > 0, `host per-peer dial time measured (${repA.peers[0].connectMs} ms)`);
   check(repA.turn === 'no TURN server configured', `turn label reads this page's config, not a constant (${repA.turn})`);
-  check(repA.broker === 'self-hosted/on-origin', `broker URL localised/redacted in the report (${repA.broker})`);
+  check(repA.broker === 'custom', `non-default broker URL labelled custom (${repA.broker})`);
+  check(!('room' in repA) && !('room' in repB), 'report() omits room key');
+  check(!aLines.some((t) => t.includes(KEY)) && !bLines.some((t) => t.includes(KEY)), 'console [mp-report] lines never leak the room key');
+  const hostPasted = await A.page.evaluate(async () => window.gxMpReportText());
+  check(hostPasted.includes('peer 1:'), 'host formatted report labels peer as peer 1');
+  const brokerCheck = await A.page.evaluate(() => ({
+    pub: window.gxBrokerLabel('wss://broker.hivemq.com:8884/mqtt'),
+    priv: window.gxBrokerLabel('wss://mqtt.my-private-home.example/ws'),
+  }));
+  check(brokerCheck.pub === 'broker.hivemq.com' && brokerCheck.priv === 'custom',
+    `gxBrokerLabel keeps default brokers and masks private domains (${JSON.stringify(brokerCheck)})`);
 
   // Joiner side: the invite-link facts issue #38 is about.
   check(repB.role === 'join' && repB.verifiedBy === 'link', `joiner verified by the invite link (${repB.verifiedBy})`);

@@ -468,16 +468,20 @@ function gxPathFromStats(stats) {
   };
 }
 
-// A broker URL labelled for a copy-paste report: a public broker's hostname is fine to post, but
-// an IP-literal or loopback URL is a self-hosted/on-origin broker and may carry a LAN address.
+// Default public broker hostnames safe to name in a copy-paste report; any other broker
+// (including a self-hosted broker on a private domain) is labelled "custom".
+const GX_DEFAULT_BROKER_HOSTS = new Set([
+  'broker.hivemq.com',
+  'test.mosquitto.org',
+  'broker.emqx.io',
+]);
+
 function gxBrokerLabel(url) {
   if (!url) return null;
   try {
-    const h = new URL(url).hostname;
-    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(':') || h === 'localhost' || h.endsWith('.local'))
-      return 'self-hosted/on-origin';
-    return h;
-  } catch { return 'self-hosted/on-origin'; }
+    const h = new URL(url).hostname.toLowerCase();
+    return GX_DEFAULT_BROKER_HOSTS.has(h) ? h : 'custom';
+  } catch { return 'custom'; }
 }
 
 class GxRtcPeer {

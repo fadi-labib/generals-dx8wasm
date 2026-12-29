@@ -329,7 +329,6 @@ class GxLobby {
     }
     return {
       role: this.role,
-      room: this.key,
       startedAt: this._t0 ? new Date(this._t0).toISOString() : null,
       connectMs: (this._t0 && this._connectedAt) ? this._connectedAt - this._t0 : null,
       verifiedBy: this.role === 'join' ? this.hostVerifiedBy : null,
@@ -355,11 +354,12 @@ class GxLobby {
     L.push('signaling broker: ' + (r.broker || 'unknown'));
     L.push('ICE relay: ' + r.turn);
     if (!r.peers.length) L.push('peers: none');
-    for (const p of r.peers) {
+    for (let i = 0; i < r.peers.length; i++) {
+      const p = r.peers[i];
       const kind = !p.path ? 'path unknown' : p.path.relayed ? 'relayed via TURN' : 'direct (no TURN relay)';
       const types = p.path ? ' [' + (p.path.localType || '?') + ' -> ' + (p.path.remoteType || '?') +
         (p.path.protocol ? ', ' + p.path.protocol : '') + ']' : '';
-      L.push('peer ' + p.vip + (p.name ? ' (' + p.name + ')' : '') + ': ' + kind + types +
+      L.push('peer ' + (i + 1) + ': ' + kind + types +
         ', rtt ' + p.rttMs + ' ms, drops ' + p.dropsQueue +
         (p.connectMs != null ? ', dialled in ' + p.connectMs + ' ms' : '') + (p.open ? '' : ', not open'));
     }
@@ -387,8 +387,7 @@ class GxLobby {
 
   _logReport(tag) {
     this.report().then((r) => {
-      console.log('[mp-report] ' + tag + ' ' + JSON.stringify(r));
-      console.log('[mp-report]\n' + this.formatReport(r));
+      console.log('[mp-report] ' + tag + '\n' + this.formatReport(r));
     }).catch(() => {});
   }
 
