@@ -34,7 +34,8 @@ cp scripts/systemd/gx-upstream-sync.* ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now gx-upstream-sync.timer
 ```
 
-Repeat the `install` line after changing the script.
+Repeat the `install` line after changing the script. A failed run is tried again every 15 minutes, because right after a
+restart the password store is still locked and the GitHub login fails.
 
 ```bash
 systemctl --user start gx-upstream-sync.service        # run now
@@ -45,7 +46,7 @@ systemctl --user disable --now gx-upstream-sync.timer  # stop it
 
 ## What upstream has and the web build does not use
 
-Everything below is in our tree, unchanged. Checked with the sync of 2026-12-28 (upstream `cd9f1fc49`); go through the
+Everything below is in our tree, unchanged. Checked with the sync of 2026-12-30 (upstream `fec38713c`); go through the
 list again at each larger sync.
 
 | Upstream | What we do instead | Why |
@@ -77,5 +78,5 @@ list again at each larger sync.
   MiniAudio reaches the browser through SDL3, which mixes on the page's main thread. Each time the page is busy for about
   100 ms, the last piece of sound is heard again. Worth another look if SDL3 gets an AudioWorklet output. Its own web output
   does not start from the engine's thread, and it needed fixes for panning, pitch, falloff, endless loops and late movie sound.
-- **To compare next:** `MavSupplySkip`, and square roots in hardware
+- **To compare next:** dynamic resolution scaling in the browser (off by default), `MavSupplySkip`, and square roots in hardware
   instead of software.
