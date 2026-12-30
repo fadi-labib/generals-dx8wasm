@@ -37,8 +37,8 @@ echo "== commit author guardrail =="
 # -20: a PR-sized push, not "check all history" -- deliberately a window, not a shortcut.
 # Dependabot's own commits are the one other author allowed: its PRs (dependency bumps under
 # tools/mcp-general and web-runtime) could never pass this gate otherwise, and 9 of them sat red the
-# day the repository went public.
-if git log --format='%an <%ae>' -20 | grep -v -e '^Fadi Labib <github@fadilabib.com>$' -e '^dependabot\[bot\] <[0-9]*+dependabot\[bot\]@users.noreply.github.com>$' | grep -q .; then
+# day the repository went public. People whose pull requests were reviewed are listed by name.
+if git log --format='%an <%ae>' -20 | grep -v -e '^flaviomartil <' -e '^Flavio Wormstall Martil <' -e '+flaviomartil@users.noreply.github.com>$' -e '^Fadi Labib <github@fadilabib.com>$' -e '^dependabot\[bot\] <[0-9]*+dependabot\[bot\]@users.noreply.github.com>$' | grep -q .; then
   echo "  FAIL: unexpected commit author in the last 20 commits"; exit 1
 fi
 if git log --format='%B' -20 | grep -qi 'co-authored-by'; then
@@ -124,6 +124,13 @@ node web-runtime/byo-opfs-default-test.mjs
 # sweeping web-runtime/ for harnesses ci.sh never names, which docs/archive/RESULTS-2026-08-06-byo-wizard
 # -and-findings.md §3c had listed as still-not-done.
 node web-runtime/mp-test.mjs
+
+# Issue #38 (two home networks) instrumentation: both sides' gxLobby.report() after a real
+# invite-link connect -- connect time, verified-by, host-code agreement, and the getStats ICE
+# path classification (direct vs relayed via TURN, candidate types only) plus the guarantee that
+# the paste-ready report carries no IP, broker host or fingerprint. Local broker, loopback path,
+# so it is engine-free and belongs in the fast list beside mp-test.
+node web-runtime/mp-report-test.mjs
 
 # Graphics-backend detection (web/gl-backend.js). Pure classifier plus its banner, so no engine and
 # no game data. It warns a player to change a browser setting, which makes a FALSE POSITIVE the
