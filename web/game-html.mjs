@@ -242,13 +242,16 @@ export function gameHtml(opts = {}) {
   // game-keys.js owns keyboard capture (Ctrl+digit control groups vs Chrome's tab switch,
   // arrows/space vs page scroll) and the fullscreen + keyboard-lock affordance. It replaced
   // the inline nav-key guard that used to live in the input-capture block below.
+  // platform-capture.js only defines gxPlatformCapture(); it reads __gxGL, the build stamp and
+  // gxTelemetryBuffer lazily when called, so it can load before the engine without any ordering
+  // constraint beyond telemetry/gl-backend existing first on the page.
   // dataset.js wraps window.gxFlushUserData (the engine's "replay closed" hook), so it must come
   // after user-data.js, and before the engine so the wrap is in place when the first match ends.
   const datasetTag = datasetRelayUrl
     ? '<script>window.__gxDatasetCfg=' + JSON.stringify({ relay: datasetRelayUrl, ceiling: datasetCeiling || defaultDatasetCeiling() }).replace(/</g, '\\u003c') +
       ';</script>\n<script src="dataset-replay.js"></script>\n<script src="dataset-switches.js"></script>\n<script src="dataset.js"></script>\n'
     : '';
-  const userDataTag = '<script src="telemetry.js"></script>\n<script src="gl-backend.js"></script>\n<script src="game-keys.js"></script>\n<script src="user-data.js"></script>\n<script src="save-backup.js"></script>\n' + datasetTag + '<script src="touch-controls.js"></script>\n';
+  const userDataTag = '<script src="telemetry.js"></script>\n<script src="gl-backend.js"></script>\n<script src="platform-capture.js"></script>\n<script src="game-keys.js"></script>\n<script src="user-data.js"></script>\n<script src="save-backup.js"></script>\n' + datasetTag + '<script src="touch-controls.js"></script>\n';
   const byoTags = ['byo-groups.js', 'byo-manifest.js', 'byo-handle.js', 'byo-wizard.js',
     'byo-wizard-steps.js', 'byo-assets.js']
     .map(f => `<script src="${f}"></script>`).join('\n');
