@@ -14,9 +14,14 @@ deleted 2026-08-08) — the historical record is
 transport, the lobby GUI into live 2 to 4 instance matches, recovery from lossy links, and the trust
 model ([SECURITY-MP.md](SECURITY-MP.md)). **Not verified yet:** a match between two people on
 different home networks, or any match with a second human on a second machine over a real network.
-That needs a human and lives in [MANUAL-TESTS.md](MANUAL-TESTS.md), starting with the secure-context
-trap (a phone on `http://<LAN-IP>` can never work). If you try it, please report what happened (both
-outcomes help): <https://github.com/fadi-labib/generals-dx8wasm/issues/new/choose>.
+That needs a human and lives in [MANUAL-TESTS.md](MANUAL-TESTS.md) T9, starting with the
+secure-context trap (a phone on `http://<LAN-IP>` can never work). If you try it, please report
+what happened (both outcomes help) with the "Multiplayer across networks" form:
+<https://github.com/fadi-labib/generals-dx8wasm/issues/new/choose>. The lobby now records what
+such a report needs - connect time and the selected ICE path (direct, or relayed via TURN) from
+`getStats()`, candidate types only - in the console `[mp-report]` lines and on demand via
+`await gxMpReportText()` on each side (gated by `web-runtime/mp-report-test.mjs`). Desync remains
+the engine's own CRC verdict, read off the match, not inferred from transport stats.
 
 This document is the durable reference for how it works, how to use it, and how to test it.
 
@@ -170,6 +175,10 @@ cd ~/projects/personal/generals/generals-dx8wasm/web-runtime
 
 # Broker unit test (fast, no engine boot): subscribe/publish fan-out + 4KB payload.
 node broker-test.mjs                       # -> BROKER TEST: PASS
+
+# Connection-report instrumentation (issue #38): invite-link connect on both sides, asserting
+# connect time, host-code agreement and the getStats direct-vs-relayed classification.
+node mp-report-test.mjs
 
 # Full N-instance path: lobby GUI into a live lockstep match, with assertions.
 # (mp-2p.mjs, the old 2-instance viewer, was deleted 2026-08-08 — it had no

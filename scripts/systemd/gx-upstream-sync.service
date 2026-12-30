@@ -2,9 +2,14 @@
 Description=GeneralsX for Web: merge new upstream engine commits into a pull request
 Wants=network-online.target
 After=network-online.target
+StartLimitIntervalSec=3h
+StartLimitBurst=5
 
 [Service]
 Type=oneshot
+# Right after a restart the password store is still locked and the GitHub login fails.
+Restart=on-failure
+RestartSec=15min
 # Installed copy of scripts/sync-upstream.sh, so the job does not depend on the branch checked out here.
 ExecStart=%h/.local/bin/gx-upstream-sync
 Nice=15
