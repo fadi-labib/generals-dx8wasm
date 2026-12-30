@@ -220,7 +220,7 @@ class GxMqttClient {
   _tryBroker() {
     const url = this.brokers[this._brokerIdx % this.brokers.length];
     this.currentBrokerUrl = url;
-    console.log('[mqtt] connecting to', url);
+    console.log('[mqtt] connecting to broker:', gxBrokerLabel(url));
     return new Promise((res, rej) => {
       const ws = new WebSocket(url, ['mqtt']);
       const timer = setTimeout(() => {

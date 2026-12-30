@@ -137,7 +137,9 @@ try {
   check(repA.turn === 'no TURN server configured', `turn label reads this page's config, not a constant (${repA.turn})`);
   check(repA.broker === 'custom', `non-default broker URL labelled custom (${repA.broker})`);
   check(!('room' in repA) && !('room' in repB), 'report() omits room key');
-  check(!aLines.some((t) => t.includes(KEY)) && !bLines.some((t) => t.includes(KEY)), 'console [mp-report] lines never leak the room key');
+  check(!aLines.some((t) => t.includes(KEY)) && !bLines.some((t) => t.includes(KEY)), 'no console line on either side contains the room key');
+  check(![...aLines, ...bLines].some((t) => t.includes(`:${BROKER_PORT}`)), 'no console line contains the address of a private broker');
+  check(aLines.some((t) => t.includes('[lobby] Room (room key) created')), 'the host status line is still logged, without the key');
   const hostPasted = await A.page.evaluate(async () => window.gxMpReportText());
   check(hostPasted.includes('peer 1:'), 'host formatted report labels peer as peer 1');
   const brokerCheck = await A.page.evaluate(() => ({

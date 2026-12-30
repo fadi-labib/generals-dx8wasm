@@ -290,7 +290,7 @@ site, or one machine serving over HTTPS/a tunnel - see the secure-context note a
 packed, and **distinct names** in the MP bar (both default to the same lobby name).
 
 Try the defaults first: no port forwarding, no VPN, no router changes. Note (if you know it) each
-network's shape: ordinary home NAT, or CGNAT (a WAN address in 100.64/10 - 172.16/12, or your ISP
+network's shape: ordinary home NAT, or CGNAT (a WAN address in 100.64.0.0/10, or your ISP
 says so), IPv4 only or IPv6 too.
 
 1. Host: MP bar, set a name, **Host**, then **Copy invite**. Send the link to the other player.

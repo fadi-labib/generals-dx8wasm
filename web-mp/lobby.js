@@ -124,7 +124,11 @@ class GxLobby {
   }
   _cleanName(n) { return String(n || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 24); }
 
-  _status(t) { console.log('[lobby]', t); if (this.onStatus) this.onStatus(t); }
+  // The console copy leaves the room key out: players paste these lines into public issues.
+  _status(t) {
+    console.log('[lobby]', this.key ? String(t).split(this.key).join('(room key)') : t);
+    if (this.onStatus) this.onStatus(t);
+  }
   _peersChanged() {
     if (!this.onPeers) return;
     let n = 0;
