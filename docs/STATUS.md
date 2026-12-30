@@ -1,6 +1,16 @@
 # Status
 
-Status as of v0.7.0 (2026-12-28). Newest sections come first; older ones keep their original wording and dates.
+Status as of v0.7.1 (2026-12-30). Newest sections come first; older ones keep their original wording and dates.
+
+## v0.7.1 (2026-12-30)
+
+- **Sound fixes:** the game is silent behind the ESC menu, and looping sounds come back after a pause or after sound was
+  switched off and on.
+- **Roads:** maps with more road pieces than the engine has room for no longer write past the end of its list. Found by
+  reading the code; no such map was tried.
+- **Engine synced with upstream** (15 changes): a crash in tunnel guarding, wrong bonuses after loading a save, damaged
+  replay files. The new dynamic resolution option in the GeneralsX menu has no effect in the browser yet.
+- **Saved games from v0.5.2 load.**
 
 ## v0.7.0 (2026-12-28)
 

@@ -269,6 +269,19 @@ crews of Stinger Sites (`*InfantryStingerSoldier`), which cannot leave their bui
 all other idle units were damaged, anti-air support, or not able to attack. **Before counting idle units in state files, leave
 out Stinger Site crews and units inside a building** (the files do not say which units are inside one).
 
+**More war factories did not help either** (v0.7.0 engine, 2026-12-28 to 30, 200 matches each against Hard, seed 120001,
+limit p < 0.05 fixed before the run). The change built another war factory, up to 5, when more than $4,000 was unspent and
+every factory was busy. It is not in the engine.
+
+| Maverick | Won | Lost | No winner | Same match better / worse | Sign test p | Frames over 33 ms per game hour |
+|---|---|---|---|---|---|---|
+| unchanged | 79 | 82 | 39 | | | 62.7 |
+| more war factories | 77 | 83 | 40 | 21 / 25 | 0.66 | 57.7 |
+
+The idea was that Maverick loses more units than Hard because it cannot spend its money fast enough: its army is 8 to 22%
+smaller, and both AIs sit on $5,000 to $8,000 early on. That may still be true, but this fix for it wins no more
+matches, so why Maverick loses more units stays open.
+
 ## Tuning the AI
 
 `tune-ai.mjs` searches ten pacing values of `AIData.ini` (`SPACE` in the file). Random candidates play the stock AI
