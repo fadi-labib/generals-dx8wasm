@@ -38,7 +38,7 @@ echo "== commit author guardrail =="
 # Dependabot's own commits are the one other author allowed: its PRs (dependency bumps under
 # tools/mcp-general and web-runtime) could never pass this gate otherwise, and 9 of them sat red the
 # day the repository went public. People whose pull requests were reviewed are listed by name.
-if git log --format='%an <%ae>' -20 | grep -v -e '^flaviomartil <' -e '^Flavio Wormstall Martil <' -e '^Fadi Labib <github@fadilabib.com>$' -e '^dependabot\[bot\] <[0-9]*+dependabot\[bot\]@users.noreply.github.com>$' | grep -q .; then
+if git log --format='%an <%ae>' -20 | grep -v -e '^flaviomartil <' -e '^Flavio Wormstall Martil <' -e '+flaviomartil@users.noreply.github.com>$' -e '^Fadi Labib <github@fadilabib.com>$' -e '^dependabot\[bot\] <[0-9]*+dependabot\[bot\]@users.noreply.github.com>$' | grep -q .; then
   echo "  FAIL: unexpected commit author in the last 20 commits"; exit 1
 fi
 if git log --format='%B' -20 | grep -qi 'co-authored-by'; then
