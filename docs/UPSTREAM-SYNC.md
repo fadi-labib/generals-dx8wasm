@@ -53,6 +53,7 @@ list again at each larger sync.
 |---|---|---|
 | Browser runtime with one thread (`cmake/emscripten.cmake`, 2 GiB heap) | Our own page and threads (`cmake/dx8wasm.cmake`) | The page needs the game on its own thread for saves, imports and multiplayer |
 | WebGPU and WebGL2 graphics drivers, GPU instancing, native anti-aliasing | Our dx8wasm driver, `Core/GeneralsX/Drivers/Graphics/DX8Wasm` | dx8wasm is this project's renderer. Not compared for speed yet |
+| Bloom, HDR, FXAA, dynamic resolution scaling (all off by default) | Nothing: switched on, the picture stays the same | They need pixel shaders and `GetRenderTarget`, which dx8wasm does not have |
 | MiniAudio | OpenAL | MiniAudio repeats old sound when the page is briefly busy. Measured below |
 | SDL3_image, splash screen, extra fonts, ICU | Page loader and the player's own files | Smaller download |
 | Online play and update checker | Direct browser-to-browser matches | They need servers and sockets a page does not have |
@@ -78,5 +79,5 @@ list again at each larger sync.
   MiniAudio reaches the browser through SDL3, which mixes on the page's main thread. Each time the page is busy for about
   100 ms, the last piece of sound is heard again. Worth another look if SDL3 gets an AudioWorklet output. Its own web output
   does not start from the engine's thread, and it needed fixes for panning, pitch, falloff, endless loops and late movie sound.
-- **To compare next:** dynamic resolution scaling in the browser (off by default), `MavSupplySkip`, and square roots in hardware
+- **To compare next:** `MavSupplySkip`, and square roots in hardware
   instead of software.
